@@ -62,12 +62,17 @@ def _outside(cidr: str) -> list[str]:
 
 
 def _sources(intent: Intent, remote: str, ipv: int) -> list[str]:
+    """Usable source addresses for a flow (never an address the topology itself occupies)."""
     if remote == ANY:
         srcs = list(PUBLIC_V4 if ipv == 4 else PUBLIC_V6)[:2]
         if "lan" in intent.interfaces:
             srcs.append("10.20.3.3" if ipv == 4 else "fd00:20::33")
         return srcs
-    return _inside(remote, 2)
+    net = ip.ip_network(remote)
+    cands = _inside(remote, 3)
+    if net.num_addresses > 8:   # extra fallbacks in case first/last are taken (e.g. the LAN router)
+        cands += [str(net.network_address + k) for k in (5, 7, 11)]
+    return [a for a in dict.fromkeys(cands) if _usable(intent, a)][:2]
 
 
 def _usable(intent: Intent, addr: str) -> bool:

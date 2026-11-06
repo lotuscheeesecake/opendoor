@@ -17,7 +17,21 @@ from opendoor.intent import load_intents  # noqa: E402
 from opendoor.llm import build_prompt, complete  # noqa: E402
 
 
+def load_dotenv(path=".env"):
+    """KEY=value lines from a git-ignored .env file into the environment (existing vars win)."""
+    import os
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
 def main():
+    load_dotenv()
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", nargs="+", required=True)
     ap.add_argument("--langs", nargs="+", default=["iptables", "nftables"])
