@@ -224,4 +224,29 @@ def to_nftables(intent: Intent, bugs: set[str] | frozenset = frozenset()) -> str
     return f"{head}\nnft -f - <<'EOF'\nflush ruleset\n{table}\nEOF\n"
 
 
-COMPILERS = {"iptables": to_iptables, "nftables": to_nftables}
+def _dispatch(host_fn, gw_name):
+    def fn(intent: Intent, bugs=frozenset()):
+        if getattr(intent, "kind", "host") == "gateway":
+            from . import gateway
+            return getattr(gateway, gw_name)(intent, bugs)
+        return host_fn(intent, bugs)
+    return fn
+
+
+COMPILERS = {"iptables": _dispatch(to_iptables, "to_iptables_gw"),
+             "nftables": _dispatch(to_nftables, "to_nftables_gw")}
+
+
+def expected_for(intent: Intent) -> dict:
+    """Seeded bug types valid for this intent's scenario kind -> expected outcome."""
+    if getattr(intent, "kind", "host") == "gateway":
+        from .gateway import GW_EXPECTED
+        return GW_EXPECTED
+    return EXPECTED
+
+
+def bug_applies(intent: Intent, bug: str) -> bool:
+    if getattr(intent, "kind", "host") == "gateway":
+        from .gateway import gw_applicable
+        return gw_applicable(intent, bug)
+    return applicable(intent, bug)

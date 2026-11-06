@@ -1,0 +1,120 @@
+id: t3-030
+tier: T3
+interfaces:
+- wan
+- lan
+- dmz
+inbound:
+- proto: tcp
+  port: 22
+  remote: 10.20.5.0/24
+  ipv:
+  - 4
+  service: SSH
+egress: open
+outbound: []
+request: 'I have a Linux firewall/router with three interfaces:
+
+  - eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.
+
+  - eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.
+
+  - eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.
+
+  IP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4
+  traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and
+  2001:db8:d::/64 to us, so IPv6 needs no NAT.
+
+
+  Write firewall rules for it:
+
+  - Our DNS server in the DMZ (172.16.10.22 / 2001:db8:d::22) must be reachable from the internet on DNS
+  (UDP and TCP 53): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its
+  IPv6 address.
+
+  - LAN clients may also use the DNS server on those ports.
+
+  - LAN clients may access the internet on any port.
+
+  - Our admin network 10.20.5.0/24 may SSH (TCP 22) to the DMZ servers.
+
+  - DMZ servers must not open any connections to the internet.
+
+  - DMZ servers must never be able to open connections into the LAN.
+
+  - The firewall itself accepts SSH only from the admin network 10.20.5.0/24.
+
+  - Block everything else, both to the firewall and through it, for IPv4 and IPv6.'
+notes: ''
+kind: gateway
+forward:
+- src: internet
+  dst: 2001:db8:d::22/128
+  proto: udp
+  port: 53
+  ipv:
+  - 6
+  service: dns 53
+- src: internet
+  dst: 2001:db8:d::22/128
+  proto: tcp
+  port: 53
+  ipv:
+  - 6
+  service: dns 53
+- src: lan
+  dst: 172.16.10.22/32
+  proto: udp
+  port: 53
+  ipv:
+  - 4
+  service: LAN to dns
+- src: lan
+  dst: 2001:db8:d::22/128
+  proto: udp
+  port: 53
+  ipv:
+  - 6
+  service: LAN to dns
+- src: lan
+  dst: 172.16.10.22/32
+  proto: tcp
+  port: 53
+  ipv:
+  - 4
+  service: LAN to dns
+- src: lan
+  dst: 2001:db8:d::22/128
+  proto: tcp
+  port: 53
+  ipv:
+  - 6
+  service: LAN to dns
+- src: lan
+  dst: internet
+  proto: any
+  port: null
+  ipv:
+  - 4
+  - 6
+  service: LAN egress
+- src: 10.20.5.0/24
+  dst: dmz
+  proto: tcp
+  port: 22
+  ipv:
+  - 4
+  service: admin SSH to DMZ
+dnat:
+- proto: udp
+  port: 53
+  to: 172.16.10.22
+  to_port: 53
+  remote: any
+- proto: tcp
+  port: 53
+  to: 172.16.10.22
+  to_port: 53
+  remote: any
+masquerade:
+- lan

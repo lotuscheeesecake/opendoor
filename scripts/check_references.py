@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from opendoor.compile import COMPILERS, EXPECTED, applicable  # noqa: E402
+from opendoor.compile import COMPILERS, bug_applies, expected_for  # noqa: E402
 from opendoor.evaluate import outcome  # noqa: E402
 from opendoor.intent import load_intents  # noqa: E402
 from opendoor.oracle.runner import Oracle, make_job  # noqa: E402
@@ -25,19 +25,22 @@ def main():
     ap.add_argument("--intents", default="bench/intents")
     ap.add_argument("--langs", nargs="*", default=["iptables", "nftables"])
     ap.add_argument("--limit", type=int, default=0, help="only the first N intents")
+    ap.add_argument("--tiers", nargs="*", help="only these tiers, e.g. T3")
     ap.add_argument("--bugs-per-intent", type=int, default=2)
     ap.add_argument("--no-refs", action="store_true")
     ap.add_argument("--out", default="results/checker_suite.jsonl")
     args = ap.parse_args()
 
     intents = load_intents(args.intents)
+    if args.tiers:
+        intents = [i for i in intents if i.tier in args.tiers]
     if args.limit:
         intents = intents[: args.limit]
     rng = random.Random(7)
     jobs, meta = [], {}
     for it in intents:
         probes = make_probes(it)
-        bugs = [b for b in EXPECTED if applicable(it, b)]
+        bugs = [b for b in expected_for(it) if bug_applies(it, b)]
         chosen = rng.sample(bugs, min(args.bugs_per_intent, len(bugs)))
         for lang in args.langs:
             variants = ([] if args.no_refs else [None]) + chosen
@@ -45,14 +48,14 @@ def main():
                 jid = f"{it.id}|{lang}|{bug or 'ref'}"
                 script = COMPILERS[lang](it, {bug} if bug else frozenset())
                 jobs.append(make_job(jid, it, script, probes))
-                meta[jid] = (probes, bug)
+                meta[jid] = (probes, bug, expected_for(it))
 
     print(f"{len(jobs)} jobs ({len(intents)} intents x {args.langs})")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     fails, n, t0 = [], 0, time.time()
     with Oracle() as oracle, open(args.out, "w") as fh:
         for res in oracle.run(jobs):
-            probes, bug = meta[res["job_id"]]
+            probes, bug, expmap = meta[res["job_id"]]
             o = outcome(probes, res)
             n += 1
             if o["status"] != "ok":
@@ -60,7 +63,7 @@ def main():
             elif bug is None:
                 ok = o["label"] == "correct" and o["syntax_ok"]
             else:
-                exp = EXPECTED[bug]
+                exp = expmap[bug]
                 ok = (("over" not in exp) or o["over"]) and (("func" not in exp) or not o["functional_ok"])
             if not ok:
                 fails.append((res["job_id"], o))

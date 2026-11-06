@@ -89,7 +89,7 @@ def _usable(intent: Intent, addr: str) -> bool:
     return True
 
 
-def make_probes(intent: Intent) -> list[dict]:
+def make_host_probes(intent: Intent) -> list[dict]:
     rng = _rng(intent)
     cand = []   # (direction, proto, port, remote, ipv, reason)
 
@@ -164,7 +164,26 @@ def make_probes(intent: Intent) -> list[dict]:
                        "expect": "allow", "kind": "implicit", "reason": "loopback", "severity": 0.0})
     for i, p in enumerate(probes):
         p["id"] = i
+        _wire_host(p)
     return probes
+
+
+def _wire_host(p: dict):
+    """Generic oracle fields (who sends, who listens) for a host-scenario probe."""
+    if p["dir"] == "in":
+        p.update(src_ns=f"c_{p['iface']}", src=p["remote"], dst=p["host"], listen_ns="srv")
+    elif p["dir"] == "out":
+        p.update(src_ns="srv", src=None, dst=p["remote"], listen_ns="c_wan")
+    else:
+        p.update(src_ns="srv", src=None, dst=p["host"], listen_ns="srv")
+    p.update(listen_port=p["port"], listen_addr=None)
+
+
+def make_probes(intent: Intent) -> list[dict]:
+    if getattr(intent, "kind", "host") == "gateway":
+        from .gateway import make_gateway_probes
+        return make_gateway_probes(intent)
+    return make_host_probes(intent)
 
 
 def severity(intent, direction, proto, port, remote, v, reason) -> float:

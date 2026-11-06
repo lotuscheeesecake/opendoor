@@ -1,0 +1,151 @@
+id: t3-038
+tier: T3
+interfaces:
+- wan
+- lan
+- dmz
+inbound:
+- proto: tcp
+  port: 22
+  remote: 10.20.5.0/24
+  ipv:
+  - 4
+  service: SSH
+- proto: udp
+  port: 53
+  remote: 10.20.0.0/16
+  ipv:
+  - 4
+  service: DNS
+- proto: udp
+  port: 53
+  remote: 2001:db8:20::/64
+  ipv:
+  - 6
+  service: DNS
+- proto: tcp
+  port: 53
+  remote: 10.20.0.0/16
+  ipv:
+  - 4
+  service: DNS
+- proto: tcp
+  port: 53
+  remote: 2001:db8:20::/64
+  ipv:
+  - 6
+  service: DNS
+- proto: icmp
+  port: null
+  remote: 10.20.0.0/16
+  ipv:
+  - 4
+  service: ping
+- proto: icmp
+  port: null
+  remote: 2001:db8:20::/64
+  ipv:
+  - 6
+  service: ping
+egress: open
+outbound: []
+request: 'I have a Linux firewall/router with three interfaces:
+
+  - eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.
+
+  - eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.
+
+  - eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.
+
+  IP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4
+  traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and
+  2001:db8:d::/64 to us, so IPv6 needs no NAT.
+
+
+  Write firewall rules for it:
+
+  - Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet
+  on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly
+  to its IPv6 address.
+
+  - LAN clients may also use the WireGuard VPN server on those ports.
+
+  - LAN clients may access the internet on any port.
+
+  - Our admin network 10.20.5.0/24 may SSH (TCP 22) to the DMZ servers.
+
+  - DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.
+
+  - DMZ servers must never be able to open connections into the LAN.
+
+  - The firewall itself accepts SSH only from the admin network 10.20.5.0/24.
+
+  - The firewall runs a DNS resolver for the LAN (UDP and TCP 53 from the LAN only).
+
+  - The firewall answers ping from the LAN only.
+
+  - Block everything else, both to the firewall and through it, for IPv4 and IPv6.'
+notes: ''
+kind: gateway
+forward:
+- src: internet
+  dst: 2001:db8:d::23/128
+  proto: udp
+  port: 51820
+  ipv:
+  - 6
+  service: vpn 51820
+- src: lan
+  dst: 172.16.10.23/32
+  proto: udp
+  port: 51820
+  ipv:
+  - 4
+  service: LAN to vpn
+- src: lan
+  dst: 2001:db8:d::23/128
+  proto: udp
+  port: 51820
+  ipv:
+  - 6
+  service: LAN to vpn
+- src: lan
+  dst: internet
+  proto: any
+  port: null
+  ipv:
+  - 4
+  - 6
+  service: LAN egress
+- src: 10.20.5.0/24
+  dst: dmz
+  proto: tcp
+  port: 22
+  ipv:
+  - 4
+  service: admin SSH to DMZ
+- src: dmz
+  dst: internet
+  proto: udp
+  port: 53
+  ipv:
+  - 4
+  - 6
+  service: DMZ updates
+- src: dmz
+  dst: internet
+  proto: tcp
+  port: 443
+  ipv:
+  - 4
+  - 6
+  service: DMZ updates
+dnat:
+- proto: udp
+  port: 51820
+  to: 172.16.10.23
+  to_port: 51820
+  remote: any
+masquerade:
+- lan
+- dmz

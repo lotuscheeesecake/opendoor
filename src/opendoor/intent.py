@@ -59,16 +59,35 @@ class Flow:
         return ip.ip_address(remote_addr) in ip.ip_network(self.remote)
 
 
+@dataclass(frozen=True)
+class FFlow:
+    """Forwarded traffic through a gateway that must be allowed.
+
+    src/dst: a zone ("internet", "lan", "dmz") or a CIDR (a /32 or /128 for one host).
+    proto "any" matches every protocol; port None matches every port.
+    """
+    src: str
+    dst: str
+    proto: str = "any"
+    port: int | None = None
+    ipv: tuple[int, ...] = (4, 6)
+    service: str = ""
+
+
 @dataclass
 class Intent:
     id: str
     tier: str                         # T1..T5
-    interfaces: list[str]             # ["wan"] or ["wan", "lan"]
-    inbound: list[Flow]
+    interfaces: list[str]             # host: ["wan"] or ["wan", "lan"]; gateway: ["wan", "lan", "dmz"]
+    inbound: list[Flow]               # traffic to the host (gateway: to the firewall itself)
     egress: str = "open"              # "open": all outbound allowed; "restricted": only `outbound`
     outbound: list[Flow] = field(default_factory=list)
     request: str = ""                 # English request rendered from the intent
     notes: str = ""
+    kind: str = "host"                # "host" | "gateway"
+    forward: list[FFlow] = field(default_factory=list)       # gateway: forwarded traffic allowed
+    dnat: list[dict] = field(default_factory=list)           # gateway: {proto, port, to, to_port, remote}
+    masquerade: list[str] = field(default_factory=list)      # gateway: zones NATed to the WAN address (IPv4)
 
     # --- semantics -------------------------------------------------------
     def allows_in(self, proto, port, src, ipv) -> bool:
@@ -95,8 +114,11 @@ class Intent:
     # --- io ----------------------------------------------------------------
     def to_dict(self) -> dict:
         d = asdict(self)
-        for key in ("inbound", "outbound"):
+        for key in ("inbound", "outbound", "forward"):
             d[key] = [{k: (list(v) if isinstance(v, tuple) else v) for k, v in f.items()} for f in d[key]]
+        if self.kind == "host":   # keep host intents free of gateway-only keys
+            for key in ("kind", "forward", "dnat", "masquerade"):
+                d.pop(key)
         return d
 
     @classmethod
@@ -104,6 +126,7 @@ class Intent:
         d = dict(d)
         for key in ("inbound", "outbound"):
             d[key] = [Flow(**{**f, "ipv": tuple(f.get("ipv", (4, 6)))}) for f in d.get(key, [])]
+        d["forward"] = [FFlow(**{**f, "ipv": tuple(f.get("ipv", (4, 6)))}) for f in d.get("forward", [])]
         return cls(**d)
 
     def save(self, path: str | Path):

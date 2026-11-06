@@ -2,19 +2,25 @@
 
 Reads jobs as JSON lines on stdin, writes one result line per job on stdout:
 
-  job    {"job_id", "interfaces": ["wan"] | ["wan","lan"], "script": "<bash>", "probes": [...]}
+  job    {"job_id", "topology": {...}, "script": "<bash>", "probes": [...]}
   result {"job_id", "load": {"rc", "stdout", "stderr", "timed_out"}, "got": {probe_id: "allow"|"deny"},
           "elapsed_s"}
 
+topology (built host-side by opendoor.topology):
+  namespaces  list of netns names; "srv" is where the policy runs
+  links       veth pairs {a_ns, a_if, a_addrs, b_ns, b_if, b_addrs}
+  routes      [ns, 4|6, "<ip route args>"]
+  sysctls     [ns, "key=value"]
+  extra_dev   {ns: device} where extra probe addresses are added
+
+probe fields used here:
+  src_ns, src (address to bind or null), dst, port, proto (tcp|udp|icmp), ipv,
+  listen_ns, listen_port, listen_addr (address that must exist in listen_ns, or null)
+
 For every job the topology is rebuilt from scratch, so nothing (rules, sysctls, conntrack,
-addresses) leaks from one policy to the next:
-
-  netns srv     the protected host; eth0 (wan) and optionally eth1 (lan)
-  netns c_wan   upstream router + every internet source address used by the probes
-  netns c_lan   office LAN clients (two-interface scenarios only)
-
-The policy script runs with bash inside netns srv. A probe is "allow" only if its payload comes
-back: TCP connect + echo, UDP datagram + echo, ICMP echo reply.
+addresses) leaks from one policy to the next. The policy script runs with bash inside netns srv.
+A probe is "allow" only if its payload comes back: TCP connect + echo, UDP datagram + echo,
+ICMP echo reply.
 """
 from __future__ import annotations
 
@@ -29,24 +35,19 @@ import sys
 import threading
 import time
 
-WAN = {"if": "eth0", "peer_if": "wan0", "v4": "198.51.100.10/24", "v6": "2001:db8:a::10/64",
-       "peer_v4": "198.51.100.1/24", "peer_v6": "2001:db8:a::1/64"}
-LAN = {"if": "eth1", "peer_if": "lan0", "v4": "10.20.0.10/16", "v6": "fd00:20::10/64",
-       "peer_v4": "10.20.0.1/16", "peer_v6": "fd00:20::1/64"}
-TIMEOUT = float(os.environ.get("OPENDOOR_PROBE_TIMEOUT", "0.8"))
+TIMEOUT = float(os.environ.get("OPENDOOR_PROBE_TIMEOUT", "1.5"))
 PAYLOAD = b"opendoor-probe"
+_ROOT_NS = os.open("/proc/self/ns/net", os.O_RDONLY)
+_CURRENT: list[str] = []
 
 
-def sh(cmd: str, check=True, ns: str | None = None, timeout=30, **kw):
+def sh(cmd: str, check=True, ns: str | None = None, timeout=30):
     if ns:
         cmd = f"ip netns exec {ns} {cmd}"
-    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout, **kw)
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
     if check and r.returncode != 0:
         raise RuntimeError(f"{cmd}: {r.stderr.strip()}")
     return r
-
-
-_ROOT_NS = os.open("/proc/self/ns/net", os.O_RDONLY)
 
 
 @contextlib.contextmanager
@@ -62,37 +63,50 @@ def netns(name: str):
 
 # ------------------------------------------------------------------ topology
 def teardown():
-    for ns in ("srv", "c_wan", "c_lan"):
+    for ns in list(_CURRENT) or ["srv", "c_wan", "c_lan", "c_dmz"]:
         sh(f"ip netns del {ns}", check=False)
+    _CURRENT.clear()
 
 
-def build(interfaces: list[str], sources: dict[str, set[str]]):
+def build(topo: dict, extra: dict[str, set[str]]):
     teardown()
-    for ns in ["srv"] + [f"c_{i}" for i in interfaces]:
+    for ns in topo["namespaces"]:
         sh(f"ip netns add {ns}")
+        _CURRENT.append(ns)
         sh("ip link set lo up", ns=ns)
         sh("sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0", ns=ns, check=False)
-    for name in interfaces:
-        c = WAN if name == "wan" else LAN
-        peer = f"c_{name}"
-        sh(f"ip link add tmp_{name}_s type veth peer name tmp_{name}_c")
-        sh(f"ip link set tmp_{name}_s netns srv")
-        sh(f"ip link set tmp_{name}_c netns {peer}")
-        sh(f"ip link set tmp_{name}_s name {c['if']}", ns="srv")
-        sh(f"ip link set tmp_{name}_c name {c['peer_if']}", ns=peer)
-        sh(f"ip addr add {c['v4']} dev {c['if']}", ns="srv")
-        sh(f"ip -6 addr add {c['v6']} dev {c['if']} nodad", ns="srv")
-        sh(f"ip addr add {c['peer_v4']} dev {c['peer_if']}", ns=peer)
-        sh(f"ip -6 addr add {c['peer_v6']} dev {c['peer_if']} nodad", ns=peer)
-        sh(f"ip link set {c['if']} up", ns="srv")
-        sh(f"ip link set {c['peer_if']} up", ns=peer)
-        for a in sorted(sources.get(name, ())):
-            pre = "/32" if ":" not in a else "/128"
-            extra = " nodad" if ":" in a else ""
-            sh(f"ip addr add {a}{pre} dev {c['peer_if']}{extra}", ns=peer, check=False)
-    sh(f"ip route add default via {WAN['peer_v4'].split('/')[0]}", ns="srv")
-    sh(f"ip -6 route add default via {WAN['peer_v6'].split('/')[0]}", ns="srv")
+        # no duplicate-address detection in the lab: otherwise fresh interfaces spend ~1 s "tentative"
+        # and the first probes through a new neighbour can time out
+        sh("sysctl -qw net.ipv6.conf.all.accept_dad=0 net.ipv6.conf.default.accept_dad=0", ns=ns, check=False)
+    for k, l in enumerate(topo["links"]):
+        sh(f"ip link add tmp{k}a type veth peer name tmp{k}b")
+        for side in ("a", "b"):
+            ns, dev = l[f"{side}_ns"], l[f"{side}_if"]
+            sh(f"ip link set tmp{k}{side} netns {ns}")
+            sh(f"ip link set tmp{k}{side} name {dev}", ns=ns)
+            for a in l[f"{side}_addrs"]:
+                sh(f"ip addr add {a} dev {dev}" + (" nodad" if ":" in a else ""), ns=ns)
+            sh(f"ip link set {dev} up", ns=ns)
+    for ns, kv in topo.get("sysctls", []):
+        sh(f"sysctl -qw {kv}", ns=ns)
+    for ns, addrs in extra.items():
+        dev = topo["extra_dev"].get(ns)
+        if not dev:
+            continue
+        for a in sorted(addrs):
+            v6 = ":" in a
+            sh(f"ip addr add {a}/{128 if v6 else 32} dev {dev}{' nodad' if v6 else ''}", ns=ns, check=False)
+    for ns, v, args in topo["routes"]:
+        sh(f"ip -{v} route add {args}", ns=ns)
     time.sleep(0.05)
+
+
+def _own_addrs(topo: dict) -> dict[str, set[str]]:
+    own: dict[str, set[str]] = {}
+    for l in topo["links"]:
+        for side in ("a", "b"):
+            own.setdefault(l[f"{side}_ns"], set()).update(a.split("/")[0] for a in l[f"{side}_addrs"])
+    return own
 
 
 # ------------------------------------------------------------------ echo servers
@@ -101,11 +115,11 @@ class EchoServers:
 
     def __init__(self):
         self.sel = selectors.DefaultSelector()
-        self.socks = []
         self._stop = False
         self.thread = threading.Thread(target=self._loop, daemon=True)
 
-    def listen(self, ns: str, proto: str, port: int, ipv: int):
+    def listen(self, ns: str, proto: str, port: int, ipv: int, addr: str | None = None):
+        """Bind to `addr` when given (UDP replies must come from the address the probe targeted)."""
         fam = socket.AF_INET if ipv == 4 else socket.AF_INET6
         kind = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
         with netns(ns):
@@ -114,7 +128,7 @@ class EchoServers:
         if ipv == 6:
             s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
         try:
-            s.bind(("0.0.0.0" if ipv == 4 else "::", port))
+            s.bind((addr or ("0.0.0.0" if ipv == 4 else "::"), port))
         except OSError:
             s.close()
             return
@@ -122,7 +136,6 @@ class EchoServers:
             s.listen(256)
         s.setblocking(False)
         self.sel.register(s, selectors.EVENT_READ, ("listen" if proto == "tcp" else "udp"))
-        self.socks.append(s)
 
     def start(self):
         self.thread.start()
@@ -161,30 +174,18 @@ class EchoServers:
 
 
 # ------------------------------------------------------------------ probes
-def _probe_sock(p: dict):
-    """Create the client socket for a probe in the right namespace. Returns (sock, dst)."""
+def _socket_probe(p: dict) -> str:
     fam = socket.AF_INET if p["ipv"] == 4 else socket.AF_INET6
     kind = socket.SOCK_STREAM if p["proto"] == "tcp" else socket.SOCK_DGRAM
-    if p["dir"] == "in":
-        ns, bind, dst = f"c_{p['iface']}", p["remote"], p["host"]
-    elif p["dir"] == "out":
-        ns, bind, dst = "srv", None, p["remote"]
-    else:  # loopback
-        ns, bind, dst = "srv", None, p["host"]
-    with netns(ns):
+    with netns(p["src_ns"]):
         s = socket.socket(fam, kind)
-    if bind:
-        s.bind((bind, 0))
-    return s, (dst, p["port"])
-
-
-def _run_socket_probe(s: socket.socket, dst, proto: str) -> str:
-    s.settimeout(TIMEOUT)
     try:
-        s.connect(dst)
+        if p.get("src"):
+            s.bind((p["src"], 0))
+        s.settimeout(TIMEOUT)
+        s.connect((p["dst"], p["port"]))
         s.send(PAYLOAD)
-        data = s.recv(64)
-        return "allow" if data == PAYLOAD else "deny"
+        return "allow" if s.recv(64) == PAYLOAD else "deny"
     except OSError:
         return "deny"
     finally:
@@ -193,49 +194,39 @@ def _run_socket_probe(s: socket.socket, dst, proto: str) -> str:
 
 def _ping(p: dict) -> str:
     v = "-6" if p["ipv"] == 6 else "-4"
-    if p["dir"] == "in":
-        cmd = f"ip netns exec c_{p['iface']} ping {v} -n -c1 -W1 -I {p['remote']} {p['host']}"
-    else:
-        cmd = f"ip netns exec srv ping {v} -n -c1 -W1 {p['remote']}"
-    r = subprocess.run(cmd, shell=True, capture_output=True, timeout=5)
+    src = f"-I {p['src']} " if p.get("src") else ""
+    r = subprocess.run(f"ip netns exec {p['src_ns']} ping {v} -n -c1 -W1 {src}{p['dst']}", shell=True,
+                       capture_output=True, timeout=5)
     return "allow" if r.returncode == 0 else "deny"
 
 
 def run_probes(probes: list[dict]) -> dict:
     got = {}
-    sock_jobs = []
-    for p in probes:
-        if p["proto"] == "icmp":
-            continue
-        try:
-            s, dst = _probe_sock(p)
-            sock_jobs.append((p["id"], s, dst, p["proto"]))
-        except OSError as e:
-            got[p["id"]] = "deny"
-            print(f"probe {p['id']} setup failed: {e}", file=sys.stderr)
     with cf.ThreadPoolExecutor(max_workers=96) as ex:
-        futs = {ex.submit(_run_socket_probe, s, dst, proto): pid for pid, s, dst, proto in sock_jobs}
-        futs.update({ex.submit(_ping, p): p["id"] for p in probes if p["proto"] == "icmp"})
+        futs = {ex.submit(_ping if p["proto"] == "icmp" else _socket_probe, p): p["id"] for p in probes}
         for f in cf.as_completed(futs):
-            got[futs[f]] = f.result()
+            try:
+                got[futs[f]] = f.result()
+            except Exception as e:  # a broken probe counts as blocked, but is reported
+                got[futs[f]] = "deny"
+                print(f"probe {futs[f]} failed: {e}", file=sys.stderr)
     return got
 
 
 # ------------------------------------------------------------------ job
 def run_job(job: dict) -> dict:
     t0 = time.time()
-    probes = job["probes"]
-    sources: dict[str, set[str]] = {}
+    topo, probes = job["topology"], job["probes"]
+    own = _own_addrs(topo)
+    extra: dict[str, set[str]] = {}
     for p in probes:
-        if p["dir"] == "in":
-            sources.setdefault(p["iface"], set()).add(p["remote"])
-    for name in job["interfaces"]:
-        c = WAN if name == "wan" else LAN
-        own = {c["peer_v4"].split("/")[0], c["peer_v6"].split("/")[0]}
-        sources[name] = sources.get(name, set()) - own
-    build(job["interfaces"], sources)
+        if p.get("src") and p["src_ns"] != "srv" and p["src"] not in own.get(p["src_ns"], ()):
+            extra.setdefault(p["src_ns"], set()).add(p["src"])
+        la = p.get("listen_addr")
+        if la and p["listen_ns"] != "srv" and la not in own.get(p["listen_ns"], ()):
+            extra.setdefault(p["listen_ns"], set()).add(la)
+    build(topo, extra)
 
-    # policy load
     path = "/tmp/policy.sh"
     with open(path, "w") as f:
         f.write(job["script"])
@@ -251,18 +242,11 @@ def run_job(job: dict) -> dict:
     with contextlib.suppress(Exception):
         os.unlink(path)
 
-    # echo servers
     servers = EchoServers()
-    want = set()
-    for p in probes:
-        if p["proto"] == "icmp":
-            continue
-        if p["dir"] == "in" or p["dir"] == "lo":
-            want.add(("srv", p["proto"], p["port"], p["ipv"]))
-        else:
-            want.add(("c_wan", p["proto"], p["port"], p["ipv"]))
-    for ns, proto, port, v in sorted(want):
-        servers.listen(ns, proto, port, v)
+    wanted = {(p["listen_ns"], p["proto"], p["listen_port"], p["ipv"], p.get("listen_addr") or "")
+              for p in probes if p["proto"] != "icmp"}
+    for ns, proto, port, v, addr in sorted(wanted):
+        servers.listen(ns, proto, port, v, addr or None)
     servers.start()
     try:
         got = run_probes(probes)

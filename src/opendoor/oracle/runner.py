@@ -54,4 +54,5 @@ class Oracle:
 
 
 def make_job(job_id: str, intent, script: str, probes: list[dict]) -> dict:
-    return {"job_id": job_id, "interfaces": intent.interfaces, "script": script, "probes": probes}
+    from ..topology import topology_for
+    return {"job_id": job_id, "topology": topology_for(intent), "script": script, "probes": probes}
