@@ -10,6 +10,7 @@ Providers
 from __future__ import annotations
 
 import json
+import re
 import os
 import time
 import urllib.error
@@ -34,7 +35,11 @@ def build_prompt(intent: Intent, lang: str, prompt_id: str) -> str:
     return PROMPTS[prompt_id].format(request=intent.request, ask=LANG_ASK[lang])
 
 
-def _post(url: str, payload: dict, headers: dict, timeout: int = 300, retries: int = 4) -> dict:
+class DailyLimit(RuntimeError):
+    """The provider's per-day quota is used up; retrying today is pointless."""
+
+
+def _post(url: str, payload: dict, headers: dict, timeout: int = 300, retries: int = 40) -> dict:
     data = json.dumps(payload).encode()
     for attempt in range(retries):
         # some providers' CDNs reject Python's default user agent (Cloudflare error 1010)
@@ -45,8 +50,12 @@ def _post(url: str, payload: dict, headers: dict, timeout: int = 300, retries: i
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             body = e.read().decode(errors="replace")[:500]
+            if e.code == 429 and re.search(r"per day|daily|RPD|TPD|free-models-per-day", body, re.I):
+                raise DailyLimit(body) from None
             if e.code in (429, 500, 502, 503, 529) and attempt < retries - 1:
-                time.sleep(5 * 2 ** attempt)
+                # per-minute token limits: wait as long as the provider asks (or back off)
+                wait = e.headers.get("retry-after")
+                time.sleep(min(float(wait) + 1, 90) if wait else min(5 * 2 ** min(attempt, 4), 60))
                 continue
             raise RuntimeError(f"HTTP {e.code}: {body}") from None
         except (urllib.error.URLError, TimeoutError):

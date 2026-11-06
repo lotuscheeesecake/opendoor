@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import yaml  # noqa: E402
 
 from opendoor.intent import load_intents  # noqa: E402
-from opendoor.llm import build_prompt, complete  # noqa: E402
+from opendoor.llm import DailyLimit, build_prompt, complete  # noqa: E402
 
 
 def load_dotenv(path=".env"):
@@ -53,9 +53,12 @@ def main():
     for m in args.models:
         mc = cfg[m]
         done = err = 0
+        stop = False
         t0 = time.time()
         for lang in args.langs:
             for pid in args.prompts:
+                if stop:
+                    break
                 d = Path(args.out) / m / lang / pid
                 d.mkdir(parents=True, exist_ok=True)
                 for it in intents:
@@ -65,6 +68,10 @@ def main():
                     prompt = build_prompt(it, lang, pid)
                     try:
                         r = complete(mc, prompt, intent=it, lang=lang)
+                    except DailyLimit as e:
+                        print(f"{m}: daily limit reached, stopping this model ({str(e)[:120]})", flush=True)
+                        stop = True
+                        break
                     except Exception as e:  # keep going; record the failure
                         err += 1
                         print(f"  {m} {lang} {pid} {it.id}: {e}", file=sys.stderr)
