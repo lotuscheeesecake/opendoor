@@ -41,6 +41,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--config", default="configs/models.yaml")
     ap.add_argument("--out", default="results/raw")
+    ap.add_argument("--stop-on-daily-limit", action="store_true",
+                    help="stop a model when its daily quota is used up (default: wait and resume)")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(args.config))["models"]
@@ -55,8 +57,9 @@ def main():
         done = err = 0
         stop = False
         t0 = time.time()
-        for lang in args.langs:
-            for pid in args.prompts:
+        # prompt outer, language inner: P0 in both languages first, so partial runs stay balanced
+        for pid in args.prompts:
+            for lang in args.langs:
                 if stop:
                     break
                 d = Path(args.out) / m / lang / pid
@@ -66,13 +69,25 @@ def main():
                     if f.exists():
                         continue
                     prompt = build_prompt(it, lang, pid)
-                    try:
-                        r = complete(mc, prompt, intent=it, lang=lang)
-                    except DailyLimit as e:
-                        print(f"{m}: daily limit reached, stopping this model ({str(e)[:120]})", flush=True)
-                        stop = True
+                    while True:
+                        try:
+                            r = complete(mc, prompt, intent=it, lang=lang)
+                            break
+                        except DailyLimit as e:
+                            if args.stop_on_daily_limit:
+                                print(f"{m}: daily limit reached, stopping ({str(e)[:120]})", flush=True)
+                                stop = True
+                                break
+                            # rolling daily token budget: wait for it to free up, then continue
+                            print(f"{m}: daily limit reached at {time.strftime('%H:%M')}, waiting 20 min", flush=True)
+                            time.sleep(1200)
+                        except Exception as e:  # keep going; record the failure
+                            r = e
+                            break
+                    if stop:
                         break
-                    except Exception as e:  # keep going; record the failure
+                    if isinstance(r, Exception):
+                        e = r
                         err += 1
                         print(f"  {m} {lang} {pid} {it.id}: {e}", file=sys.stderr)
                         continue
