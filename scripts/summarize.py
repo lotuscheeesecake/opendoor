@@ -59,8 +59,13 @@ def main():
         kinds = set()
         for s in r.get("passed_forbidden", []):
             why = re.search(r"\((.*)\)$", s).group(1)
-            why = re.sub(r" \S+$", "", why) if why.startswith(("sensitive port", "allowed")) else why
-            why = re.sub(r"just outside .*", "just outside a source range", why)
+            for pat, rep in ((r"^sensitive port from LAN.*", "sensitive port from LAN"),
+                             (r"^sensitive port .*", "sensitive port"), (r"^allowed .*", "allowed service"),
+                             (r"^internet source for .*", "internet source for a restricted service"),
+                             (r"^just outside .*", "just outside a source range"),
+                             (r"^firewall (udp )?(port )?\d+ from internet", "firewall port from internet"),
+                             (r"^port forward \d+", "port forward")):
+                why = re.sub(pat, rep, why)
             v = "IPv6" if " v6 " in s else "IPv4"
             kinds.add(f"{why} [{v}]")
         reason_counts.update(kinds)
