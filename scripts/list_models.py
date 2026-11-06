@@ -19,7 +19,8 @@ def main():
         if not key:
             print(f"{name}: {env} not set, skipped")
             continue
-        req = urllib.request.Request(base + "/models", headers={"Authorization": f"Bearer {key}"})
+        req = urllib.request.Request(base + "/models", headers={"Authorization": f"Bearer {key}",
+                                                                    "User-Agent": "opendoor/0.1"})
         with urllib.request.urlopen(req, timeout=30) as r:
             ids = sorted(m["id"] for m in json.loads(r.read())["data"])
         if name == "openrouter":

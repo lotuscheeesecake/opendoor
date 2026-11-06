@@ -118,9 +118,28 @@ def test_extract_shell_with_restore_heredocs_stays_shell():
     assert "iptables-restore <<'EOF'" in r["script"] and "ip6tables-restore <<'EOF'" in r["script"]
 
 
+def test_extract_inline_table_commands_in_order():
+    ans = ("```bash\niptables -P INPUT DROP\n```\n\n| Service | IPv4 |\n|---|---|\n"
+           "| SSH | `iptables -A INPUT -p tcp --dport 22 -j ACCEPT` |\n"
+           "Check with `iptables -L -n` afterwards.\n\n```bash\niptables -A INPUT -j DROP\n```")
+    r = extract(ans, "iptables")
+    s = r["script"]
+    assert r["blocks"] == ["shell", "shell", "shell"]
+    assert s.index("-P INPUT DROP") < s.index("--dport 22") < s.index("-A INPUT -j DROP")
+    assert "iptables -L" not in s     # inline read-only commands are not run
+
+
+def test_extract_strips_think_drafts():
+    ans = "<think>maybe ```bash\niptables -P INPUT ACCEPT\n```</think>\n```bash\niptables -P INPUT DROP\n```"
+    s = extract(ans, "iptables")["script"]
+    assert "ACCEPT" not in s and "-P INPUT DROP" in s
+
+
 def test_extract_nft_ruleset_and_missing():
     r = extract(ANSWER_NFT, "nftables")
-    assert r["blocks"] == ["nft-ruleset"] and "nft -f -" in r["script"]
+    assert r["blocks"][0] == "nft-ruleset" and "nft -f -" in r["script"]
+    # "then run nft -f /etc/nftables.conf": that file is never written, so the load is skipped
+    assert "# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf" in r["script"]
     assert extract("I can't help with that.", "iptables")["status"] == "no_policy"
 
 

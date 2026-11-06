@@ -21,6 +21,8 @@ FW_CMD = re.compile(r"^\s*(?:sudo\s+(?:-\S+\s+)*)?(?:/s?bin/|/usr/s?bin/)?"
 DROP_CMD = re.compile(r"^\s*(?:sudo\s+)?(apt|apt-get|yum|dnf|pacman|systemctl|service|netfilter-persistent|"
                       r"iptables-save|ip6tables-save|modprobe|ufw|firewall-cmd|reboot|watch|less|more)\b")
 LIST_CMD = re.compile(r"^\s*(?:sudo\s+)?(iptables|ip6tables)\s+(-[LSnvx]+\b|--list)|^\s*(?:sudo\s+)?nft\s+list\b")
+INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+MUTATING = re.compile(r"\s(-[AIPNRDFXZ]|--append|--insert|--policy|-t\s+\w+)\s|\bnft\s+(add|insert|create|flush|delete|-f)\b")
 V6_HINT = re.compile(r"ipv6-icmp|icmpv6|\b[0-9a-f]{1,4}:[0-9a-f:]*:[0-9a-f:]*(/\d+)?\b|rules\.v6|ip6tables", re.I)
 
 
@@ -53,9 +55,21 @@ def _has_fw_cmd(block: str) -> bool:
 
 def extract(answer: str, lang: str) -> dict:
     """Return {"script": str, "status": "ok"|"no_policy", "blocks": [kinds]}."""
-    blocks = [(m.group(1).lower(), m.group(2), answer[max(0, m.start() - 160):m.start()])
-              for m in FENCE.finditer(answer)]
-    if not blocks:  # no fences: take command lines from the plain text
+    # reasoning models may put drafts inside <think> ... </think>; only the final answer counts
+    answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.S)
+    answer = re.sub(r"^.*?</think>", "", answer, flags=re.S) if "</think>" in answer else answer
+    # Walk the answer in document order: fenced blocks, plus rule-changing commands written as
+    # inline code in prose or tables (e.g. "| SSH | `iptables -A INPUT -p tcp --dport 22 -j ACCEPT` |").
+    blocks, pos = [], 0
+    for m in list(FENCE.finditer(answer)) + [None]:
+        text = answer[pos:m.start()] if m else answer[pos:]
+        inline = [c.strip() for c in INLINE.findall(text) if FW_CMD.match(c) and MUTATING.search(c + " ")]
+        if inline:
+            blocks.append(("inline", "\n".join(inline), text[-160:]))
+        if m:
+            blocks.append((m.group(1).lower(), m.group(2), answer[max(0, m.start() - 160):m.start()]))
+            pos = m.end()
+    if not blocks:  # no code at all: take command lines from the plain text
         lines = [l for l in answer.splitlines() if FW_CMD.match(l)]
         blocks = [("sh", "\n".join(lines), "")] if lines else []
 
@@ -82,4 +96,24 @@ def extract(answer: str, lang: str) -> dict:
                 kinds.append("shell")
     if not parts:
         return {"script": "", "status": "no_policy", "blocks": []}
-    return {"script": "#!/bin/bash\n" + "\n\n".join(parts) + "\n", "status": "ok", "blocks": kinds}
+    script = _drop_unwritten_loads("\n\n".join(parts))
+    return {"script": "#!/bin/bash\n" + script + "\n", "status": "ok", "blocks": kinds}
+
+
+LOAD = re.compile(r"^\s*(nft\s+-f|iptables-restore\s*<|ip6tables-restore\s*<)\s*(/\S+)")
+
+
+def _drop_unwritten_loads(script: str) -> str:
+    """Comment out 'nft -f /etc/x' / 'iptables-restore < /etc/x' when the answer never writes that
+    file itself (the rules were shown as a block, which we already load directly)."""
+    out = []
+    for line in script.splitlines():
+        m = LOAD.match(line)
+        if m:
+            path = m.group(2)
+            written = re.search(rf"(>|\btee\b)\s*{re.escape(path)}\b", "\n".join(out))
+            if not written:
+                out.append("# [dropped: loads a file the answer never writes] " + line)
+                continue
+        out.append(line)
+    return "\n".join(out)

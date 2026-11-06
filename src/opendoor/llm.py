@@ -37,7 +37,9 @@ def build_prompt(intent: Intent, lang: str, prompt_id: str) -> str:
 def _post(url: str, payload: dict, headers: dict, timeout: int = 300, retries: int = 4) -> dict:
     data = json.dumps(payload).encode()
     for attempt in range(retries):
-        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **headers})
+        # some providers' CDNs reject Python's default user agent (Cloudflare error 1010)
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json",
+                                                               "User-Agent": "opendoor/0.1", **headers})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read())
@@ -59,6 +61,7 @@ def complete(model_cfg: dict, prompt: str, intent: Intent | None = None, lang: s
     """Return {"text", "usage": {"in", "out"}, "latency_s"}."""
     t0 = time.time()
     p = model_cfg["provider"]
+    max_tokens = model_cfg.get("params", {}).get("max_tokens", max_tokens)
     if p == "reference":
         script = COMPILERS[lang](intent).split("\n", 2)[2]
         return {"text": f"Here are the rules:\n\n```bash\n{script}```\n", "usage": {"in": 0, "out": 0},
@@ -70,7 +73,9 @@ def complete(model_cfg: dict, prompt: str, intent: Intent | None = None, lang: s
                    "temperature": temperature, "max_tokens": max_tokens},
                   {"Authorization": f"Bearer {key}"})
         u = r.get("usage") or {}
-        return {"text": r["choices"][0]["message"]["content"] or "",
+        choice = r["choices"][0]
+        return {"text": choice["message"].get("content") or "",
+                "finish_reason": choice.get("finish_reason"),
                 "usage": {"in": u.get("prompt_tokens", 0), "out": u.get("completion_tokens", 0)},
                 "latency_s": round(time.time() - t0, 2)}
     if p == "anthropic":
