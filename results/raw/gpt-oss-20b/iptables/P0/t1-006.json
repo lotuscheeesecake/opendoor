@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-006",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that give you exactly what you asked for:\n\n* **Allow IMAPS (TCP\u202f993) from anywhere**  \n* **Block every other incoming packet**  \n* **Permit any outgoing traffic** (including the replies to those outgoing connections)\n\n> **NOTE** \u2013 These rules assume that the only network interface that should receive traffic is `eth0`.  \n> If you have other interfaces that must stay isolated, the rules will still work because the default policy is `DROP`.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always needed)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to your outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow IMAPS (TCP\u202f993) on `eth0`\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n```\n\n> If you want to allow IMAPS on *any* interface, drop the `-i eth0` part.\n\n---\n\n## 6. Drop everything else that reaches the INPUT chain\n\n```bash\n# IPv4\niptables -A INPUT -j DROP\n\n# IPv6\nip6tables -A INPUT -j DROP\n```\n\n---\n\n## 7. Verify the rules\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see a chain that looks like this (order matters!):\n\n```\nChain INPUT (policy DROP)\ntarget     prot opt source               destination\nACCEPT     all  --  127.0.0.1/8          0.0.0.0/0\nACCEPT     all  --  0.0.0.0/0            0.0.0.0/0  (ESTABLISHED,RELATED)\nACCEPT     tcp  --  0.0.0.0/0            0.0.0.0/0  tcp dpt:993\nDROP       all  --  0.0.0.0/0            0.0.0.0/0\n```\n\nThe IPv6 chain will be analogous.\n\n---\n\n## 8. Persist the rules\n\n*On most distributions you can use `iptables-persistent` or `netfilter-persistent`:*\n\n```bash\nsudo apt-get install iptables-persistent   # Debian/Ubuntu\nsudo service netfilter-persistent save     # or `systemctl save`\n```\n\n*Or, if you prefer manual persistence:*\n\n```bash\n# IPv4\niptables-save > /etc/iptables/rules.v4\n\n# IPv6\nip6tables-save > /etc/iptables/rules.v6\n```\n\nThen load them on boot with `iptables-restore` / `ip6tables-restore` or by adding the commands to `/etc/network/interfaces` or a systemd service.\n\n---\n\n### Quick recap\n\n| Direction | Allowed | Notes |\n|-----------|---------|-------|\n| **INPUT** | IMAPS (TCP\u202f993) on `eth0` | From anywhere |\n| **INPUT** | Established/Related | Replies to outbound connections |\n| **INPUT** | Loopback | `lo` interface |\n| **INPUT** | All else | Dropped |\n| **OUTPUT** | All | Accepted |\n| **FORWARD** | All | Dropped (unless you need routing) |\n\nThat\u2019s it! Your server will now accept IMAPS connections, allow it to initiate any outbound traffic, and reject everything else that comes in.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 183,
+  "out": 2448
+ },
+ "latency_s": 49.62,
+ "ts": "2026-11-06T11:05:40"
+}

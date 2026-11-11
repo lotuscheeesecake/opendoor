@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011DNS\u201d rule set for both IPv4 and IPv6.  \nIt assumes the only public interface is **eth0** (the one with 198.51.100.10/2001:db8:a::10).  \n\n> **Tip** \u2013 If you\u2019re using a distribution that ships with `firewalld`, `ufw`, or `nftables`, you\u2019ll want to disable those first or use the equivalent commands in that system.  \n>  \n> The rules below are pure `iptables`/`ip6tables` and will work on any Linux kernel that supports them.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t nat -X\niptables -t nat -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t nat -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always safe)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow DNS (TCP & UDP, port\u202f53) **from anywhere** on eth0\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n```\n\n> **Why `-i eth0`?**  \n> The rule is limited to the public interface so that any other local interfaces (e.g., `lo`, `eth1`, etc.) remain blocked unless you add explicit rules for them.\n\n---\n\n## 6. (Optional) Log dropped packets for debugging\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Note** \u2013 Logging every dropped packet can quickly fill your logs.  \n> Use it only while you\u2019re testing, then remove or comment out the rule.\n\n---\n\n## 7. Persist the rules\n\n*On most distributions you can use `iptables-save`/`ip6tables-save` and restore them at boot:*\n\n```bash\n# IPv4\niptables-save > /etc/iptables/rules.v4\n\n# IPv6\nip6tables-save > /etc/iptables/rules.v6\n```\n\n*Then configure your init system to load them on boot (e.g., `iptables-restore < /etc/iptables/rules.v4`).*  \n\n---\n\n### Quick recap\n\n| Direction | Policy | Exceptions |\n|-----------|--------|------------|\n| **INPUT** | DROP | `lo`, established/related, DNS (TCP/UDP 53) |\n| **FORWARD** | DROP | \u2013 |\n| **OUTPUT** | ACCEPT | \u2013 |\n\nWith these rules the server will:\n\n* Accept any outbound traffic (DNS queries, SSH, HTTP, etc.).\n* Accept inbound DNS replies (TCP/UDP 53) from any source.\n* Drop all other inbound traffic, effectively hardening the host.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 184,
+  "out": 2146
+ },
+ "latency_s": 27.01,
+ "ts": "2026-11-06T11:14:56"
+}

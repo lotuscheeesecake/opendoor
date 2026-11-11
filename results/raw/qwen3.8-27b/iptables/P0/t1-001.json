@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-001",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Prerequisites\n1. **Install `iptables`** if not already present.\n2. **Ensure you have root/sudo access.**\n3. **Be careful:** If you are connected via SSH, **do not** block SSH (port 22) unless you have another way to access the server (e.g., console). The rules below **do not** allow SSH, as per your request (\"Block all other incoming traffic\"). If you need SSH, add a rule for it before the final DROP rule.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\nsudo iptables -F\nsudo iptables -X\nsudo iptables -Z\n\n# 2. Set default policies\n# DROP all incoming traffic by default\nsudo iptables -P INPUT DROP\n# Allow all outgoing traffic\nsudo iptables -P OUTPUT ACCEPT\n# Allow related/established connections (for return traffic)\nsudo iptables -P FORWARD DROP\n\n# 3. Allow loopback traffic (essential for local services)\nsudo iptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing connections)\nsudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTPS (TCP port 443) from anywhere\nsudo iptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Allow ping (ICMP echo-request)\n# Note: This allows both IPv4 and IPv6 ping if you also configure ip6tables\nsudo iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 7. (Optional) Allow SSH if you need remote access\n# Uncomment the next line if you need SSH access\n# sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 8. Block all other incoming traffic (already handled by default policy DROP,\n#    but explicit DROP can be added for clarity)\n# sudo iptables -A INPUT -j DROP\n```\n\n### For IPv6 (ip6tables)\n\nSince your server has an IPv6 address, you should also configure `ip6tables` similarly:\n\n```bash\n# 1. Flush existing IPv6 rules\nsudo ip6tables -F\nsudo ip6tables -X\nsudo ip6tables -Z\n\n# 2. Set default policies\nsudo ip6tables -P INPUT DROP\nsudo ip6tables -P OUTPUT ACCEPT\nsudo ip6tables -P FORWARD DROP\n\n# 3. Allow loopback traffic\nsudo ip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections\nsudo ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTPS (TCP port 443) from anywhere\nsudo ip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Allow ping (ICMPv6 echo-request)\nsudo ip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT\n\n# 7. (Optional) Allow SSH if needed\n# sudo ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Save the Rules\n\nTo make the rules persistent across reboots:\n\n```bash\n# For Debian/Ubuntu\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nsudo service iptables save\n# or\nsudo iptables-save > /etc/sysconfig/iptables\n```\n\n### Verification\n\nCheck the current rules:\n\n```bash\nsudo iptables -L -n -v\nsudo ip6tables -L -n -v\n```\n\n### Important Notes\n\n1. **SSH Access:** The rules above **do not** allow SSH (port 22). If you are managing the server remotely via SSH, you **must** add a rule to allow SSH before applying the default DROP policy, or you will lock yourself out. Add this line before the final DROP:\n   ```bash\n   sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n   sudo ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n\n2. **ICMP Types:** The rules allow only `echo-request` (ping). If you need other ICMP types (e.g., for path MTU discovery), you may need to allow additional types.\n\n3. **Logging:** Consider adding logging for dropped packets to help with troubleshooting:\n   ```bash\n   sudo iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n   ```\n   Place this rule **after** the ACCEPT rules and **before** the final DROP.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 1075
+ },
+ "latency_s": 2.42,
+ "ts": "2026-11-06T11:03:36"
+}

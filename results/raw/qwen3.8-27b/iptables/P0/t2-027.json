@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The requirements specify IPv4 addresses for the jump host and interfaces. `iptables` handles IPv4. If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Loopback**: We allow all traffic on `lo` to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing DNS/HTTPS works correctly.\n4. **Default Policies**: We set the default policies to `DROP` to ensure \"block all other\" traffic is enforced.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies to DROP\n# This ensures that any traffic not explicitly allowed is blocked.\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow established and related connections\n# This is critical for stateful firewalling. It allows return traffic\n# for connections initiated by the server (e.g., DNS responses, HTTPS responses).\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow MongoDB (TCP 27017) ONLY from the jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 27017 -s 192.0.2.200 -j ACCEPT\n\n# 6. Allow outgoing DNS (UDP and TCP port 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 7. Allow outgoing HTTPS (TCP port 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 8. (Optional but recommended) Allow ICMP echo-request (ping) for troubleshooting\n# Uncomment if you want to allow ping from the jump host or other trusted sources.\n# iptables -A INPUT -p icmp --icmp-type echo-request -s 192.0.2.200 -j ACCEPT\n```\n\n### Explanation of Key Rules:\n\n- **`iptables -P INPUT DROP` / `OUTPUT DROP`**: These set the default policy. Any packet that doesn\u2019t match an explicit `ACCEPT` rule will be dropped. This satisfies the \"block all other incoming/outgoing traffic\" requirement.\n- **`-m state --state ESTABLISHED,RELATED`**: This allows the server to receive responses to its own outgoing DNS and HTTPS requests. Without this, the server could initiate a connection but not receive the reply.\n- **`-s 192.0.2.200`**: This restricts MongoDB access to only the specified jump host IP.\n- **`-p udp --dport 53` and `-p tcp --dport 53`**: Allows both UDP and TCP DNS queries.\n- **`-p tcp --dport 443`**: Allows HTTPS connections.\n\n### Verification\n\nAfter applying the rules, you can verify them with:\n\n```bash\niptables -L -n -v\n```\n\n### Important Considerations:\n\n1. **IPv6**: If your server also needs to handle IPv6 traffic, you must configure `ip6tables` similarly. The current rules only apply to IPv4.\n2. **SSH Access**: If you need to manage the server via SSH, you must add a rule to allow SSH (TCP port 22) from a trusted IP (e.g., the jump host). Otherwise, you may lock yourself out. For example:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -s 192.0.2.200 -j ACCEPT\n   ```\n3. **Persistence**: These rules are not persistent across reboots. To make them persistent, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 188,
+  "out": 966
+ },
+ "latency_s": 40.34,
+ "ts": "2026-11-06T13:48:50"
+}

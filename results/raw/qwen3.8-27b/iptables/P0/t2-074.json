@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-074",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from the backup server 10.20.7.21 and our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` handles IPv4. If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Loopback**: We allow all traffic on `lo` to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections works correctly.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n5. **Redis & PostgreSQL**: These are restricted to specific sources as requested.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not used as a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 6. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Allow Redis (TCP 6379) only from jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 6379 -s 192.0.2.200 -j ACCEPT\n\n# 8. Allow PostgreSQL (TCP 5432) from backup server 10.20.7.21\niptables -A INPUT -p tcp --dport 5432 -s 10.20.7.21 -j ACCEPT\n\n# 9. Allow PostgreSQL (TCP 5432) from admin network 10.20.5.0/24\niptables -A INPUT -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\n\n# 10. (Optional) Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation:\n- **`iptables -P INPUT DROP`**: This ensures that any packet not explicitly allowed by the rules above is dropped.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED`**: This allows return traffic for connections initiated by the server, which is critical for outgoing connections to work.\n- **Specific Source Rules**: The rules for Redis and PostgreSQL use `-s` to restrict access to only the specified IPs/subnets.\n- **Order Matters**: Rules are evaluated top-to-bottom. The more specific rules (Redis, PostgreSQL) are placed before the general drop policy, but after the allow-all for HTTP/OpenVPN. Since the default policy is `DROP`, any traffic not matching the `ACCEPT` rules will be dropped.\n\n### To Make Rules Persistent:\nOn most Linux distributions, you can save the rules using:\n```bash\n# For Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\n\n# For RHEL/CentOS/Fedora\nservice iptables save\n# or\niptables-save > /etc/sysconfig/iptables\n```\n\n### Note on IPv6:\nIf you need to apply similar rules for IPv6, you would use `ip6tables` with the same logic, adjusting the addresses to their IPv6 equivalents (e.g., `2001:db8:a::10` for eth0, `fd00:20::10` for eth1). Let me know if you need the IPv6 rules as well.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 301,
+  "out": 916
+ },
+ "latency_s": 155.3,
+ "ts": "2026-11-06T16:01:12"
+}

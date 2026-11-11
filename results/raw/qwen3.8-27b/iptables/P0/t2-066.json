@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-066",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Grafana (TCP 3000) only from our partner's network 192.0.2.0/25 and the jump host 192.0.2.200.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv6**: `iptables` only handles IPv4. For IPv6, you must use `ip6tables`. I\u2019ve included both.\n2. **Grafana Access**: You specified `192.0.2.0/25` **and** `192.0.2.200`. Since `192.0.2.200` is **already inside** `192.0.2.0/25` (which covers `192.0.2.0`\u2013`192.0.2.127`), the jump host `192.0.2.200` is **not** in that subnet. So we need **two separate rules** for Grafana:\n   - One for `192.0.2.0/25`\n   - One for `192.0.2.200/32`\n3. **Stateful Firewall**: We use `state`/`conntrack` to allow established/related connections, so outgoing traffic and its replies are permitted without explicit rules.\n4. **Loopback**: Always allow loopback traffic.\n5. **ICMP**: Not explicitly requested, but often useful for diagnostics. I\u2019ll allow basic ICMP echo (ping) from anywhere for troubleshooting, but you can remove those lines if you want to block all ICMP.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\n# Flush IPv4 rules\niptables -F\niptables -X\n\n# Flush IPv6 rules\nip6tables -F\nip6tables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Default: DROP all incoming, ACCEPT outgoing, DROP forward\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established/related connections (stateful)\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow SSH (TCP 22) from anywhere\n```bash\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 6: Allow SIP (UDP 5060) from anywhere\n```bash\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n### Step 7: Allow Grafana (TCP 3000) from partner network and jump host\n```bash\n# From partner network 192.0.2.0/25\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.0/25 -j ACCEPT\n\n# From jump host 192.0.2.200 (not in the /25 above)\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.200/32 -j ACCEPT\n```\n\n> **Note**: No IPv6 rules are needed for Grafana since the allowed sources are IPv4-only. If you later need to allow IPv6 sources for Grafana, add similar `ip6tables` rules.\n\n### Step 8: (Optional) Allow ICMP echo (ping) for diagnostics\n```bash\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n### Step 9: Save rules (if using `iptables-persistent` or similar)\n```bash\n# If you have iptables-persistent installed:\nnetfilter-persistent save\n\n# Or manually save:\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Summary of Allowed Incoming Traffic:\n| Protocol | Port | Source | IPv4 | IPv6 |\n|----------|------|--------|------|------|\n| TCP | 22 | Any | \u2705 | \u2705 |\n| UDP | 5060 | Any | \u2705 | \u2705 |\n| TCP | 3000 | 192.0.2.0/25 | \u2705 | \u274c |\n| TCP | 3000 | 192.0.2.200/32 | \u2705 | \u274c |\n| ICMP | - | Any | \u2705 (optional) | \u2705 (optional) |\n| All other | - | Any | \u274c | \u274c |\n\nAll outgoing traffic is allowed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 219,
+  "out": 1184
+ },
+ "latency_s": 253.15,
+ "ts": "2026-11-06T15:40:51"
+}

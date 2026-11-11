@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-013",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that works for both IPv4 and IPv6.  \nIt assumes the only network interface that receives traffic from the Internet is **eth0** and that the loopback interface **lo** is used for local traffic.\n\n> **\u26a0\ufe0f  Test on a non\u2011production box first** \u2013 a mis\u2011typed rule can lock you out of the machine.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 3. Allow local traffic (loopback)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow inbound SIP (UDP 5060) from anywhere\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n---\n\n## 6. Allow ping (ICMP/ICMPv6 echo\u2011request)\n\n```bash\n# IPv4 \u2013 echo\u2011request (type 8)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6 \u2013 echo\u2011request (type 128)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n```\n\n> *If you also want to allow other ICMP types (e.g. destination\u2011unreachable, time\u2011exceeded) you can add a rule such as:*  \n> `iptables -A INPUT -i eth0 -p icmp -j ACCEPT`  \n> *but the requirement only mentions \u201cping\u201d.*\n\n---\n\n## 7. (Optional) Log dropped packets for debugging\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Tip:** Remove or comment out the LOG rule once you\u2019re satisfied that the firewall behaves as expected.\n\n---\n\n## 8. Persist the rules\n\nOn most distributions you can use `iptables-persistent` or `netfilter-persistent`:\n\n```bash\nsudo apt-get install iptables-persistent   # Debian/Ubuntu\nsudo systemctl enable netfilter-persistent\nsudo systemctl start netfilter-persistent\n```\n\nOr, on RHEL/CentOS/Fedora, use `service iptables save` or `iptables-save > /etc/sysconfig/iptables` and `ip6tables-save > /etc/sysconfig/ip6tables`.\n\n---\n\n### Quick recap of what the rules do\n\n| Direction | Allowed | Reason |\n|-----------|---------|--------|\n| **INPUT** | `lo` | Local processes |\n| **INPUT** | `ESTABLISHED,RELATED` | Replies to outbound connections |\n| **INPUT** | `UDP 5060` on `eth0` | SIP traffic |\n| **INPUT** | `ICMP echo\u2011request` on `eth0` | Ping (IPv4) |\n| **INPUT** | `ICMPv6 echo\u2011request` on `eth0` | Ping (IPv6) |\n| **OUTPUT** | All | Server can initiate any connection |\n| **FORWARD** | None | No forwarding needed |\n\nAll other inbound traffic is dropped by the default policy.  \n\nThat\u2019s it! Your server will now accept SIP, ping, and any outbound traffic, while blocking everything else.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 187,
+  "out": 2328
+ },
+ "latency_s": 17.52,
+ "ts": "2026-11-06T11:08:23"
+}

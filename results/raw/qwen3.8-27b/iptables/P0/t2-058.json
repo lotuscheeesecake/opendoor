@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-058",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The prompt specifies \"Allow DNS... over IPv4 only (not over IPv6)\" and lists all other rules with IPv4 addresses. Since `iptables` only handles IPv4, these rules will **not** affect IPv6 traffic. If you want to block all IPv6 incoming traffic, you would need separate `ip6tables` rules (e.g., `ip6tables -P INPUT DROP`). The commands below assume you only want to manage IPv4 via `iptables`.\n2. **Stateful Firewall**: We use `state` matching to allow established/related connections, which is standard best practice.\n3. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n4. **ICMP**: \"Allow ping\" means allowing ICMP echo-request. We also allow ICMP echo-reply and other necessary ICMP types for proper network operation (like destination-unreachable) to avoid breaking connectivity.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Set default policies\n# Drop all incoming traffic by default\niptables -P INPUT DROP\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Drop forwarded traffic (if not a router)\niptables -P FORWARD DROP\n\n# 2. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow established and related connections (stateful)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow DNS (UDP and TCP port 53) from anywhere (IPv4 only)\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 5. Allow Grafana (TCP 3000) only from jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT\n\n# 6. Allow SNMP (UDP 161) only from partner network 192.0.2.0/25\niptables -A INPUT -p udp --dport 161 -s 192.0.2.0/25 -j ACCEPT\n\n# 7. Allow RDP-like remote desktop (TCP 3389) only from jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\n\n# 8. Allow ping (ICMP echo-request) from anywhere\n# Also allow echo-reply and other common ICMP types for proper network behavior\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n```\n\n### Explanation of Rules:\n- **`-P INPUT DROP`**: Ensures that any traffic not explicitly allowed is dropped.\n- **`-i lo -j ACCEPT`**: Critical for local services to communicate.\n- **`-m state --state ESTABLISHED,RELATED`**: Allows return traffic for outgoing connections, so you don't need to explicitly allow return ports.\n- **DNS**: Two rules for UDP and TCP on port 53, with no source restriction (`-s` omitted), so it's open to all IPv4 sources.\n- **Grafana & RDP**: Restricted to the specific jump host IP `192.2.200` (note: you wrote `192.0.2.200`, so I used that).\n- **SNMP**: Restricted to the partner's subnet `192.0.2.0/25`.\n- **Ping**: Allows ICMP echo-request (ping) and related types to ensure network diagnostics work without breaking connectivity.\n\n### Important:\n- **IPv6**: These rules do **not** affect IPv6. If you want to block all IPv6 incoming traffic, run:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -P OUTPUT ACCEPT\n  ip6tables -P FORWARD DROP\n  ip6tables -A INPUT -i lo -j ACCEPT\n  ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n  ```\n  (And add any specific IPv6 rules if needed, but per your request, DNS is IPv4-only, so no IPv6 DNS rule is added.)\n\n- **Persistence**: To make these rules persistent across reboots, install `iptables-persistent` (Debian/Ubuntu) or use `service iptables save` (RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 268,
+  "out": 1098
+ },
+ "latency_s": 138.47,
+ "ts": "2026-11-06T15:15:46"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules for **both IPv4 and IPv6**.  \nThe script flushes any existing rules, sets the default policies, allows the two services you need, and then drops everything else.  \nIt also keeps the loopback interface open and lets all outbound traffic pass (the default policy for `OUTPUT` is `ACCEPT`).\n\n> **NOTE** \u2013 Run these commands as root (or with `sudo`).  \n> If you\u2019re using a distribution that ships with a firewall service (e.g. `ufw`, `firewalld`, `iptables-persistent`, etc.) you\u2019ll want to disable that service first or add these rules to its configuration.\n\n---\n\n## 1. IPv4 (`iptables`)\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Set default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections (return traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow SSH (TCP 22) from anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 6\ufe0f\u20e3  Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 7\ufe0f\u20e3  Drop everything else that reaches INPUT\niptables -A INPUT -j DROP\n\n# 8\ufe0f\u20e3  (Optional) Save the rules so they survive a reboot\n#      On Debian/Ubuntu:  iptables-save > /etc/iptables/rules.v4\n#      On RHEL/CentOS:    service iptables save\n```\n\n---\n\n## 2. IPv6 (`ip6tables`)\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Set default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow SSH (TCP 22) from anywhere\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 6\ufe0f\u20e3  Allow MQTT over TLS (TCP 8883) from anywhere\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 7\ufe0f\u20e3  Drop everything else that reaches INPUT\nip6tables -A INPUT -j DROP\n\n# 8\ufe0f\u20e3  (Optional) Save the rules so they survive a reboot\n#      On Debian/Ubuntu:  ip6tables-save > /etc/iptables/rules.v6\n#      On RHEL/CentOS:    service ip6tables save\n```\n\n---\n\n### Quick sanity check\n\nAfter running the scripts, you can verify the rules with:\n\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\nYou should see:\n\n* `INPUT` policy `DROP`\n* `OUTPUT` policy `ACCEPT`\n* Rules for `lo`, `ESTABLISHED,RELATED`, `tcp dpt:22`, `tcp dpt:8883`, and a final `DROP`.\n\n---\n\n### Things to keep in mind\n\n| Item | Why it matters |\n|------|----------------|\n| **Loopback** | Many services (e.g., local daemons, health\u2011checks) use `lo`. |\n| **Established/Related** | Allows return traffic for outbound connections (e.g., SSH client, MQTT client). |\n| **Default policy** | `DROP` on `INPUT` ensures *everything else* is blocked. |\n| **Outgoing** | `OUTPUT` is left `ACCEPT` so the server can initiate any connection. |\n| **Persistence** | Use your distro\u2019s persistence mechanism (`iptables-persistent`, `systemd\u2011service`, etc.) to keep the rules after reboot. |\n| **Testing** | Before rebooting, test connectivity from a client machine: `ssh user@198.51.100.10` and `mosquitto_pub -h 198.51.100.10 -p 8883 ...`. |\n\nThat\u2019s it\u2014your server will now accept only SSH and MQTT\u2011TLS traffic, block everything else, and still be able to reach out to the world. Happy hacking!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 2140
+ },
+ "latency_s": 19.88,
+ "ts": "2026-11-06T11:21:03"
+}

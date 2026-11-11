@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-042",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that implement the policy you described:\n\n* **Allow OpenVPN (UDP\u202f1194) from anywhere**  \n* **Allow MQTT\u2011TLS (TCP\u202f8883) from anywhere**  \n* **Drop everything else that comes in**  \n* **Permit all outbound traffic** (default policy)  \n\n> **NOTE** \u2013 These rules assume the interface that faces the Internet is `eth0`.  \n> If you use a different interface name, replace `eth0` with that name.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always safe)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow the required inbound services on `eth0`\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p udp   --dport 1194 -j ACCEPT   # OpenVPN\niptables -A INPUT -i eth0 -p tcp   --dport 8883 -j ACCEPT   # MQTT\u2011TLS\n\n# IPv6\nip6tables -A INPUT -i eth0 -p udp   --dport 1194 -j ACCEPT   # OpenVPN\nip6tables -A INPUT -i eth0 -p tcp   --dport 8883 -j ACCEPT   # MQTT\u2011TLS\n```\n\n---\n\n## 6. (Optional) Explicit final drop rule \u2013 not strictly needed because the default policy is DROP\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -j DROP\n\n# IPv6\nip6tables -A INPUT -i eth0 -j DROP\n```\n\n---\n\n## 7. Verify the rules\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\n---\n\n### Quick recap\n\n| Direction | Policy | Reason |\n|-----------|--------|--------|\n| **INPUT** | `DROP` (default) | Block everything that isn\u2019t explicitly allowed |\n| **OUTPUT** | `ACCEPT` (default) | Server can initiate any outbound connection |\n| **FORWARD** | `DROP` (default) | No forwarding needed |\n| **Loopback** | `ACCEPT` | Local processes communicate |\n| **Established/Related** | `ACCEPT` | Replies to outbound traffic |\n| **OpenVPN** | `ACCEPT` | UDP 1194 |\n| **MQTT\u2011TLS** | `ACCEPT` | TCP 8883 |\n| **All other inbound** | `DROP` | Block everything else |\n\nApply the same set of rules for IPv6 using `ip6tables`. Once you\u2019re satisfied, consider saving the rules (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`) or using a firewall framework such as `ufw`/`firewalld` that persists across reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 198,
+  "out": 1712
+ },
+ "latency_s": 16.33,
+ "ts": "2026-11-06T11:19:15"
+}

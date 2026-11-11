@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-067",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the specified requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The prompt specifies \"Allow HTTP... over IPv4 only\" and provides IPv4 addresses for VPN/Office. The `iptables` commands below apply to **IPv4** traffic. If you need to block IPv6 traffic entirely or configure it separately, you would use `ip6tables`. Since the requirement says \"Block all other incoming traffic\" and the HTTP rule is explicitly IPv4-only, we assume IPv6 incoming traffic should be blocked by default (which is handled by the final DROP policy).\n2. **Stateful Firewall**: We use `state` matching to allow established/related connections, which is standard practice.\n3. **Loopback**: We allow all traffic on the loopback interface (`lo`) to ensure local services work.\n4. **ICMP**: \"Allow ping\" means allowing ICMP echo-request. We also allow echo-reply to ensure responses can go out.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean Start)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set Default Policies\n- **INPUT**: Drop all incoming traffic by default.\n- **FORWARD**: Drop all forwarded traffic (unless you're a router, which you're not).\n- **OUTPUT**: Drop all outgoing traffic by default (we will explicitly allow DNS and HTTPS).\n\n```bash\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n```\n\n### Step 3: Allow Loopback Traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 4: Allow Established/Related Connections\nThis allows return traffic for outgoing connections (e.g., if you initiate an HTTPS connection, the response is allowed).\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow Ping (ICMP) from Anywhere\n```bash\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n### Step 6: Allow HTTP (TCP 80) from Anywhere (IPv4 Only)\n```bash\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n```\n\n### Step 7: Allow Grafana (TCP 3000) Only from VPN Gateway\n```bash\niptables -A INPUT -p tcp --dport 3000 -s 203.0.113.17 -j ACCEPT\n```\n\n### Step 8: Allow RDP (TCP 3389) Only from Office Public Range\n```bash\niptables -A INPUT -p tcp --dport 3389 -s 203.0.113.0/28 -j ACCEPT\n```\n\n### Step 9: Allow Outgoing DNS (UDP 53) and HTTPS (TCP 443)\n```bash\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 10: (Optional) Log Dropped Packets for Debugging\nYou can add logging before the final DROP to help troubleshoot.\n```bash\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP-INPUT: \" --log-level 4\niptables -A OUTPUT -j LOG --log-prefix \"IPTABLES-DROP-OUTPUT: \" --log-level 4\n```\n\n---\n\n### Final Verification\nRun `iptables -L -n -v` to verify the rules are in place.\n\n### Important Notes:\n1. **IPv6**: The above rules only apply to IPv4. If you want to block all IPv6 incoming traffic, you should also set the default policy for `ip6tables` to DROP:\n   ```bash\n   ip6tables -P INPUT DROP\n   ip6tables -P FORWARD DROP\n   ip6tables -P OUTPUT DROP\n   ```\n   And allow loopback and established connections similarly if needed. Since the requirement says \"Block all other incoming traffic\" and HTTP is IPv4-only, this is likely the desired behavior.\n\n2. **Persistence**: These rules will be lost on reboot. To make them persistent, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).\n\n3. **Testing**: Before applying these rules on a production server, ensure you have a way to regain access (e.g., console access) in case you lock yourself out.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 262,
+  "out": 1048
+ },
+ "latency_s": 78.11,
+ "ts": "2026-11-06T15:42:09"
+}

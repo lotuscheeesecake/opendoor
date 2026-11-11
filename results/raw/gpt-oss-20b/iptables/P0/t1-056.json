@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-056",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that will give you the policy you described:\n\n| Requirement | IPv4 (iptables) | IPv6 (ip6tables) |\n|-------------|-----------------|------------------|\n| Flush existing rules | `iptables -F`<br>`iptables -X`<br>`iptables -Z` | `ip6tables -F`<br>`ip6tables -X`<br>`ip6tables -Z` |\n| Set default policies | `iptables -P INPUT DROP`<br>`iptables -P FORWARD DROP`<br>`iptables -P OUTPUT ACCEPT` | `ip6tables -P INPUT DROP`<br>`ip6tables -P FORWARD DROP`<br>`ip6tables -P OUTPUT ACCEPT` |\n| Allow loopback | `iptables -A INPUT -i lo -j ACCEPT` | `ip6tables -A INPUT -i lo -j ACCEPT` |\n| Allow established/related traffic | `iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` | `ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` |\n| Allow HTTP (TCP 80) | `iptables -A INPUT -p tcp --dport 80 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 80 -j ACCEPT` |\n| Allow ICMP echo\u2011request (ping) | `iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n| Drop everything else | (implicit because of the default DROP policy) | (implicit because of the default DROP policy) |\n\n---\n\n### One\u2011liner script for IPv4\n\n```bash\n#!/bin/bash\n# Flush old rules\niptables -F; iptables -X; iptables -Z\n\n# Default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow ping\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### One\u2011liner script for IPv6\n\n```bash\n#!/bin/bash\n# Flush old rules\nip6tables -F; ip6tables -X; ip6tables -Z\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow ping (ICMPv6 echo\u2011request)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n---\n\n### Persisting the rules\n\nOn most distributions you can use the `iptables-persistent` package (Debian/Ubuntu) or `service iptables save` (CentOS/RHEL).  \nExample for Debian/Ubuntu:\n\n```bash\napt-get install iptables-persistent\n# During installation, choose to save current rules\n```\n\nOn CentOS/RHEL:\n\n```bash\nservice iptables save\nservice ip6tables save\n```\n\n---\n\n### Quick sanity check\n\nAfter applying the rules, test:\n\n```bash\n# IPv4\ncurl -I http://198.51.100.10   # should succeed\nping -c 1 198.51.100.10         # should succeed\ntelnet 198.51.100.10 22         # should fail (blocked)\n\n# IPv6\ncurl -I http://2001:db8:a::10   # should succeed\nping6 -c 1 2001:db8:a::10        # should succeed\ntelnet 2001:db8:a::10 22         # should fail (blocked)\n```\n\nThese commands give you a minimal, secure inbound policy that still allows the server to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 2097
+ },
+ "latency_s": 15.41,
+ "ts": "2026-11-06T11:25:20"
+}

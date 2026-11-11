@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-005",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011need\u201d set of rules that works for both IPv4 and IPv6.  \nCopy the two blocks into a script (e.g. `/usr/local/bin/iptables\u2011setup.sh`) and run it as root.  \nAfterwards you can persist the rules with `iptables\u2011save`/`ip6tables\u2011save` or by using the systemd\u2011enabled packages (`iptables-persistent`, `netfilter\u2011persistence`, etc.).\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t mangle -F\niptables -t raw -F\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -t nat -F\nip6tables -t mangle -F\nip6tables -t raw -F\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 3. Allow established/related traffic (both directions)\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Allow everything on the loopback interface\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 5. Allow SSH (TCP port\u202f22) from anywhere\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n```\n\n---\n\n## 6. Allow ICMP \u201cping\u201d (echo\u2011request)\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n> **Why only echo\u2011request?**  \n> The server replies with `echo\u2011reply` (type\u202f0) automatically because the default OUTPUT policy is ACCEPT.  \n> For IPv6 the echo\u2011request type is 128.\n\n---\n\n## 7. (Optional) Log dropped packets \u2013 useful for debugging\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Tip:** Remove or comment out the LOG rule once you\u2019re satisfied that the firewall behaves as expected; otherwise the log will fill up quickly.\n\n---\n\n## 8. Persist the rules\n\n### Using `iptables-persistent` (Debian/Ubuntu)\n\n```bash\napt-get install iptables-persistent\n# During install, choose \u201cYes\u201d to save current rules\n```\n\n### Using `netfilter-persistent` (CentOS/RHEL 8+)\n\n```bash\nyum install -y netfilter-persistent\nsystemctl enable --now netfilter-persistent\n```\n\n### Manual save\n\n```bash\n# IPv4\niptables-save > /etc/iptables/rules.v4\n\n# IPv6\nip6tables-save > /etc/iptables/rules.v6\n```\n\nAdd the following to `/etc/rc.local` or a systemd unit to restore them on boot:\n\n```bash\niptables-restore < /etc/iptables/rules.v4\nip6tables-restore < /etc/iptables/rules.v6\n```\n\n---\n\n### Quick sanity check\n\n```bash\n# Verify IPv4\niptables -L -n -v\n\n# Verify IPv6\nip6tables -L -n -v\n```\n\nYou should see the rules you added, with the default policies at the top.  \nAll other incoming traffic will be dropped, while SSH and ping will work, and the server can initiate any outgoing connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 5503
+ },
+ "latency_s": 6.72,
+ "ts": "2026-11-06T11:04:50"
+}

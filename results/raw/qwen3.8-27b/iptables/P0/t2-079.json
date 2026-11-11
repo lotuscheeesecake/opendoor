@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-079",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28 and the build machines in 10.20.12.0/22.\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The request specifically asks for `iptables` (IPv4). The WireGuard rule is explicitly IPv4-only, which aligns with using `iptables`. If you need IPv6 rules, you would use `ip6tables` separately.\n2. **Default Policy**: We set the default policy to `DROP` to block all other incoming traffic, as requested.\n3. **Loopback**: We allow all traffic on the loopback interface (`lo`) to ensure local services work.\n4. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections is permitted.\n5. **ICMP**: We allow ICMP echo-request (ping) from anywhere.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all loopback traffic\niptables -P INPUT DROP\niptables -P FORWARD DROP\n\n# 3. Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ping (ICMP echo-request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 6. Allow WireGuard (UDP 51820) from anywhere (IPv4 only)\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 7. Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 8. Allow Grafana (TCP 3000) only from:\n#    - Office public range: 203.0.113.0/28\n#    - Build machines: 10.20.12.0/22\niptables -A INPUT -p tcp --dport 3000 -s 203.0.113.0/28 -j ACCEPT\niptables -A INPUT -p tcp --dport 3000 -s 10.20.12.0/22 -j ACCEPT\n\n# 9. Allow PostgreSQL (TCP 5432) only from admin network: 10.20.5.0/24\niptables -A INPUT -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\n\n# 10. Block all other incoming traffic (already handled by default DROP policy,\n#     but explicit rules can be added for logging if desired)\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n# iptables -A INPUT -j DROP\n```\n\n### Explanation of Rules:\n- **`iptables -P OUTPUT ACCEPT`**: Allows the server to initiate any outgoing connections.\n- **`iptables -P INPUT DROP`**: Blocks all incoming traffic by default.\n- **`-i lo -j ACCEPT`**: Ensures local services can communicate via loopback.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`**: Allows return traffic for connections initiated by the server.\n- **`-p icmp --icmp-type echo-request -j ACCEPT`**: Allows ping from any source.\n- **`-p udp --dport 51820 -j ACCEPT`**: Allows WireGuard from any IPv4 source.\n- **`-p udp --dport 5060 -j ACCEPT`**: Allows SIP from any source.\n- **`-p tcp --dport 3000 -s 203.0.113.0/28 -j ACCEPT`**: Allows Grafana from the office public range.\n- **`-p tcp --dport 3000 -s 10.20.12.0/22 -j ACCEPT`**: Allows Grafana from the build machines.\n- **`-p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT`**: Allows PostgreSQL from the admin network.\n\n### Verification:\nYou can verify the rules with:\n```bash\niptables -L -n -v\n```\n\n### Persistence:\nTo make these rules persistent across reboots, you can use `iptables-persistent` (on Debian/Ubuntu) or `netfilter-persistent` (on RHEL/CentOS):\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS\nyum install iptables-services\nservice iptables save\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 330,
+  "out": 1102
+ },
+ "latency_s": 77.98,
+ "ts": "2026-11-06T16:08:06"
+}

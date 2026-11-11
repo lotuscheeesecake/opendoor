@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-001",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that will give you the exact policy you described:\n\n| Requirement | IPv4 (`iptables`) | IPv6 (`ip6tables`) |\n|-------------|-------------------|--------------------|\n| Flush any existing rules | `iptables -F`<br>`iptables -X`<br>`iptables -Z` | `ip6tables -F`<br>`ip6tables -X`<br>`ip6tables -Z` |\n| Default policies | `iptables -P INPUT DROP`<br>`iptables -P OUTPUT ACCEPT`<br>`iptables -P FORWARD DROP` | `ip6tables -P INPUT DROP`<br>`ip6tables -P OUTPUT ACCEPT`<br>`ip6tables -P FORWARD DROP` |\n| Allow loopback traffic | `iptables -A INPUT -i lo -j ACCEPT`<br>`iptables -A OUTPUT -o lo -j ACCEPT` | `ip6tables -A INPUT -i lo -j ACCEPT`<br>`ip6tables -A OUTPUT -o lo -j ACCEPT` |\n| Allow established/related connections (so that replies to outbound traffic are accepted) | `iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` | `ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` |\n| Allow HTTPS (TCP 443) from anywhere | `iptables -A INPUT -p tcp --dport 443 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 443 -j ACCEPT` |\n| Allow ICMP echo\u2011request (ping) | `iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n| (Optional) Log dropped packets for debugging | `iptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \"` | `ip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \"` |\n\n---\n\n### One\u2011liner script\n\nYou can paste the following into a shell script (e.g., `/etc/iptables.rules`) and load it with `iptables-restore` or `ip6tables-restore`.  \n(If you prefer to run the commands manually, just copy\u2011paste them one by one.)\n\n```bash\n#!/bin/sh\n# Flush old rules\niptables -F; iptables -X; iptables -Z\nip6tables -F; ip6tables -X; ip6tables -Z\n\n# Default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/related\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# HTTPS\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Ping (ICMP)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# Optional: log dropped packets (uncomment if you want logs)\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \"\n# ip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \"\n```\n\n---\n\n### How to apply\n\n1. **Persist the rules**  \n   *On most distributions you can use `iptables-persistent` or `netfilter-persistent`.*  \n   ```bash\n   sudo apt-get install iptables-persistent   # Debian/Ubuntu\n   sudo service netfilter-persistent save     # Save current rules\n   ```\n\n2. **Or load from a file**  \n   ```bash\n   sudo iptables-restore < /etc/iptables.rules\n   sudo ip6tables-restore < /etc/ip6tables.rules\n   ```\n\n3. **Verify**  \n   ```bash\n   sudo iptables -L -n -v\n   sudo ip6tables -L -n -v\n   ```\n\n---\n\n### Quick sanity check\n\n- **HTTPS**: `curl -k https://198.51.100.10` \u2192 should succeed.  \n- **Ping**: `ping -c 3 198.51.100.10` \u2192 should succeed.  \n- **Other ports**: `nc -vz 198.51.100.10 22` \u2192 should fail (connection refused or timed out).  \n- **Outgoing**: `curl https://example.com` \u2192 should work because OUTPUT is ACCEPT.\n\nThat\u2019s it! The server will now accept only HTTPS and ping, allow all outbound traffic, and drop everything else.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 1435
+ },
+ "latency_s": 2.07,
+ "ts": "2026-11-06T11:03:36"
+}

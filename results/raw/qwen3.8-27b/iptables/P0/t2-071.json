@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-071",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Allow Prometheus node exporter (TCP 9100) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv6**: Since you have IPv6 addresses, you must also configure `ip6tables`. The rules below include both.\n2. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n3. **Established/Related**: Allow established and related connections to ensure return traffic for outgoing connections works correctly.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic, as requested.\n5. **Outgoing Traffic**: The `OUTPUT` chain is left at its default policy (`ACCEPT`), so the server can make any outgoing connections.\n\n---\n\n### Step 1: Flush existing rules (optional but recommended for a clean start)\n```bash\n# Flush IPv4 rules\niptables -F\niptables -X\n\n# Flush IPv6 rules\nip6tables -F\nip6tables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Allow all outgoing traffic (default is usually ACCEPT, but being explicit is good)\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Block all incoming traffic by default\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Forward chain (if not used as a router, drop is safe)\niptables -P FORWARD DROP\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow specific services\n\n#### 1. MQTT over TLS (TCP 8883) from anywhere\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n#### 2. Elasticsearch (TCP 9200) only from 192.0.2.0/25\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.0/25 -j ACCEPT\n\n# IPv6: No IPv6 equivalent for 192.0.2.0/25, so no rule needed for IPv6\n# (If you have an IPv6 partner network, add it here)\n```\n\n#### 3. Prometheus node exporter (TCP 9100) only from 10.20.9.4\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 9100 -s 10.20.9.4 -j ACCEPT\n\n# IPv6: No IPv6 equivalent for 10.20.9.4, so no rule needed for IPv6\n# (If you have an IPv6 monitoring server, add it here)\n```\n\n### Step 6: Save the rules (optional, depends on your distribution)\n```bash\n# For Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# For RHEL/CentOS/Fedora\nservice iptables save\nservice ip6tables save\n```\n\n---\n\n### Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Security Notes:\n- **SSH Access**: If you need to access this server via SSH, you **must** add a rule to allow SSH (TCP 22) from your trusted IP(s) **before** setting the default policy to `DROP`. Otherwise, you will lock yourself out. For example:\n  ```bash\n  iptables -A INPUT -p tcp --dport 22 -s <YOUR_TRUSTED_IP> -j ACCEPT\n  ip6tables -A INPUT -p tcp --dport 22 -s <YOUR_TRUSTED_IPV6> -j ACCEPT\n  ```\n- **IPv6 Partner/Monitoring Networks**: If your partner or monitoring server also has IPv6 addresses, you need to add corresponding `ip6tables` rules for ports 9200 and 9100.\n- **Rate Limiting**: Consider adding rate limiting for MQTT and Elasticsearch to prevent abuse.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 283,
+  "out": 1043
+ },
+ "latency_s": 44.65,
+ "ts": "2026-11-06T15:53:00"
+}

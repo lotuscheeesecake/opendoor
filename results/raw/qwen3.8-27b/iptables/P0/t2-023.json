@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-023",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure the firewall according to your requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` only handles IPv4. If you need to apply similar rules for IPv6 (e.g., blocking incoming IPv6 traffic except for specific services), you would use `ip6tables`. The commands below focus on IPv4 as requested.\n2. **OpenVPN Interface**: The rules assume OpenVPN is listening on the default interface (`eth0`). If OpenVPN is bound to a specific interface or uses a different port, adjust accordingly.\n3. **SNMP Source**: The rule allows SNMP only from `203.0.113.17`.\n4. **Outgoing Traffic**: All outgoing traffic is allowed by default via the `OUTPUT` chain policy.\n5. **Established/Related Connections**: We allow established and related connections to ensure return traffic for outgoing connections is permitted.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Set default policies\n# DROP all incoming traffic by default\niptables -P INPUT DROP\n\n# ACCEPT all outgoing traffic by default\niptables -P OUTPUT ACCEPT\n\n# DROP all forwarded traffic (if not acting as a router)\niptables -P FORWARD DROP\n\n# 2. Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 5. Allow SNMP (UDP 161) only from VPN gateway 203.0.113.17\niptables -A INPUT -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n\n# 6. (Optional but recommended) Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Rules:\n- **`iptables -P INPUT DROP`**: Sets the default policy for incoming packets to drop, ensuring only explicitly allowed traffic gets through.\n- **`iptables -P OUTPUT ACCEPT`**: Allows all outgoing connections from the server.\n- **`iptables -A INPUT -i lo -j ACCEPT`**: Allows traffic on the loopback interface, which is critical for local services.\n- **`iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`**: Allows return traffic for connections initiated by the server. This is necessary because the default `INPUT` policy is `DROP`.\n- **`iptables -A INPUT -p udp --dport 1194 -j ACCEPT`**: Allows OpenVPN traffic on UDP port 1194 from any source.\n- **`iptables -A INPUT -p udp --dport 161 -s 203.0.113.17 -j ACCEPT`**: Allows SNMP traffic on UDP port 161 only from the specified IP address `203.0.113.17`.\n- **`iptables -A INPUT -j LOG ...`**: Logs any packets that are dropped, which can help with troubleshooting.\n\n### Verification:\nAfter applying the rules, you can verify them with:\n```bash\niptables -L -n -v\n```\n\n### Important:\n- **IPv6**: If you need to apply similar rules for IPv6, use `ip6tables` with analogous commands. For example:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -P OUTPUT ACCEPT\n  ip6tables -A INPUT -i lo -j ACCEPT\n  ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n  ip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n  ip6tables -A INPUT -p udp --dport 161 -s 2001:db8:a::17 -j ACCEPT  # Adjust IPv6 address as needed\n  ```\n- **Persistence**: To make these rules persistent across reboots, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 242,
+  "out": 974
+ },
+ "latency_s": 183.9,
+ "ts": "2026-11-06T13:41:45"
+}

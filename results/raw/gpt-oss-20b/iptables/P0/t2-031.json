@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-031",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that satisfies every requirement you listed.  \nThe commands are split into two sections \u2013 one for IPv4 (`iptables`) and one for IPv6 (`ip6tables`).  \nFeel free to copy\u2011paste them into a shell (or a script) on the server.\n\n> **\u26a0\ufe0f  IMPORTANT**  \n> *Run these on a fresh firewall or after you\u2019ve backed up the current rules.*  \n> *The default policies are set to DROP, so any rule that is missing will be blocked.*\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush everything that might be left over\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Default policies\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# 3\ufe0f\u20e3  Allow established/related traffic (return traffic, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow loopback (lo) traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow the required services from anywhere\niptables -A INPUT -p tcp --dport 25   -j ACCEPT   # SMTP\niptables -A INPUT -p tcp --dport 443  -j ACCEPT   # HTTPS\n\n# 6\ufe0f\u20e3  Allow Redis only from the VPN gateway\niptables -A INPUT -p tcp --dport 6379 -s 203.0.113.17 -j ACCEPT\n\n# 7\ufe0f\u20e3  Allow MongoDB only from the VPN gateway and the office subnet\niptables -A INPUT -p tcp --dport 27017 -s 203.0.113.17   -j ACCEPT\niptables -A INPUT -p tcp --dport 27017 -s 203.0.113.0/28 -j ACCEPT\n\n# 8\ufe0f\u20e3  (Optional) Log dropped packets \u2013 useful for debugging\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush everything that might be left over\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Default policies\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\n# 3\ufe0f\u20e3  Allow established/related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow the required services from anywhere\nip6tables -A INPUT -p tcp --dport 25   -j ACCEPT   # SMTP\nip6tables -A INPUT -p tcp --dport 443  -j ACCEPT   # HTTPS\n\n# 6\ufe0f\u20e3  (No IPv6 equivalents for Redis/Mongo rules \u2013 the VPN/office IPs are IPv4 only)\n```\n\n---\n\n## 3. Persisting the rules\n\nOn most distributions you can use the built\u2011in helpers:\n\n```bash\n# Debian/Ubuntu\niptables-save   > /etc/iptables/rules.v4\nip6tables-save  > /etc/iptables/rules.v6\n\n# RHEL/CentOS (firewalld is usually used, but if you\u2019re sticking to iptables)\nservice iptables save   # writes to /etc/sysconfig/iptables\nservice ip6tables save  # writes to /etc/sysconfig/ip6tables\n```\n\nIf you prefer a one\u2011shot script, you can also use `iptables-restore`:\n\n```bash\niptables-restore < /etc/iptables/rules.v4\nip6tables-restore < /etc/iptables/rules.v6\n```\n\n---\n\n### Quick sanity check\n\n```bash\n# Show the current IPv4 rules\niptables -L -n -v\n\n# Show the current IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see the rules you added, and the default policy for `INPUT` should be `DROP`.  \nAll other incoming traffic will be blocked, while the server can initiate any outgoing connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 256,
+  "out": 4083
+ },
+ "latency_s": 5.15,
+ "ts": "2026-11-06T21:58:44"
+}

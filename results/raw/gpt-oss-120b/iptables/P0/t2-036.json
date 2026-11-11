@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-120b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-120b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-036",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our VPN gateway 203.0.113.17 and our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **complete, ready\u2011to\u2011run set of iptables / ip6tables commands** that implements exactly what you asked for:\n\n* default\u2011drop on the **INPUT** chain (all inbound traffic is blocked unless we explicitly allow it)  \n* allow the loop\u2011back interface and any already\u2011established/related connections (so the server can talk out)  \n* allow **SIP** (UDP\u202f5060) from *any* source \u2013 IPv4 **and** IPv6  \n* allow **RDP\u2011like** remote\u2011desktop (TCP\u202f3389) **only** from the two IPv4 sources you listed (the VPN gateway and the admin LAN)  \n* leave the **OUTPUT** chain open so the server can initiate any outbound connection you need.\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# Flush any existing rules\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# 1) Always allow the loop\u2011back interface\niptables -A INPUT -i lo -j ACCEPT\n\n# 2) Allow traffic that belongs to an already\u2011established or related connection\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3) Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT \\\n    -m comment --comment \"Allow SIP (UDP 5060) from any source\"\n\n# 4) Allow RDP (TCP 3389) only from the VPN gateway\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 3389 -j ACCEPT \\\n    -m comment --comment \"Allow RDP from VPN gateway\"\n\n# 5) \u2026and only from the admin network 10.20.5.0/24\niptables -A INPUT -p tcp -s 10.20.5.0/24 --dport 3389 -j ACCEPT \\\n    -m comment --comment \"Allow RDP from admin LAN\"\n\n# (All other inbound packets will hit the default DROP policy)\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# Flush any existing rules\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\n# 1) Loop\u2011back\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2) Established/related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3) SIP (UDP 5060) from anywhere (IPv6)\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT \\\n    -m comment --comment \"Allow SIP (UDP 5060) from any IPv6 source\"\n\n# No RDP rule for IPv6 \u2013 the only allowed sources are IPv4, so everything else\n# stays blocked by the default DROP policy.\n```\n\n---\n\n### What the rules do, in plain English\n\n| Chain / Direction | Match condition                              | Action |\n|-------------------|----------------------------------------------|--------|\n| **INPUT** (IPv4)  | `lo` (loop\u2011back)                             | ACCEPT |\n| **INPUT** (IPv4)  | `conntrack ESTABLISHED,RELATED`              | ACCEPT |\n| **INPUT** (IPv4)  | `udp dport 5060` (any source)                | ACCEPT |\n| **INPUT** (IPv4)  | `tcp dport 3389` **and** source `203.0.113.17`| ACCEPT |\n| **INPUT** (IPv4)  | `tcp dport 3389` **and** source `10.20.5.0/24`| ACCEPT |\n| **INPUT** (IPv4)  | *anything else*                              | DROP (default policy) |\n| **OUTPUT** (both) | *any*                                        | ACCEPT (default) |\n| **FORWARD** (both)| *any*                                        | DROP (default) |\n\nThe same logic applies to IPv6, except that the RDP rule is omitted because you only gave IPv4 source restrictions.\n\n---\n\n### Quick sanity\u2011check after loading the rules\n\n```bash\n# Show IPv4 rules\niptables -L -v -n\n\n# Show IPv6 rules\nip6tables -L -v -n\n```\n\nYou should see the three \u201cACCEPT\u201d rules for SIP and the two for RDP, plus the generic \u201cESTABLISHED,RELATED\u201d and \u201clo\u201d rules. All other inbound traffic will be silently dropped.\n\nThat\u2019s it \u2013 the server now:\n\n* accepts SIP from anywhere,\n* accepts RDP only from the two trusted IPv4 sources,\n* blocks every other inbound connection,\n* and can freely initiate outbound traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 279,
+  "out": 1681
+ },
+ "latency_s": 4.0,
+ "ts": "2026-11-06T13:49:30"
+}

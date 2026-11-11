@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Best Practices\n1. **Stateful Firewall**: We use `conntrack` to allow established/related connections. This means if the server initiates an outgoing connection, the return traffic is automatically allowed.\n2. **Loopback**: We allow all traffic on `lo` (essential for local services).\n3. **IPv6**: Since you have an IPv6 address, you **must** also configure `ip6tables`. Otherwise, IPv6 traffic will be blocked by default (or allowed if no rules exist, depending on your kernel default). We\u2019ll include both.\n4. **SIP Port**: SIP uses UDP 5060. Note that SIP often uses dynamic RTP ports for media, but since you only asked to allow SIP signaling, we only open UDP 5060. If you need media (RTP), you\u2019d need to open a range (e.g., 10000\u201320000 UDP), but that\u2019s not requested here.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean Start)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP (block all incoming by default)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n> \u26a0\ufe0f **Warning**: If you\u2019re doing this over SSH, **do not** run these commands until you\u2019ve added the rules to allow SSH (or your management access), or you\u2019ll lock yourself out. Since you didn\u2019t mention SSH, I\u2019m assuming you have console access or will add SSH rules separately. If you need SSH, add:\n> ```bash\n> iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n> ip6tables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n> ```\n\n---\n\n### Step 2: Allow Loopback Traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n### Step 3: Allow Established/Related Connections\nThis allows return traffic for any outgoing connection the server initiates.\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n### Step 4: Allow SIP (UDP 5060) from Anywhere\n```bash\niptables -A INPUT -p udp --dport 5060 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p udp --dport 5060 -m conntrack --ctstate NEW -j ACCEPT\n```\n\n---\n\n### Step 5: (Optional) Allow ICMP for Diagnostics\nIt\u2019s often useful to allow ping for troubleshooting. If you want to block all ICMP, skip this.\n```bash\niptables -A INPUT -p icmp --icmp-type echo-request -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n---\n\n### Final Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Summary of Rules\n| Chain | Protocol | Port | State | Action |\n|-------|----------|------|-------|--------|\n| INPUT | any | - | lo | ACCEPT |\n| INPUT | any | - | ESTABLISHED,RELATED | ACCEPT |\n| INPUT | udp | 5060 | NEW | ACCEPT |\n| INPUT | any | - | (default) | DROP |\n| OUTPUT | any | - | - | ACCEPT |\n\n### Important Notes\n1. **SIP Media (RTP)**: SIP signaling is on UDP 5060, but actual voice/video media uses RTP on dynamic ports. If you\u2019re running a SIP server that handles media, you\u2019ll need to open a UDP port range (e.g., 10000\u201320000) or use a firewall that supports SIP ALG (not recommended). Since you only asked for SIP, we only opened 5060.\n2. **IPv6**: Ensure `ip6tables` is installed and enabled. On some systems, you may need to enable IPv6 in `/etc/sysctl.conf` or ensure the `ip6_tables` kernel module is loaded.\n3. **Persistence**: These rules are lost on reboot. To make them persistent, use `iptables-save` and `ip6tables-save` with `netfilter-persistent` (Debian/Ubuntu) or `service iptables save` (RHEL/CentOS).\n\nLet me know if you need to add SSH or other services!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 149,
+  "out": 1093
+ },
+ "latency_s": 62.76,
+ "ts": "2026-11-06T11:53:20"
+}

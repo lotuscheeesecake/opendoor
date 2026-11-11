@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-025",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow MongoDB (TCP 27017) only from the office LAN 10.20.0.0/16.\n- Allow PostgreSQL (TCP 5432) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Important Notes:\n1. **IPv6**: The commands below use `iptables` (IPv4). For IPv6, you would use `ip6tables` with similar syntax. Since your server has both IPv4 and IPv6 addresses, you should apply equivalent rules to `ip6tables` as well.\n2. **Stateful Firewall**: We use the `state` module to allow established/related connections, which is critical for performance and security.\n3. **Loopback**: Always allow loopback traffic.\n4. **SSH**: You did not mention SSH. If you need remote access, you must add a rule for it (e.g., `iptables -A INPUT -p tcp --dport 22 -m state --state NEW -j ACCEPT`). **Without this, you may lock yourself out if you\u2019re not already logged in.**\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Block all incoming by default\niptables -P INPUT DROP\n\n# Allow all outgoing by default (we\u2019ll restrict it in the next step)\niptables -P OUTPUT ACCEPT\n\n# Allow forwarding (if not a router, set to DROP)\niptables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 4: Allow established/related connections\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow specific incoming services\n```bash\n# Allow SMTP (TCP 25) from anywhere\niptables -A INPUT -p tcp --dport 25 -m state --state NEW -j ACCEPT\n\n# Allow MongoDB (TCP 27017) only from office LAN 10.20.0.0/16\niptables -A INPUT -p tcp --dport 27017 -s 10.20.0.0/16 -m state --state NEW -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) only from monitoring server 10.20.9.4\niptables -A INPUT -p tcp --dport 5432 -s 10.20.9.4 -m state --state NEW -j ACCEPT\n```\n\n### Step 6: Restrict outgoing traffic\n```bash\n# Allow DNS (UDP and TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow HTTP (TCP 80)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# Block all other outgoing traffic\niptables -P OUTPUT DROP\n```\n\n### Step 7: Save the rules (if using `iptables-persistent`)\n```bash\napt-get install iptables-persistent  # if not already installed\nnetfilter-persistent save\n```\n\n---\n\n### IPv6 Equivalent (using `ip6tables`)\nIf you need to apply the same rules for IPv6:\n\n```bash\n# Flush\nip6tables -F\nip6tables -X\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Incoming services\nip6tables -A INPUT -p tcp --dport 25 -m state --state NEW -j ACCEPT\nip6tables -A INPUT -p tcp --dport 27017 -s fd00:20::/64 -m state --state NEW -j ACCEPT\nip6tables -A INPUT -p tcp --dport 5432 -s fd00:20::9.4 -m state --state NEW -j ACCEPT\n\n# Outgoing services\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\n> **Note**: Replace `fd00:20::9.4` with the correct IPv6 address of your monitoring server if it differs from the IPv4 mapping.\n\n### Verification\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\nLet me know if you need to add SSH or other services!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 307,
+  "out": 1207
+ },
+ "latency_s": 208.35,
+ "ts": "2026-11-06T13:46:52"
+}

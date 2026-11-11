@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-038",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Important Notes:\n1. **IPv6**: `iptables` only handles IPv4. For IPv6, you must use `ip6tables`. I\u2019ve included both below.\n2. **Stateful Firewall**: We use `conntrack` to allow established/related connections, which is critical for SSH and HTTPS to work correctly (return traffic is allowed automatically).\n3. **Default Policy**: We set the default policy to `DROP` to block all other incoming traffic.\n4. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\n# Flush IPv4 rules\niptables -F\niptables -X\n\n# Flush IPv6 rules\nip6tables -F\nip6tables -X\n```\n\n### Step 2: Set default policies to DROP\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow loopback traffic\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow SSH (TCP 22)\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n```\n\n### Step 6: Allow HTTPS (TCP 443)\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n```\n\n### Step 7: Allow ICMP (ping)\n```bash\n# IPv4\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # echo-request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT  # echo-reply\n```\n\n### Step 8: (Optional) Log dropped packets for debugging\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Verify the rules\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Save the rules (so they persist after reboot)\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nservice iptables save\nservice ip6tables save\n```\n\n### \u26a0\ufe0f Critical Warning\n- **Do not run these commands over SSH without a backup plan.** If you make a mistake, you may lock yourself out.\n- **Test in a safe environment** or use a **console access** (e.g., cloud provider\u2019s web console) if possible.\n- If you get locked out, you can usually reset the firewall via the cloud provider\u2019s console or by rebooting the server (if rules are not saved).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 166,
+  "out": 911
+ },
+ "latency_s": 174.06,
+ "ts": "2026-11-06T11:56:14"
+}

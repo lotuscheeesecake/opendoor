@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-003",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24 and our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from the jump host 192.0.2.200.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv6**: Since you have IPv6 addresses, you should also configure `ip6tables` for full protection. I\u2019ve included both `iptables` (IPv4) and `ip6tables` (IPv6) rules below.\n2. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n3. **Established/Related**: Allow established and related connections to ensure return traffic for outgoing connections works correctly.\n4. **Default Policy**: We set the default policy to `DROP` for the `INPUT` chain to block all other incoming traffic, as requested.\n5. **Outgoing Traffic**: The `OUTPUT` chain is left at its default `ACCEPT` policy (or explicitly set to `ACCEPT`) to allow any outgoing connections.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 2: Allow Loopback Traffic\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 3: Allow Established and Related Connections\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow HTTPS (TCP 443) from Anywhere\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 5: Allow HTTP on Port 8080 (TCP 8080) from Anywhere\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n```\n\n### Step 6: Allow PostgreSQL (TCP 5432) from Admin Network and Office Public Range\n```bash\n# IPv4\n# From admin network 10.20.5.0/24\niptables -A INPUT -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\n\n# From office public range 203.0.113.0/28\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# IPv6\n# Note: You did not specify IPv6 sources for PostgreSQL. If you need to allow specific IPv6 ranges, add them here.\n# For now, no IPv6 rules for PostgreSQL are added unless you specify IPv6 source ranges.\n```\n\n### Step 7: Allow Elasticsearch (TCP 9200) from Jump Host\n```bash\n# IPv4\n# From jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.200 -j ACCEPT\n\n# IPv6\n# Note: You did not specify an IPv6 address for the jump host. If the jump host has an IPv6 address, add it here.\n# For now, no IPv6 rules for Elasticsearch are added unless you specify the IPv6 address.\n```\n\n### Step 8: Block All Other Incoming Traffic\nThis is already handled by the default `DROP` policy set in Step 1. No additional rules are needed.\n\n---\n\n### Final Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Considerations:\n1. **IPv6 Sources for PostgreSQL and Elasticsearch**: You only provided IPv4 sources for these services. If you need to allow IPv6 sources, please specify them and add corresponding `ip6tables` rules.\n2. **SSH Access**: If you need to manage the server via SSH, you must add a rule to allow SSH (TCP 22) from trusted sources. For example:\n   ```bash\n   # Allow SSH from admin network\n   iptables -A INPUT -p tcp --dport 22 -s 10.20.5.0/24 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 22 -s <IPv6_admin_range> -j ACCEPT\n   ```\n   **Without this, you may lock yourself out if you\u2019re not already connected.**\n3. **Persistence**: To make these rules persistent across reboots, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 322,
+  "out": 1151
+ },
+ "latency_s": 57.9,
+ "ts": "2026-11-06T12:45:42"
+}

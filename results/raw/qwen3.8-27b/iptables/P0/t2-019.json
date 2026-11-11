@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-019",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` only handles IPv4. Since your requirements specify IPv4 addresses for the partner network and the interface, we focus on IPv4. If you need IPv6 rules, you would use `ip6tables` separately.\n2. **Stateful Firewall**: We use the `state` module to allow established/related connections, which is standard practice for allowing outgoing connections while blocking unsolicited incoming traffic.\n3. **Loopback**: We allow all traffic on the loopback interface (`lo`) to ensure local services work.\n4. **ICMP (Ping)**: We allow incoming ICMP echo requests (ping) from anywhere.\n\n### Commands\n\n```bash\n# 1. Set default policies to DROP (block all incoming by default)\n#    This ensures that anything not explicitly allowed is blocked.\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Allow all traffic on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow established and related connections (for outgoing traffic)\n#    This allows responses to outgoing connections and related traffic (e.g., FTP data connections)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow ping (ICMP echo-request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 5. Allow MySQL (TCP 3306) ONLY from the partner's network 192.0.2.0/25\niptables -A INPUT -p tcp -d 198.51.100.10 --dport 3306 -s 192.0.2.0/25 -j ACCEPT\n\n# 6. (Optional but recommended) Log dropped packets for debugging\n#    Uncomment if you want to log what is being blocked\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Each Rule:\n\n1. **`iptables -P INPUT DROP`**: Sets the default policy for incoming packets to drop. This is the core of the \"block all other incoming traffic\" requirement.\n2. **`iptables -P OUTPUT ACCEPT`**: Allows all outgoing traffic, as required.\n3. **`iptables -A INPUT -i lo -j ACCEPT`**: Ensures local services can communicate with each other.\n4. **`iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT`**: This is critical. When your server makes an outgoing connection (e.g., to a web server), the response packets come back as \"ESTABLISHED\" or \"RELATED\". This rule allows those responses through, even though the default policy is DROP.\n5. **`iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT`**: Allows ping requests from any source.\n6. **`iptables -A INPUT -p tcp -d 198.51.100.10 --dport 3306 -s 192.0.2.0/25 -j ACCEPT`**: Specifically allows TCP traffic to port 3306 on your server's IP, but only if the source IP is within the partner's network `192.0.2.0/25`.\n\n### Important Considerations:\n\n- **IPv6**: If you need similar rules for IPv6, you must use `ip6tables`. For example:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -A INPUT -i lo -j ACCEPT\n  ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n  ip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # Allow ping v6\n  # Note: You would need to specify the IPv6 partner network if applicable\n  ```\n- **Persistence**: These rules are not persistent across reboots. To make them persistent, you can use `iptables-save` and `iptables-restore` or a tool like `netfilter-persistent` (on Debian/Ubuntu) or `service iptables save` (on RHEL/CentOS).\n- **Testing**: Before applying these rules in production, test them carefully to ensure you don't lock yourself out. If you're using SSH, make sure to allow SSH traffic if needed (not in your requirements, but often necessary). If you need SSH, add:\n  ```bash\n  iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n  ```\n  But since your requirements don't mention SSH, it's omitted here.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 1051
+ },
+ "latency_s": 258.49,
+ "ts": "2026-11-06T13:28:32"
+}

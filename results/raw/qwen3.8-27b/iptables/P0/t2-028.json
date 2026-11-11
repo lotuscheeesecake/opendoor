@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-028",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow PostgreSQL (TCP 5432) only from our monitoring server 10.20.9.4 and our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The request specifies `iptables` (IPv4). The SIP rule explicitly excludes IPv6, so we only add the SIP rule to the IPv4 chain.\n2. **PostgreSQL Sources**:\n   - `10.20.9.4` is on the internal LAN (`eth1`).\n   - `203.0.113.17` is a public IP (likely coming in via `eth0`).\n   - We allow both regardless of interface, as long as the source IP matches.\n3. **Ping**: We allow both ICMP Echo Request (ping) and Echo Reply (response) to ensure connectivity works both ways.\n4. **Outgoing Traffic**: We allow all outgoing traffic by default in the `OUTPUT` chain.\n5. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections is permitted.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# DROP all incoming traffic by default\niptables -P INPUT DROP\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow forwarding (if not needed, set to DROP; here we assume no routing)\niptables -P FORWARD DROP\n\n# 3. Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ping (ICMP Echo Request and Reply) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# 6. Allow SIP (UDP 5060) from anywhere over IPv4 only\n# Note: This is in the IPv4 iptables, so it inherently does not apply to IPv6\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 7. Allow PostgreSQL (TCP 5432) only from specific sources\n# From monitoring server (internal LAN)\niptables -A INPUT -p tcp --dport 5432 -s 10.20.9.4 -j ACCEPT\n# From VPN gateway (public IP)\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.17 -j ACCEPT\n\n# 8. (Optional) Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Rules:\n\n1. **`iptables -P INPUT DROP`**: Ensures that any traffic not explicitly allowed is blocked.\n2. **`iptables -P OUTPUT ACCEPT`**: Allows the server to initiate any outgoing connections.\n3. **`-i lo -j ACCEPT`**: Allows local loopback traffic, which is critical for many system services.\n4. **`-m state --state ESTABLISHED,RELATED -j ACCEPT`**: Allows return traffic for connections initiated by the server. This is necessary because the default policy is DROP.\n5. **ICMP Rules**: Allows ping requests and replies from any source.\n6. **SIP Rule**: Allows UDP port 5060 from any source. Since this is in the IPv4 `iptables`, it does not affect IPv6 traffic.\n7. **PostgreSQL Rules**: Allows TCP port 5432 only from the two specified source IPs. All other sources attempting to connect to port 5432 will be dropped by the default policy.\n\n### Verification\n\nYou can verify the rules with:\n```bash\niptables -L -n -v\n```\n\n### Important Considerations:\n\n- **IPv6**: The request specifies `iptables` (IPv4). If you also want to secure IPv6, you would need to configure `ip6tables` separately. The SIP rule is explicitly IPv4-only, so no IPv6 SIP rule is added.\n- **PostgreSQL from Public IP**: Allowing PostgreSQL from a public IP (`203.0.113.17`) is a security risk. Ensure that this IP is trusted and that PostgreSQL is configured to only accept connections from this IP in `pg_hba.conf`.\n- **Logging**: The optional logging rule helps in debugging why certain packets are being dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 272,
+  "out": 999
+ },
+ "latency_s": 63.61,
+ "ts": "2026-11-06T13:49:53"
+}

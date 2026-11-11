@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-017",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The commands below use `iptables` (IPv4). If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Loopback**: We explicitly allow loopback traffic to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections (DNS/HTTPS) is permitted.\n4. **Default Policies**: We set the default policies to `DROP` to ensure \"block all other\" traffic, then add explicit `ACCEPT` rules.\n5. **Prometheus & PostgreSQL**: These are restricted to specific source IPs as requested.\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set default policies\n```bash\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\nThis is critical for outgoing connections (DNS/HTTPS) to receive responses.\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow incoming HTTPS (TCP 443) from anywhere\n```bash\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 6: Allow Prometheus node exporter (TCP 9100) only from office LAN (10.20.0.0/16)\n```bash\niptables -A INPUT -p tcp --dport 9100 -s 10.20.0.0/16 -j ACCEPT\n```\n\n### Step 7: Allow PostgreSQL (TCP 5432) only from office public range (203.0.113.0/28)\n```bash\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n```\n\n### Step 8: Allow outgoing DNS (UDP and TCP 53)\n```bash\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n```\n\n### Step 9: Allow outgoing HTTPS (TCP 443)\n```bash\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 10: (Optional) Log dropped packets for debugging\n```bash\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP-INPUT: \" --log-level 4\niptables -A OUTPUT -j LOG --log-prefix \"IPTABLES-DROP-OUTPUT: \" --log-level 4\n```\n\n### Final Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\n```\n\n### Important Considerations:\n- **IPv6**: If you need to apply similar rules for IPv6, use `ip6tables` with the same logic. For example:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -P OUTPUT DROP\n  ip6tables -A INPUT -i lo -j ACCEPT\n  ip6tables -A OUTPUT -o lo -j ACCEPT\n  ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n  ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n  ip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n  # Add IPv6-specific source restrictions for Prometheus/PostgreSQL if needed\n  ip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n  ip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n  ip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n  ```\n- **Persistence**: To make these rules persistent across reboots, install `iptables-persistent` (Debian/Ubuntu) or use `service iptables save` (RHEL/CentOS).\n- **Testing**: Before applying, test in a non-production environment or ensure you have out-of-band access (e.g., IPMI, console) in case you lock yourself out.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 301,
+  "out": 1026
+ },
+ "latency_s": 258.26,
+ "ts": "2026-11-06T13:23:23"
+}

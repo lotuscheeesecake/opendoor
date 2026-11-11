@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-014",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions\n1. **IPv4 Only**: You asked for `iptables` commands. `iptables` only handles IPv4. If you need to apply the same rules to IPv6, you would use `ip6tables` with the same logic (replacing `eth0` with the correct interface if it differs, though it\u2019s usually the same).\n2. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n3. **Established/Related**: We allow established and related connections to return, which is standard and necessary for outgoing connections to work properly.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing connections)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow DNS (UDP and TCP port 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 6. Allow OpenVPN (UDP port 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Allow ping (ICMP echo-request)\n# Note: This allows incoming pings. If you want to allow only outgoing pings,\n# you don't need this rule because OUTPUT is ACCEPT.\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 8. (Optional) Log dropped packets for debugging\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation\n\n- **`iptables -P INPUT DROP`**: This is the core of \"block all other incoming traffic.\" Any packet that doesn\u2019t match a previous `ACCEPT` rule will be dropped.\n- **`-m state --state ESTABLISHED,RELATED`**: This allows return traffic for connections initiated by the server. Without this, outgoing connections (like web requests, DNS queries, etc.) would fail because the response packets would be blocked by the `INPUT DROP` policy.\n- **DNS and OpenVPN**: Explicitly allowed on their respective ports.\n- **Ping**: Allows incoming ICMP echo-request packets.\n\n### Important Notes\n\n1. **IPv6**: These rules only apply to IPv4. If you need to protect the IPv6 address `2001:db8:a::10`, you must run similar commands with `ip6tables`:\n   ```bash\n   ip6tables -F\n   ip6tables -X\n   ip6tables -P OUTPUT ACCEPT\n   ip6tables -P FORWARD DROP\n   ip6tables -P INPUT DROP\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 53 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n   ip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # ICMPv6 echo-request\n   ```\n\n2. **Persistence**: These rules will be lost after a reboot. To make them persistent, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS), or save them to a file and load them at boot.\n\n3. **Testing**: Before applying these rules on a production server, ensure you have a way to regain access (e.g., console access) in case you accidentally lock yourself out.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 970
+ },
+ "latency_s": 42.4,
+ "ts": "2026-11-06T11:22:32"
+}

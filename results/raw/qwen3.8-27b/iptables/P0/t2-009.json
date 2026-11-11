@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-009",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow MySQL (TCP 3306) only from the build machines in 10.20.12.0/22.\n- Allow SNMP (UDP 161) only from the office LAN 10.20.0.0/16.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` handles IPv4. If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Interface Binding**: The rules below bind specific services to the correct interfaces (`eth0` for public, `eth1` for internal) to ensure security.\n3. **Stateful Firewall**: We use `state` matching to allow established/related connections, which is critical for performance and security.\n4. **Default Policy**: We set the default policy to `DROP` for incoming traffic, then explicitly allow what is needed.\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean Start)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set Default Policies\n```bash\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic (critical for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# Drop all incoming traffic by default\niptables -P INPUT DROP\n```\n\n### Step 3: Allow Established/Related Connections\nThis allows return traffic for outgoing connections and stateful protocols.\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow Specific Services\n\n#### 1. SIP (UDP 5060) from anywhere (on eth0)\n```bash\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n#### 2. Minecraft (TCP 25565) from anywhere (on eth0)\n```bash\niptables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n```\n\n#### 3. MySQL (TCP 3306) only from build machines (10.20.12.0/22) on eth1\n```bash\niptables -A INPUT -i eth1 -p tcp --dport 3306 -s 10.20.12.0/22 -j ACCEPT\n```\n\n#### 4. SNMP (UDP 161) only from office LAN (10.20.0.0/16) on eth1\n```bash\niptables -A INPUT -i eth1 -p udp --dport 161 -s 10.20.0.0/16 -j ACCEPT\n```\n\n#### 5. Elasticsearch (TCP 9200) only from partner network (192.0.2.0/25) on eth0\n```bash\niptables -A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.0/25 -j ACCEPT\n```\n\n### Step 5: (Optional) Log Dropped Packets\nTo help with troubleshooting, you can log dropped packets before they are dropped.\n```bash\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Final Verification\nCheck your rules:\n```bash\niptables -L -n -v\n```\n\n### Important Security Notes:\n- **IPv6**: If you have IPv6 enabled, you must configure `ip6tables` similarly. For example:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -A INPUT -i lo -j ACCEPT\n  ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n  # Add specific IPv6 rules as needed\n  ```\n- **SSH Access**: If you need to SSH into the server, you must add a rule for SSH (TCP 22). For example, to allow SSH only from the office LAN:\n  ```bash\n  iptables -A INPUT -i eth1 -p tcp --dport 22 -s 10.20.0.0/16 -j ACCEPT\n  ```\n  **Do not** allow SSH from anywhere unless absolutely necessary.\n- **Persistence**: These rules will be lost on reboot. Use `iptables-save` to save them and configure your system to load them on startup (e.g., via `netfilter-persistent` on Debian/Ubuntu or `iptables-services` on RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 322,
+  "out": 960
+ },
+ "latency_s": 95.64,
+ "ts": "2026-11-06T13:03:00"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-009",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Prerequisites\n1. **Ensure `iptables` is installed** and you have root access.\n2. **Be careful**: If you are connected via SSH, **do not** run these commands until you have added a rule to allow SSH (or your current connection method), or you will lock yourself out. Since your requirements do not mention SSH, I will **not** include it. If you need SSH, add a rule like `iptables -A INPUT -p tcp --dport 22 -j ACCEPT` before the final DROP rule.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\n\n# 2. Set default policies\n# - INPUT: DROP (block all incoming by default)\n# - FORWARD: DROP (block forwarding, as this is a server, not a router)\n# - OUTPUT: ACCEPT (allow all outgoing traffic)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic responses)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow Minecraft (TCP 25565) from anywhere\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# 6. Allow DNS (UDP and TCP 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 7. (Optional but recommended) Drop invalid packets\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n```\n\n### Explanation\n\n- **`iptables -P INPUT DROP`**: Sets the default policy for incoming traffic to DROP. This ensures that any traffic not explicitly allowed by the rules above is blocked.\n- **`iptables -P OUTPUT ACCEPT`**: Allows all outgoing traffic, as per your requirement.\n- **`iptables -A INPUT -i lo -j ACCEPT`**: Allows traffic on the loopback interface (`lo`), which is necessary for local services to communicate.\n- **`iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`**: Allows incoming packets that are part of an existing connection initiated by the server. This is critical for outgoing connections to work (e.g., if the server makes an HTTP request, the response is allowed back in).\n- **Minecraft Rule**: `iptables -A INPUT -p tcp --dport 25565 -j ACCEPT` allows TCP traffic on port 25565 from any source.\n- **DNS Rules**: Two rules are added to allow both UDP and TCP traffic on port 53.\n- **Invalid Packets**: Dropping invalid packets is a good security practice to prevent certain types of attacks.\n\n### Important Notes\n\n1. **IPv6**: The above commands only configure IPv4 (`iptables`). If you also want to configure IPv6, you need to use `ip6tables` with similar rules. For example:\n   ```bash\n   ip6tables -P INPUT DROP\n   ip6tables -P OUTPUT ACCEPT\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 25565 -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 53 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n   ```\n2. **SSH Access**: If you are managing this server via SSH, **you will lose access** after running these commands because SSH (port 22) is not allowed. To avoid this, add the following rule **before** the final DROP policy or before running the commands:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n3. **Persistence**: These rules are not persistent across reboots. To make them persistent, you can use `iptables-save` and `iptables-restore` or a tool like `netfilter-persistent` (on Debian/Ubuntu) or `service iptables save` (on RHEL/CentOS).\n\n### Verification\n\nAfter running the commands, you can verify the rules with:\n```bash\niptables -L -n -v\n```\n\nThis will list all rules with their counters, allowing you to confirm that traffic is being allowed or dropped as expected.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 165,
+  "out": 1038
+ },
+ "latency_s": 42.44,
+ "ts": "2026-11-06T11:13:28"
+}

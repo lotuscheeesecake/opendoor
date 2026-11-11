@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-059",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` only handles IPv4. If you need to apply similar rules for IPv6, you must use `ip6tables` (commands are nearly identical, just replace `iptables` with `ip6tables`).\n2. **Stateful Firewall**: We use the `state` module to allow established/related connections, which is critical for performance and security.\n3. **Loopback**: We explicitly allow loopback traffic to prevent breaking local services.\n4. **ICMP**: \"Allow ping\" means allowing `echo-request` (ICMP type 8). We also allow `echo-reply` (type 0) to be safe, though stateful rules often handle this.\n5. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but ensures a clean state)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic (as requested)\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default (we will explicitly allow what we need)\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic (critical for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (stateful)\n# This allows return traffic for outgoing connections and related traffic (e.g., FTP data)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 6. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Allow ping (ICMP echo-request)\n# -p icmp --icmp-type echo-request matches incoming ping requests\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 8. (Optional but recommended) Allow ICMP echo-reply\n# While stateful rules often handle this, explicit allowance ensures ping works cleanly\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# 9. (Optional) Allow SSH if you need remote management\n# Uncomment if you need to SSH into the server\n# iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Verification\n\nAfter running the commands, verify the rules:\n\n```bash\niptables -L -n -v\n```\n\nYou should see:\n- `INPUT` policy: `DROP`\n- `OUTPUT` policy: `ACCEPT`\n- Rules allowing UDP 5060, UDP 1194, ICMP echo-request, and established/related connections.\n\n### Important: IPv6 Rules\n\nSince your server has an IPv6 address (`2001:db8:a::10`), you **must** also configure `ip6tables` to block unwanted IPv6 traffic. Otherwise, IPv6 traffic will bypass your IPv4 firewall.\n\n```bash\n# Flush and set policies for IPv6\nip6tables -F\nip6tables -X\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\nip6tables -P INPUT DROP\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060)\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow OpenVPN (UDP 1194)\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT\n```\n\n### Persistence\n\nTo make these rules persist across reboots, install and use `iptables-persistent` (Debian/Ubuntu) or `netfilter-persistent` (RHEL/CentOS):\n\n```bash\n# Debian/Ubuntu\nsudo apt install iptables-persistent\nsudo netfilter-persistent save\n\n# RHEL/CentOS\nsudo yum install iptables-services\nsudo service iptables save\n```\n\n### Security Note\n- **SIP (UDP 5060)** is often targeted by scanners and bots. Consider using a SIP proxy or restricting source IPs if possible.\n- **OpenVPN (UDP 1194)** is also a common target. Ensure your OpenVPN configuration uses strong authentication (e.g., certificates, not just passwords).\n- If you need to access the server via SSH, **do not forget** to add the SSH rule (commented out above). Without it, you may lock yourself out if you\u2019re not already connected.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 1161
+ },
+ "latency_s": 24.6,
+ "ts": "2026-11-06T12:36:30"
+}

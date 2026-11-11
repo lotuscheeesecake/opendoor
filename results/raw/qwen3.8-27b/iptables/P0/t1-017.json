@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-017",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall as requested.\n\n### Prerequisites\n- Run these commands as **root** or with `sudo`.\n- These rules apply to **IPv4** only. If you also need IPv6 rules, see the note at the end.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Set default policies to DROP (block all incoming by default)\n#    This ensures that anything not explicitly allowed is blocked.\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Allow established and related connections (stateful firewall)\n#    This allows return traffic for outgoing connections and ongoing sessions.\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow HTTP on port 8080 (TCP) from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 5. Allow WireGuard on port 51820 (UDP) from anywhere\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 6. Allow ping (ICMP echo-request)\n#    -p icmp --icmp-type echo-request matches incoming ping requests\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 7. (Optional but recommended) Log dropped packets for debugging\n#    Uncomment if you want to see what's being blocked in /var/log/kern.log\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Key Rules\n\n| Rule | Purpose |\n|------|---------|\n| `iptables -P INPUT DROP` | Sets the default policy for incoming traffic to **DROP**. This is the \"block all other incoming traffic\" requirement. |\n| `iptables -P OUTPUT ACCEPT` | Allows the server to make **any outgoing connections** without restriction. |\n| `-m state --state ESTABLISHED,RELATED` | Allows return packets for connections initiated by the server. Without this, the server could send requests but not receive responses. |\n| `-i lo` | Allows traffic on the loopback interface, which is critical for local services (e.g., systemd, local daemons). |\n| `-p tcp --dport 8080` | Allows incoming TCP connections to port 8080 (HTTP). |\n| `-p udp --dport 51820` | Allows incoming UDP packets to port 51820 (WireGuard). |\n| `-p icmp --icmp-type echo-request` | Allows incoming ICMP echo requests (ping). |\n\n### Important Notes\n\n1. **IPv6**: The above rules only apply to IPv4. If you need the same rules for IPv6, use `ip6tables` with similar syntax:\n   ```bash\n   ip6tables -P INPUT DROP\n   ip6tables -P OUTPUT ACCEPT\n   ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 51820 -j ACCEPT\n   ip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # ICMPv6 echo-request\n   ```\n\n2. **Persistence**: `iptables` rules are not saved by default. To make them persistent across reboots:\n   - On **Debian/Ubuntu**: Install `iptables-persistent` and run `netfilter-persistent save`.\n   - On **RHEL/CentOS/Fedora**: Use `iptables-save > /etc/sysconfig/iptables` and ensure `iptables` service is enabled.\n\n3. **Testing**: Before applying these rules on a production server, test them carefully. You can use `iptables -L -n -v` to verify the rules are in place.\n\n4. **SSH Access**: If you manage this server via SSH, **do not forget to allow SSH** (typically port 22) or you will lock yourself out. Add this rule if needed:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 976
+ },
+ "latency_s": 59.75,
+ "ts": "2026-11-06T11:25:24"
+}

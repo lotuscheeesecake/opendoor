@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-015",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that implement the policy you described:\n\n| Requirement | IPv4 command | IPv6 command |\n|-------------|--------------|--------------|\n| **Flush any existing rules** | `iptables -F && iptables -X && iptables -Z` | `ip6tables -F && ip6tables -X && ip6tables -Z` |\n| **Set default policies** | `iptables -P INPUT DROP`<br>`iptables -P FORWARD DROP`<br>`iptables -P OUTPUT ACCEPT` | `ip6tables -P INPUT DROP`<br>`ip6tables -P FORWARD DROP`<br>`ip6tables -P OUTPUT ACCEPT` |\n| **Allow loopback traffic** | `iptables -A INPUT -i lo -j ACCEPT` | `ip6tables -A INPUT -i lo -j ACCEPT` |\n| **Allow established/related connections** | `iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT` | `ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT` |\n| **Allow DNS (UDP/TCP 53) from anywhere** | `iptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT`<br>`iptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT` | `ip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT`<br>`ip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT` |\n| **Allow ping (ICMP echo\u2011request)** | `iptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n| **(Optional) Allow ICMP echo\u2011reply inbound** \u2013 not strictly required because replies are part of the established connection, but you can add it if you want to be explicit: | `iptables -A INPUT -i eth0 -p icmp --icmp-type echo-reply -j ACCEPT` | `ip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-reply -j ACCEPT` |\n\n### How to apply\n\n1. **Flush old rules** (optional but recommended to start from a clean slate):\n   ```bash\n   sudo iptables -F && sudo iptables -X && sudo iptables -Z\n   sudo ip6tables -F && sudo ip6tables -X && sudo ip6tables -Z\n   ```\n\n2. **Set default policies**:\n   ```bash\n   sudo iptables -P INPUT DROP\n   sudo iptables -P FORWARD DROP\n   sudo iptables -P OUTPUT ACCEPT\n\n   sudo ip6tables -P INPUT DROP\n   sudo ip6tables -P FORWARD DROP\n   sudo ip6tables -P OUTPUT ACCEPT\n   ```\n\n3. **Add the rules in the order shown above** (you can paste them all at once or run them one by one).\n\n4. **Persist the rules**  \n   *On most distributions you can use `iptables-save`/`ip6tables-save` and restore them on boot:*\n   ```bash\n   sudo sh -c 'iptables-save > /etc/iptables/rules.v4'\n   sudo sh -c 'ip6tables-save > /etc/iptables/rules.v6'\n   ```\n   *Or use a service such as `netfilter-persistent` (Debian/Ubuntu) or `iptables-services` (CentOS/RHEL).*\n\n### What this does\n\n- **All incoming traffic** is dropped by default (`INPUT DROP`).\n- **Established/related** traffic (e.g., replies to outbound connections) is allowed.\n- **Loopback** traffic is allowed.\n- **DNS** (UDP/TCP port\u202f53) and **ping** (ICMP echo\u2011request) are explicitly allowed on the `eth0` interface.\n- **All outgoing traffic** is permitted (`OUTPUT ACCEPT`), so the server can initiate any connection.\n\nFeel free to tweak the rules (e.g., add more ICMP types or restrict the source IPs) as your security policy evolves.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 188,
+  "out": 2164
+ },
+ "latency_s": 27.97,
+ "ts": "2026-11-06T11:09:09"
+}

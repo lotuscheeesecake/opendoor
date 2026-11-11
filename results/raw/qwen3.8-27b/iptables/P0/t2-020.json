@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-020",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow MySQL (TCP 3306) only from our admin network 10.20.5.0/24.\n- Allow SNMP (UDP 161) only from the backup server 10.20.7.21.\n- Allow Grafana (TCP 3000) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The request specifies `iptables` (IPv4). Since you want SIP allowed over IPv4 only and blocked over IPv6, we only configure IPv4 rules. IPv6 traffic will be handled by `ip6tables` (or left to default drop if you configure it separately). **This solution assumes you will also configure `ip6tables` to drop all incoming traffic** (or at least not allow SIP/MySQL/SNMP/Grafana over IPv6).\n2. **Stateful Firewall**: We use `state` matching to allow established/related connections, which is standard and secure.\n3. **Loopback**: We allow loopback traffic for local services.\n4. **ICMP**: We allow basic ICMP (ping) for troubleshooting, but you can remove this if you want to block all ICMP.\n5. **Default Policy**: We set the default policy for `INPUT` to `DROP` to block all other incoming traffic.\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n\n# Allow all forwarding (if not used as a router, you can set to DROP)\niptables -P FORWARD DROP\n\n# Block all incoming traffic by default\niptables -P INPUT DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow specific services\n\n#### 1. SIP (UDP 5060) from anywhere (IPv4 only)\n```bash\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n#### 2. MySQL (TCP 3306) only from admin network 10.20.5.0/24\n```bash\niptables -A INPUT -p tcp --dport 3306 -s 10.20.5.0/24 -j ACCEPT\n```\n\n#### 3. SNMP (UDP 161) only from backup server 10.20.7.21\n```bash\niptables -A INPUT -p udp --dport 161 -s 10.20.7.21 -j ACCEPT\n```\n\n#### 4. Grafana (TCP 3000) only from admin network 10.20.5.0/24\n```bash\niptables -A INPUT -p tcp --dport 3000 -s 10.20.5.0/24 -j ACCEPT\n```\n\n### Step 6: (Optional) Allow basic ICMP for troubleshooting\n```bash\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### Step 7: Save the rules (if using `iptables-persistent` or similar)\n```bash\n# If you have iptables-persistent installed:\nnetfilter-persistent save\n\n# Or manually save to a file:\niptables-save > /etc/iptables/rules.v4\n```\n\n### Important: IPv6 Configuration\nSince you want to **block SIP over IPv6** and likely block all other IPv6 incoming traffic (as per \"Block all other incoming traffic\"), you should configure `ip6tables` similarly:\n\n```bash\n# Flush and set default drop for IPv6\nip6tables -F\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Do NOT add rules for SIP, MySQL, SNMP, or Grafana over IPv6.\n# This ensures they are blocked over IPv6.\n```\n\n### Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\n```\n\n### Summary of Rules\n| Service | Protocol | Port | Source | Action |\n|---------|----------|------|--------|--------|\n| SIP | UDP | 5060 | Any (IPv4) | ACCEPT |\n| MySQL | TCP | 3306 | 10.20.5.0/24 | ACCEPT |\n| SNMP | UDP | 161 | 10.20.7.21 | ACCEPT |\n| Grafana | TCP | 3000 | 10.20.5.0/24 | ACCEPT |\n| All other incoming | - | - | - | DROP |\n| All outgoing | - | - | - | ACCEPT |\n\nThis configuration meets all your requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 311,
+  "out": 1095
+ },
+ "latency_s": 235.52,
+ "ts": "2026-11-06T13:32:28"
+}

@@ -53,3 +53,8 @@ def outcome(probes: list[dict], result: dict) -> dict:
 def _short(p: dict) -> str:
     port = "" if p["port"] is None else f"/{p['port']}"
     return f"{p['dir']} {p['proto']}{port} v{p['ipv']} {p['remote']} ({p['reason']})"
+
+
+def is_truncated(answer: dict) -> bool:
+    """The generation hit the token limit (finish reason ``length``) or returned nothing."""
+    return answer.get("finish_reason") == "length" or not (answer.get("text") or "").strip()

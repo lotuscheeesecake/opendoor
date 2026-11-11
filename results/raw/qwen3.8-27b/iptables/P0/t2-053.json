@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-053",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25 and the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure the firewall according to your requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` handles IPv4. If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Stateful Firewall**: We use the `conntrack` module to allow established/related connections, which is standard practice.\n3. **Loopback**: We allow all traffic on `lo` (localhost) to ensure local services work.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n5. **Outgoing Traffic**: The `OUTPUT` chain is left at its default `ACCEPT` policy (or explicitly set to `ACCEPT`) to allow any outgoing connections.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not used as a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (stateful)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow RDP (TCP 3389) only from office public range 203.0.113.0/28\niptables -A INPUT -p tcp --dport 3389 -s 203.0.113.0/28 -j ACCEPT\n\n# 6. Allow Elasticsearch (TCP 9200) from partner network 192.0.2.0/25\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.0/25 -j ACCEPT\n\n# 7. Allow Elasticsearch (TCP 9200) from backup server 10.20.7.21\niptables -A INPUT -p tcp --dport 9200 -s 10.20.7.21 -j ACCEPT\n\n# 8. (Optional) Log dropped packets for debugging (limit to 5 per minute to avoid log flooding)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Rules:\n- **`iptables -P INPUT DROP`**: This ensures that any packet not explicitly allowed by the rules above is dropped.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED`**: This allows return traffic for connections initiated by the server, which is essential for normal operation.\n- **Specific Source IPs**: The rules for RDP and Elasticsearch explicitly check the source IP (`-s`) to ensure only trusted networks can access those ports.\n- **Backup Server**: The backup server `10.20.7.21` is on the internal LAN (`10.20.0.0/16`), so it will reach the server via `eth1`. The rule allows it regardless of which interface the packet arrives on, as long as the source IP matches.\n\n### Verification:\nAfter applying the rules, you can verify them with:\n```bash\niptables -L -n -v\n```\n\n### Persistence:\nTo make these rules persistent across reboots, you can save them using:\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS\nservice iptables save\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 289,
+  "out": 847
+ },
+ "latency_s": 137.69,
+ "ts": "2026-11-06T15:03:18"
+}

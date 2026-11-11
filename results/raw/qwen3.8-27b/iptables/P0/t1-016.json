@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-016",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Prerequisites\n1.  **Install `iptables`** if not already present.\n2.  **Ensure you have root/sudo access.**\n3.  **Be careful:** If you are connecting via SSH, **do not** block SSH (port 22) unless you have another way to access the server. The rules below **do not** allow SSH, so if you are currently connected via SSH, you will lose access after applying these rules. If you need SSH, add a rule for it (see note at the end).\n\n### Step 1: Flush existing rules (optional but recommended for a clean start)\n```bash\nsudo iptables -F\nsudo iptables -X\n```\n\n### Step 2: Set default policies\n- **INPUT**: Drop all incoming traffic by default (we will explicitly allow what we need).\n- **FORWARD**: Drop all forwarded traffic (not needed for a simple server).\n- **OUTPUT**: Allow all outgoing traffic.\n\n```bash\nsudo iptables -P INPUT DROP\nsudo iptables -P FORWARD DROP\nsudo iptables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow established and related connections\nThis allows return traffic for outgoing connections (e.g., HTTP responses, DNS replies).\n\n```bash\nsudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow loopback traffic\nEssential for local services to communicate.\n\n```bash\nsudo iptables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 5: Allow ICMP (ping)\nAllow both IPv4 and IPv6 ping requests and replies.\n\n```bash\n# Allow ICMP echo-request (ping) and echo-reply\nsudo iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nsudo iptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# Also allow other common ICMP types (optional but recommended for network diagnostics)\nsudo iptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\nsudo iptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n```\n\n### Step 6: Allow HTTP on port 8080\nAllow incoming TCP connections on port 8080 from any source.\n\n```bash\nsudo iptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n```\n\n### Step 7: (Optional) Allow SSH\n**If you are accessing the server via SSH, you MUST add this rule before applying the DROP policy, or you will lock yourself out.**\n\n```bash\n# Allow SSH on port 22\nsudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 8: Save the rules\nTo make the rules persistent across reboots, save them:\n\n```bash\n# For Debian/Ubuntu\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nsudo service iptables save\n# or\nsudo iptables-save > /etc/sysconfig/iptables\n```\n\n### Verification\nCheck the current rules:\n```bash\nsudo iptables -L -n -v\n```\n\n### Important Notes\n1. **IPv6**: The above rules only apply to IPv4 (`iptables`). If you also want to configure IPv6, use `ip6tables` with similar rules. For example:\n   ```bash\n   sudo ip6tables -P INPUT DROP\n   sudo ip6tables -P OUTPUT ACCEPT\n   sudo ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   sudo ip6tables -A INPUT -i lo -j ACCEPT\n   sudo ip6tables -A INPUT -p icmpv6 -j ACCEPT\n   sudo ip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n   ```\n2. **SSH Access**: If you are currently connected via SSH and did **not** add the SSH rule (Step 7), you will lose access after applying the `INPUT DROP` policy. If this happens, you will need to access the server via console (e.g., through your cloud provider\u2019s web console) to fix the rules.\n3. **Firewall Order**: The order of rules matters. The `ESTABLISHED,RELATED` rule should come before the specific port rules to ensure return traffic is allowed efficiently.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 161,
+  "out": 966
+ },
+ "latency_s": 49.66,
+ "ts": "2026-11-06T11:24:24"
+}

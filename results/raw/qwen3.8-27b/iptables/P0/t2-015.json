@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-015",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The request asks for `iptables` (IPv4). If you also need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections works correctly.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n5. **PostgreSQL**: We allow TCP 5432 only from `192.0.2.200` and `192.0.2.0/25`.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTP on port 8080 from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 6. Allow HTTP on port 80 from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 7. Allow PostgreSQL (TCP 5432) only from jump host and partner network\niptables -A INPUT -p tcp --dport 5432 -s 192.0.2.200 -j ACCEPT\niptables -A INPUT -p tcp --dport 5432 -s 192.0.2.0/25 -j ACCEPT\n\n# 8. Allow ping (ICMP) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 9. (Optional) Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation:\n- **`iptables -P INPUT DROP`**: This ensures that any packet not explicitly allowed by the rules above is dropped.\n- **`-m state --state ESTABLISHED,RELATED`**: This allows return traffic for connections initiated by the server (e.g., if the server connects to an external API, the response is allowed back in).\n- **`-s 192.0.2.200` and `-s 192.0.2.0/25`**: These restrict PostgreSQL access to only the specified sources.\n- **`-p icmp --icmp-type echo-request`**: This allows ping requests. Note that some systems may also need to allow `echo-reply`, but since we allow `ESTABLISHED,RELATED`, the reply to a ping initiated by the server is already covered. For incoming pings, we only need to allow the request.\n\n### Persistence:\nTo make these rules persistent across reboots, you can save them using:\n```bash\niptables-save > /etc/iptables/rules.v4\n```\n(Ensure `iptables-persistent` is installed if you're using Debian/Ubuntu.)",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 224,
+  "out": 804
+ },
+ "latency_s": 60.22,
+ "ts": "2026-11-06T13:17:57"
+}

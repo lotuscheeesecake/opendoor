@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-006",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Best Practices\n1. **Stateful Firewall**: We use `conntrack` to allow established/related connections. This ensures that return traffic for outgoing connections is allowed without explicitly opening ports.\n2. **Loopback**: We allow all traffic on `lo` (essential for local services).\n3. **ICMP**: We allow ICMP echo-request (ping) for basic connectivity testing. *Remove this line if you want to block ping.*\n4. **IPv6**: `iptables` only handles IPv4. For IPv6, you must use `ip6tables`. I\u2019ve included both below.\n5. **Default Policy**: We set the default policy to `DROP` to block all incoming traffic not explicitly allowed.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Delete all user-defined chains\niptables -X\nip6tables -X\n```\n\n### Step 2: Set Default Policies\n```bash\n# Allow all outgoing traffic (we\u2019ll use stateful rules instead, but this is a safe baseline)\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Block all incoming traffic by default\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Forward traffic (if not a router, drop it)\niptables -P FORWARD DROP\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow Loopback Traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow Established/Related Connections\nThis allows return traffic for any outgoing connection the server initiates.\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow IMAPS (TCP 993) from Anywhere\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n```\n\n### Step 6: Allow ICMP (Optional, for Ping)\n```bash\n# Allow ping (echo-request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 -j ACCEPT  # Allow all ICMPv6 (recommended for IPv6)\n```\n\n### Step 7: Log Dropped Packets (Optional, for Debugging)\n```bash\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Final Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Save Rules (Persistent Across Reboots)\nOn most modern Linux distributions:\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nservice iptables save\nservice ip6tables save\n```\n\n### Important Notes\n- **SSH Access**: If you manage this server via SSH, **you must allow SSH (TCP 22)** before applying these rules, or you will lock yourself out. Add this line **before** setting the default policy to DROP:\n  ```bash\n  iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n  ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n  ```\n- **IPv6**: Ensure your IPv6 interface is properly configured and that `ip6tables` is enabled.\n- **Testing**: Always test in a non-production environment or have a backup plan (e.g., console access) before applying restrictive firewall rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 149,
+  "out": 899
+ },
+ "latency_s": 47.17,
+ "ts": "2026-11-06T11:10:56"
+}

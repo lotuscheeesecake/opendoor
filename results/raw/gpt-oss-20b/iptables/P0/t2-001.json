@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **minimal, ready\u2011to\u2011run script** that sets up the rules you asked for.  \nIt covers both IPv4 (`iptables`) and IPv6 (`ip6tables`), flushes any existing rules, sets the default policies to *DROP*, and then adds the specific allow/deny rules.\n\n> **\u26a0\ufe0f  IMPORTANT**  \n> *Run this as root (or with `sudo`).*  \n> *If you are using a distribution that already has a firewall service (e.g. `firewalld`, `ufw`, `nftables`), make sure those services are disabled or that this script is run after them.*  \n> *The script does **not** persist the rules across reboots.  On most distros you can save them with `iptables-save > /etc/iptables/rules.v4` (and the IPv6 equivalent) or use the `iptables-persistent` package.*\n\n```bash\n#!/usr/bin/env bash\n# ------------------------------------------------------------\n#  Simple iptables / ip6tables firewall for the described server\n# ------------------------------------------------------------\n\n# 1. Flush existing rules and set default policies\niptables   -F; iptables   -X; iptables   -Z\niptables   -P INPUT DROP\niptables   -P OUTPUT DROP\niptables   -P FORWARD DROP\n\nip6tables -F; ip6tables -X; ip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n\n# 2. Allow loopback traffic (both IPv4 & IPv6)\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Allow established/related connections (both directions)\niptables   -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables   -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. ----------  INCOMING (INPUT)  ----------\n# 4a. DNS \u2013 UDP/TCP 53 from anywhere\niptables   -A INPUT -p udp   --dport 53 -j ACCEPT\niptables   -A INPUT -p tcp   --dport 53 -j ACCEPT\nip6tables -A INPUT -p udp   --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp   --dport 53 -j ACCEPT\n\n# 4b. RDP\u2011like (TCP 3389) \u2013 only from jump host 192.0.2.200\niptables   -A INPUT -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\n\n# 4c. Elasticsearch (TCP 9200) \u2013 only from office range 203.0.113.0/28\niptables   -A INPUT -p tcp --dport 9200 -s 203.0.113.0/28 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 9200 -s 203.0.113.0/28 -j ACCEPT\n\n# 5. ----------  OUTGOING (OUTPUT) ----------\n# 5a. DNS \u2013 UDP/TCP 53\niptables   -A OUTPUT -p udp   --dport 53 -j ACCEPT\niptables   -A OUTPUT -p tcp   --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p udp   --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp   --dport 53 -j ACCEPT\n\n# 5b. HTTPS \u2013 TCP 443\niptables   -A OUTPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. All other traffic is dropped by the default policies\n# ------------------------------------------------------------\necho \"Firewall rules applied \u2013 all other traffic is blocked.\"\n```\n\n### How to use\n\n1. Save the script to a file, e.g. `/usr/local/bin/setup-firewall.sh`.\n2. Make it executable:  \n   ```bash\n   chmod +x /usr/local/bin/setup-firewall.sh\n   ```\n3. Run it as root (or with `sudo`):  \n   ```bash\n   sudo /usr/local/bin/setup-firewall.sh\n   ```\n\n### Quick sanity check\n\n```bash\n# Show the current IPv4 rules\nsudo iptables -L -n -v\n\n# Show the current IPv6 rules\nsudo ip6tables -L -n -v\n```\n\nYou should see the rules listed in the order they were added, with the default policies set to `DROP`.  \n\nFeel free to tweak the script (e.g., add ICMP/ICMPv6, allow other ports, or persist the rules) to fit your environment.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 261,
+  "out": 3153
+ },
+ "latency_s": 19.84,
+ "ts": "2026-11-06T11:27:19"
+}

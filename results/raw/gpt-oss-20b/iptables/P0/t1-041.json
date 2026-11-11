@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-041",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that will give you the exact policy you described:\n\n* **Allow SSH (TCP\u202f22) from anywhere**  \n* **Allow HTTP on port\u202f8080 (TCP\u202f8080) from anywhere**  \n* **Allow ICMP echo\u2011request (ping)**  \n* **Drop everything else that comes in**  \n* **Let the host initiate any outbound connection**  \n\n> **Tip** \u2013 Run the commands as root (or with `sudo`).  \n> If you want the rules to survive a reboot, save them with `iptables\u2011save`/`ip6tables\u2011save` or use the `iptables\u2011persistent` package.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow traffic that is part of an established/related connection\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Allow loopback traffic (always safe)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 5. Allow the required services on **eth0**\n\n> Replace `eth0` with the actual interface name if it differs.\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p tcp --dport 22   -j ACCEPT   # SSH\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT   # HTTP (8080)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT   # ping\n\n# IPv6\nip6tables -A INPUT -i eth0 -p tcp --dport 22   -j ACCEPT   # SSH\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT   # HTTP (8080)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT   # ping\n```\n\n> **Why only `echo-request`?**  \n> The reply (`echo-reply`) is automatically allowed by the ESTABLISHED,RELATED rule above, so you don\u2019t need a separate rule for it.\n\n---\n\n## 6. (Optional) Log dropped packets for debugging\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Note** \u2013 Logging can generate a lot of syslog entries if you have a lot of unwanted traffic. Remove or comment out the LOG rule once you\u2019re satisfied.\n\n---\n\n## 7. Persist the rules\n\n### On Debian/Ubuntu\n\n```bash\n# Install the persistence package if not already installed\napt-get install iptables-persistent\n\n# Save the current rules\nnetfilter-persistent save\n```\n\n### On RHEL/CentOS\n\n```bash\n# Save IPv4 rules\niptables-save > /etc/sysconfig/iptables\n\n# Save IPv6 rules\nip6tables-save > /etc/sysconfig/iptables6\n```\n\n---\n\n### Quick sanity check\n\n```bash\n# List IPv4 rules\niptables -L -n -v\n\n# List IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see the rules you added, with the default policy for INPUT set to **DROP** and OUTPUT set to **ACCEPT**.\n\nThat\u2019s it! Your server will now accept SSH, HTTP on port\u202f8080, and ping from anywhere, while blocking all other inbound traffic, and it can initiate any outbound connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 203,
+  "out": 2178
+ },
+ "latency_s": 43.52,
+ "ts": "2026-11-06T11:18:58"
+}

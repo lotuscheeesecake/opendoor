@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-059",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow Redis (TCP 6379) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the specified requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The prompt asks for `iptables` (IPv4). IPv6 rules would require `ip6tables`. Since the requirement explicitly says \"Allow HTTPS... over IPv4 only (not over IPv6)\", we will **not** add any IPv6 rules here. If you want to block all IPv6 incoming traffic, you would need separate `ip6tables` rules.\n2. **Loopback**: We allow all traffic on `lo` to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections is permitted.\n4. **Default Policies**: We set the default policies to `DROP` to block all traffic not explicitly allowed.\n\n### Step 1: Flush existing rules and set default policies\n\n```bash\n# Flush all existing rules\niptables -F\niptables -X\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n```\n\n### Step 2: Allow loopback traffic\n\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 3: Allow established and related connections\n\n```bash\n# Allow return traffic for established connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow specific incoming traffic\n\n```bash\n# Allow HTTPS (TCP 443) from anywhere over IPv4\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow Redis (TCP 6379) only from monitoring server 10.20.9.4\niptables -A INPUT -p tcp --dport 6379 -s 10.20.9.4 -j ACCEPT\n```\n\n### Step 5: Allow specific outgoing traffic\n\n```bash\n# Allow DNS (UDP and TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow HTTP (TCP 80)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\n### Step 6: Save the rules (optional, depends on your distribution)\n\n```bash\n# For Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\n\n# For RHEL/CentOS/Fedora\nservice iptables save\n# or\niptables-save > /etc/sysconfig/iptables\n```\n\n### Verification\n\nYou can verify the rules with:\n\n```bash\niptables -L -n -v\n```\n\n### Important Notes:\n- **IPv6**: Since you specified \"not over IPv6\" for HTTPS, and no other IPv6 rules were requested, this configuration only applies to IPv4. If you want to block all IPv6 incoming traffic, you should add:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -P FORWARD DROP\n  ip6tables -P OUTPUT DROP\n  ```\n  And then add any necessary IPv6 exceptions (e.g., for DNS/NTP if you use IPv6 for those).\n- **Monitoring Server**: Ensure that `10.20.9.4` is indeed on the `10.20.0.0/16` network and reachable via `eth1`.\n- **Outgoing DNS**: If your server uses a specific DNS server (not the default gateway), you may need to allow traffic to that specific IP instead of any destination on port 53. The current rule allows DNS to any destination, which is common but can be tightened if needed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 285,
+  "out": 910
+ },
+ "latency_s": 45.1,
+ "ts": "2026-11-06T15:16:32"
+}

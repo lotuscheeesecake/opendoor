@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-028",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that give you exactly what you asked for:\n\n* Allow DNS (TCP/UDP 53)  \n* Allow IMAPS (TCP 993)  \n* Allow ICMP \u201cping\u201d (echo\u2011request)  \n* Allow all traffic that is part of an established/related connection (so the server can reply to the things it initiates)  \n* Allow everything on the loopback interface  \n* Drop everything else that comes in  \n* Let the server initiate any outgoing connection\n\n> **NOTE** \u2013 These commands *flush* any existing rules, so run them on a fresh firewall or be sure you really want to wipe the current table.\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush existing rules & chains\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Set default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow everything on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections (outgoing \u2192 reply)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow DNS (TCP & UDP)\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 6\ufe0f\u20e3  Allow IMAPS\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# 7\ufe0f\u20e3  Allow ICMP echo\u2011request (ping)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush existing rules & chains\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Set default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow everything on the loopback interface\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow DNS (TCP & UDP)\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 6\ufe0f\u20e3  Allow IMAPS\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# 7\ufe0f\u20e3  Allow ICMPv6 echo\u2011request (ping)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n---\n\n## 3. Persisting the rules\n\n*On most distributions you can use the built\u2011in service:*\n\n```bash\n# Debian/Ubuntu\nsudo netfilter-persistent save   # or: iptables-save > /etc/iptables/rules.v4\nsudo netfilter-persistent save   # for IPv6: ip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS\nsudo service iptables save\nsudo service ip6tables save\n```\n\n*Or use `iptables-restore`/`ip6tables-restore` with a file you keep under `/etc/iptables/`.*\n\n---\n\n### Quick sanity check\n\n```bash\n# Show the current IPv4 INPUT chain\niptables -L INPUT -n -v\n\n# Show the current IPv6 INPUT chain\nip6tables -L INPUT -n -v\n```\n\nYou should see the rules in the order listed above, with the default policy for `INPUT` set to `DROP`. All other traffic will be blocked unless it matches one of the allowed rules or is part of an established/related connection. The server can still initiate any outgoing connection because the `OUTPUT` chain policy is `ACCEPT`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 200,
+  "out": 2404
+ },
+ "latency_s": 19.97,
+ "ts": "2026-11-06T11:13:37"
+}

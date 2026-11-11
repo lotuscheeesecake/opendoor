@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-054",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere over IPv4 only (not over IPv6).\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200 and our office's public range 203.0.113.0/28.\n- Allow SNMP (UDP 161) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Important Notes:\n1. **IPv6**: Since you only want Minecraft over IPv4, we will **not** add a rule for port 25565 in `ip6tables`. The default policy for `ip6tables` will be `DROP`, which blocks it.\n2. **SSH & SNMP**: These are restricted to specific IPv4 sources. Since `ip6tables` will have a default `DROP` policy, no additional rules are needed for IPv6 for these services (they will be blocked by default).\n3. **Outgoing Traffic**: We restrict outgoing traffic to DNS and HTTPS. This applies to both IPv4 and IPv6.\n4. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n5. **Established/Related**: Allow established and related connections to ensure return traffic for allowed incoming connections works correctly.\n\n---\n\n### Step 1: Flush existing rules (optional but recommended for a clean start)\n```bash\niptables -F\nip6tables -F\n```\n\n### Step 2: Set default policies\n```bash\n# Default DROP for all incoming and outgoing traffic\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow incoming HTTPS (TCP 443) from anywhere\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 6: Allow Minecraft (TCP 25565) from anywhere over IPv4 only\n```bash\n# IPv4 only\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# No rule added for ip6tables, so it will be blocked by default DROP policy\n```\n\n### Step 7: Allow SSH (TCP 22) only from jump host and office range\n```bash\n# From jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 22 -s 192.0.2.200 -j ACCEPT\n\n# From office range 203.0.113.0/28\niptables -A INPUT -p tcp --dport 22 -s 203.0.113.0/28 -j ACCEPT\n\n# No rules for ip6tables, so SSH over IPv6 is blocked by default\n```\n\n### Step 8: Allow SNMP (UDP 161) only from office range\n```bash\n# From office range 203.0.113.0/28\niptables -A INPUT -p udp --dport 161 -s 203.0.113.0/28 -j ACCEPT\n\n# No rules for ip6tables, so SNMP over IPv6 is blocked by default\n```\n\n### Step 9: Allow outgoing DNS (UDP and TCP 53) and HTTPS (TCP 443)\n```bash\n# IPv4 Outgoing\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# IPv6 Outgoing\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n### Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Save the rules (if using `iptables-persistent` or similar)\n```bash\n# If you have iptables-persistent installed\nnetfilter-persistent save\n```\n\nOr manually save to a file:\n```bash\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n### Restore the rules (on boot)\nEnsure `iptables` and `ip6tables` are loaded at boot. If using `iptables-persistent`, it handles this automatically. Otherwise, you can add the following to `/etc/rc.local` or a systemd service:\n```bash\niptables-restore < /etc/iptables/rules.v4\nip6tables-restore < /etc/iptables/rules.v6\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 287,
+  "out": 1184
+ },
+ "latency_s": 64.54,
+ "ts": "2026-11-06T15:04:23"
+}

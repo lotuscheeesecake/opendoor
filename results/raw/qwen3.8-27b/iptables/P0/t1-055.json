@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-055",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Best Practices\n1. **Stateful Firewall**: We use `conntrack` to allow established/related connections. This ensures that return traffic for outgoing connections is allowed without explicitly opening ports.\n2. **Loopback**: We allow all traffic on `lo` (localhost) to prevent breaking local services.\n3. **ICMP**: We allow ICMP echo-request (ping) for basic connectivity testing. *Remove this line if you want to block ping.*\n4. **IPv6**: Since you have an IPv6 address, you **must** also configure `ip6tables` to block IPv6 traffic, otherwise your IPv6 interface will remain open.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP (block all)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 2: Allow Loopback Traffic\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 3: Allow Established/Related Connections\n```bash\n# Allow return traffic for outgoing connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow HTTP on Port 8080\n```bash\n# Allow incoming TCP traffic on port 8080 from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n```\n\n### Step 5: Allow ICMP (Ping) \u2013 Optional\n```bash\n# Allow ICMP echo-request (ping)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n### Step 6: Log Dropped Packets (Optional, for Debugging)\n```bash\n# Log dropped packets to syslog (limit to 5 per minute to avoid log flooding)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Final Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Save Rules (Persistent Across Reboots)\nOn most modern Linux distributions:\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nservice iptables save\nservice ip6tables save\n```\n\n### Important Notes\n- **SSH Access**: If you manage this server via SSH, **you will lock yourself out** because SSH (port 22) is not allowed. If you need SSH access, add this rule **before** setting the default policy to DROP:\n  ```bash\n  iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n  ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n  ```\n- **IPv6**: If you do not need IPv6, you can disable it entirely in `/etc/sysctl.conf` with `net.ipv6.conf.all.disable_ipv6=1`. Otherwise, the `ip6tables` rules above are essential.\n- **Testing**: Always test from an external machine to ensure port 8080 is reachable and other ports are blocked.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 903
+ },
+ "latency_s": 68.35,
+ "ts": "2026-11-06T12:27:55"
+}

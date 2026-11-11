@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-077",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17.\n- Allow SNMP (UDP 161) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` handles IPv4. If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections is permitted.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n5. **Outgoing Traffic**: The `OUTPUT` chain is left at its default `ACCEPT` policy (or explicitly set to `ACCEPT`) to allow any outgoing connections.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not needed, you can set to DROP, but typically ACCEPT for servers)\niptables -P FORWARD ACCEPT\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 6. Allow IMAPS (TCP 993) from anywhere\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# 7. Allow SSH (TCP 22) only from VPN gateway 203.0.113.17\niptables -A INPUT -p tcp --dport 22 -s 203.0.113.17 -j ACCEPT\n\n# 8. Allow SNMP (UDP 161) only from admin network 10.20.5.0/24\niptables -A INPUT -p udp --dport 161 -s 10.20.5.0/24 -j ACCEPT\n\n# 9. (Optional) Log dropped packets for debugging\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Rules:\n- **`iptables -P INPUT DROP`**: This is the critical line that blocks all incoming traffic unless explicitly allowed.\n- **`-i lo -j ACCEPT`**: Ensures local services (like `localhost` connections) work.\n- **`-m state --state ESTABLISHED,RELATED -j ACCEPT`**: Allows return traffic for connections initiated by the server (e.g., if the server connects to a web server, the response is allowed back in).\n- **Specific Service Rules**: Each rule explicitly allows the specified protocol, port, and source (if restricted).\n- **Order Matters**: Rules are processed top-down. The specific allow rules are placed before the default drop policy takes effect.\n\n### Persistence:\nTo make these rules persistent across reboots, you can save them using:\n```bash\niptables-save > /etc/iptables/rules.v4\n```\n(Ensure `iptables-persistent` is installed on Debian/Ubuntu, or use `service iptables save` on RHEL/CentOS.)\n\n### IPv6 Note:\nIf you need similar rules for IPv6, use `ip6tables` with the same logic, adjusting for IPv6 addresses (e.g., `2001:db8:a::10` for the server, and corresponding IPv6 sources if applicable).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 286,
+  "out": 839
+ },
+ "latency_s": 79.56,
+ "ts": "2026-11-06T16:06:01"
+}

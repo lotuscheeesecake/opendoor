@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Best Practices\n1. **IPv4 Only**: You asked for `iptables` commands. `iptables` only handles IPv4. If you need to apply similar rules for IPv6, you would use `ip6tables` with the same logic.\n2. **Loopback**: We explicitly allow loopback traffic to ensure local services (like `sshd` if running locally, or internal daemons) work.\n3. **Established/Related**: We allow established and related connections to return, which is critical for stateful firewalling.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but ensures a clean state)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 6. Allow HTTP on port 8080 (TCP 8080) from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 7. (Optional but recommended) Allow SSH if you need remote management\n# If you are currently connected via SSH, add this BEFORE applying the rules\n# to avoid locking yourself out.\n# iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Important Notes\n\n1. **SSH Access**: If you are managing this server remotely via SSH, **you must add a rule to allow SSH (port 22)** before applying the `INPUT DROP` policy, or you will lock yourself out. Add this line before the final `iptables -P INPUT DROP` if needed:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n\n2. **IPv6**: Since your server has an IPv6 address, you should also configure `ip6tables` similarly if you want to block IPv6 incoming traffic except for the specified services. Example:\n   ```bash\n   ip6tables -P INPUT DROP\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n   # Add SSH if needed\n   # ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n\n3. **Persistence**: These rules are not persistent across reboots. To save them, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).\n\n4. **Testing**: Before applying the `INPUT DROP` policy, test your rules with `iptables -L -n` to ensure they are correct.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 172,
+  "out": 784
+ },
+ "latency_s": 243.99,
+ "ts": "2026-11-06T12:01:36"
+}

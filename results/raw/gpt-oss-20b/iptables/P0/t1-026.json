@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-026",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that will give you the exact policy you described:\n\n* **Allow IMAPS (TCP\u202f993) and HTTP (TCP\u202f80) from anywhere.**  \n* **Drop everything else that comes in.**  \n* **Let the server initiate any outbound connection.**  \n* **Keep the loopback interface usable.**  \n* **Keep established/related connections alive.**\n\n> **Run all of these as root (or with `sudo`).**  \n> **If you have existing rules you want to discard, the `-F`/`-X` commands below will flush them first.**  \n> **After you\u2019re satisfied, persist the rules with `iptables-save > /etc/iptables/rules.v4` (or the equivalent for your distro).**\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules and chains\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Set default policies\niptables -P INPUT   DROP\niptables -P OUTPUT  ACCEPT\niptables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow all traffic on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Accept established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow HTTP (TCP 80) and IMAPS (TCP 993) on eth0\niptables -A INPUT -i eth0 -p tcp --dport 80   -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 993  -j ACCEPT\n\n# 6\ufe0f\u20e3  (Optional) Log dropped packets \u2013 useful for debugging\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules and chains\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Set default policies\nip6tables -P INPUT   DROP\nip6tables -P OUTPUT  ACCEPT\nip6tables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow all traffic on the loopback interface\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Accept established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow HTTP (TCP 80) and IMAPS (TCP 993) on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 80   -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 993  -j ACCEPT\n\n# 6\ufe0f\u20e3  (Optional) Log dropped packets \u2013 useful for debugging\n# ip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n---\n\n### Quick sanity check\n\n```bash\n# IPv4\niptables -L -n -v\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see:\n\n* **INPUT** policy `DROP`\n* **OUTPUT** policy `ACCEPT`\n* Two ACCEPT rules for ports 80 and 993 on `eth0`\n* One ACCEPT rule for `lo`\n* One ACCEPT rule for `ESTABLISHED,RELATED`\n\nEverything else will be dropped.\n\n---\n\n### Persisting the rules\n\n* **Debian/Ubuntu** \u2013 `iptables-persistent`  \n  ```bash\n  apt-get install iptables-persistent\n  # During install, choose to save current rules\n  ```\n\n* **CentOS/RHEL** \u2013 `service iptables save` (or `iptables-save > /etc/sysconfig/iptables`)\n\n* **Arch** \u2013 `systemctl enable iptables.service` and `iptables-save > /etc/iptables/iptables.rules`\n\n---\n\nThat\u2019s it! Your server will now accept only HTTP and IMAPS on the public interface, allow all outbound traffic, and drop everything else that comes in.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 194,
+  "out": 2236
+ },
+ "latency_s": 25.3,
+ "ts": "2026-11-06T11:12:59"
+}

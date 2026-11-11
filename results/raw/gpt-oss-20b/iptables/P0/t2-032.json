@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-032",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that satisfies every requirement you listed.  \nThe commands are written for a **single\u2011table** (filter) configuration \u2013 you can paste them into a shell script or run them one\u2011by\u2011one.  \n(If you prefer to use `iptables\u2011restore` you can copy the rules into a file and load them with `iptables-restore < file`.)\n\n---\n\n## 1.  IPv4 rules (`iptables`)\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules (optional \u2013 use with caution on a live system)\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Set default policies\niptables -P INPUT   DROP\niptables -P OUTPUT  ACCEPT\niptables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow traffic on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections (outbound traffic that is now inbound)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  WireGuard \u2013 UDP 51820, *any* IPv4 source\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 6\ufe0f\u20e3  NFS \u2013 TCP 2049, only from 203.0.113.17 and 192.0.2.0/25\niptables -A INPUT -p tcp --dport 2049 -s 203.0.113.17   -j ACCEPT\niptables -A INPUT -p tcp --dport 2049 -s 192.0.2.0/25   -j ACCEPT\n\n# 7\ufe0f\u20e3  Prometheus node\u2011exporter \u2013 TCP 9100, only from 203.0.113.0/28\niptables -A INPUT -p tcp --dport 9100 -s 203.0.113.0/28 -j ACCEPT\n\n# 8\ufe0f\u20e3  Elasticsearch \u2013 TCP 9200, only from 192.0.2.0/25\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.0/25   -j ACCEPT\n\n# 9\ufe0f\u20e3  All other inbound traffic is dropped by the default policy\n```\n\n---\n\n## 2.  IPv6 rules (`ip6tables`)\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules (optional)\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Set default policies\nip6tables -P INPUT   DROP\nip6tables -P OUTPUT  ACCEPT\nip6tables -P FORWARD DROP\n\n# 3\ufe0f\u20e3  Allow traffic on the loopback interface\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  No WireGuard rule \u2013 UDP 51820 is *not* allowed over IPv6\n# 6\ufe0f\u20e3  No NFS, Prometheus, or Elasticsearch rules \u2013 all inbound IPv6 traffic is dropped\n\n# 7\ufe0f\u20e3  All other inbound traffic is dropped by the default policy\n```\n\n---\n\n### Quick sanity check\n\n```bash\n# Show the current IPv4 INPUT chain\niptables -L INPUT -n --line-numbers\n\n# Show the current IPv6 INPUT chain\nip6tables -L INPUT -n --line-numbers\n```\n\nYou should see the rules in the order listed above, with the default policy at the bottom of each chain.\n\n---\n\n### Persisting the rules\n\nOn most distributions you can save the rules so they survive a reboot:\n\n```bash\n# Debian/Ubuntu\niptables-save   > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# RedHat/CentOS\nservice iptables save\nservice ip6tables save\n```\n\nOr use a firewall\u2011management tool such as `firewalld` or `ufw` if you prefer a higher\u2011level interface.\n\n---\n\n**Summary**\n\n* IPv4: WireGuard (UDP\u202f51820) from anywhere, NFS (TCP\u202f2049) from 203.0.113.17 & 192.0.2.0/25, Prometheus (TCP\u202f9100) from 203.0.113.0/28, Elasticsearch (TCP\u202f9200) from 192.0.2.0/25.  \n* IPv6: *no* inbound services \u2013 everything else is dropped.  \n* Outbound traffic is unrestricted.  \n* Established/related connections and loopback traffic are always allowed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 296,
+  "out": 1552
+ },
+ "latency_s": 2.05,
+ "ts": "2026-11-06T22:30:16"
+}

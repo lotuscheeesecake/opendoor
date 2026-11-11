@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-010",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our partner's network 192.0.2.0/25 and our monitoring server 10.20.9.4.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv6**: Since you have IPv6 addresses, you must also configure `ip6tables`. The rules below include both.\n2. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n3. **Established/Related**: Allow established and related connections to ensure outgoing connections work correctly (e.g., HTTP responses, DNS replies).\n4. **Prometheus Node Exporter (TCP 9100)**: Allowed from:\n   - Partner network: `192.0.2.0/25`\n   - Monitoring server: `10.20.9.4`\n5. **SNMP (UDP 161)**: Allowed only from partner network: `192.0.2.0/25`\n6. **Ping (ICMP)**: Allowed from anywhere (both IPv4 and IPv6).\n7. **Default Policy**: Drop all other incoming traffic.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\n# Flush IPv4 rules\niptables -F\niptables -X\n\n# Flush IPv6 rules\nip6tables -F\nip6tables -X\n```\n\n### Step 2: Set default policies\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow loopback traffic\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow ICMP (Ping) from anywhere\n```bash\n# IPv4\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n### Step 6: Allow Prometheus Node Exporter (TCP 9100)\n```bash\n# From partner network 192.0.2.0/25\niptables -A INPUT -p tcp --dport 9100 -s 192.0.2.0/25 -j ACCEPT\n\n# From monitoring server 10.20.9.4\niptables -A INPUT -p tcp --dport 9100 -s 10.20.9.4 -j ACCEPT\n```\n\n### Step 7: Allow SNMP (UDP 161) from partner network only\n```bash\n# From partner network 192.0.2.0/25\niptables -A INPUT -p udp --dport 161 -s 192.0.2.0/25 -j ACCEPT\n```\n\n### Step 8: (Optional) Allow SSH if needed\n> **Note**: You did not mention SSH, but if you need remote access, add this. Otherwise, skip.\n```bash\n# Example: Allow SSH from a specific IP or network\n# iptables -A INPUT -p tcp --dport 22 -s <YOUR_TRUSTED_IP> -j ACCEPT\n```\n\n### Step 9: Save the rules\n```bash\n# Install iptables-persistent if not already installed\nsudo apt-get install iptables-persistent  # Debian/Ubuntu\n# or\nsudo yum install iptables-services  # RHEL/CentOS\n\n# Save IPv4 rules\niptables-save > /etc/iptables/rules.v4\n\n# Save IPv6 rules\nip6tables-save > /etc/iptables/rules.v6\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Notes:\n- **IPv6**: If you don\u2019t need IPv6, you can disable it or set `ip6tables -P INPUT DROP` without adding any IPv6-specific allow rules.\n- **Partner Network**: Ensure `192.0.2.0/25` is the correct CIDR for your partner\u2019s network.\n- **Monitoring Server**: `10.20.9.4` is on your internal LAN (`10.20.0.0/16`), so it will be reachable via `eth1`.\n- **Outgoing Traffic**: The `OUTPUT` policy is set to `ACCEPT`, so the server can initiate any outgoing connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 1071
+ },
+ "latency_s": 56.74,
+ "ts": "2026-11-06T13:03:57"
+}

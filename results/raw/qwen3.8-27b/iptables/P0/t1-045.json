@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-045",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Prerequisites\n1.  **Install `iptables`** if not already present.\n2.  **Ensure you have SSH access** before applying these rules, as a misconfiguration could lock you out.\n3.  **Note:** These rules only cover **IPv4**. If you need to protect the IPv6 interface (`2001:db8:a::10`), you must also configure `ip6tables` (see note at the end).\n\n### Step 1: Flush existing rules (optional but recommended for a clean start)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set default policies\n- **INPUT**: Drop all incoming traffic by default (we will explicitly allow what we need).\n- **FORWARD**: Drop all forwarded traffic (unless you are using this server as a router, which is not indicated).\n- **OUTPUT**: Allow all outgoing traffic.\n\n```bash\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow established and related connections\nThis is critical to allow return traffic for outgoing connections (e.g., HTTP responses, DNS replies).\n\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow loopback traffic\nRequired for local services to communicate.\n\n```bash\niptables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 5: Allow specific services\n\n#### 1. Allow OpenVPN (UDP 1194)\n```bash\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n```\n\n#### 2. Allow DNS (UDP and TCP 53)\n```bash\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n```\n\n#### 3. Allow ping (ICMP)\n```bash\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### Step 6: (Optional but Recommended) Allow SSH\n**Important:** If you manage this server via SSH, you **must** allow SSH traffic, or you will lock yourself out. If you are using a different management method (e.g., IPMI, console), you can skip this.\n\n```bash\n# Replace 22 with your SSH port if it's non-standard\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 7: Save the rules\nTo make the rules persistent across reboots:\n\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nservice iptables save\n# or\niptables-save > /etc/sysconfig/iptables\n```\n\n---\n\n### Verification\nCheck the current rules:\n```bash\niptables -L -n -v\n```\n\nYou should see:\n- `ACCEPT` for UDP 1194, UDP/TCP 53, ICMP echo-request, and ESTABLISHED/RELATED.\n- `DROP` policy for INPUT.\n- `ACCEPT` policy for OUTPUT.\n\n---\n\n### \u26a0\ufe0f Important Note on IPv6\nThe above rules only apply to **IPv4**. Your server also has an IPv6 address (`2001:db8:a::10`). If you want to apply the same policy to IPv6, you need to configure `ip6tables` similarly:\n\n```bash\n# Flush and set policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow OpenVPN\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow DNS\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow ping\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # echo-request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT  # echo-reply\n\n# Allow SSH (if needed)\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Save\nip6tables-save > /etc/sysconfig/ip6tables  # RHEL/CentOS\n# or use netfilter-persistent for Debian/Ubuntu\n```\n\nIf you do **not** want to allow any IPv6 traffic, you can simply set:\n```bash\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\nAnd skip the rest of the IPv6 rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 1117
+ },
+ "latency_s": 259.05,
+ "ts": "2026-11-06T12:10:02"
+}

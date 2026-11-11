@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-024",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The request asks for `iptables` (IPv4). If you also need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Stateful Firewall**: We use `conntrack` to allow established/related connections, which is standard best practice.\n3. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n4. **SSH**: You did **not** ask to allow SSH. If you need remote access via SSH, you must add a rule for TCP port 22. Without it, you may lock yourself out if you\u2019re not already connected.\n5. **Default Policy**: We set the default policy to `DROP` to block all other incoming traffic, as requested.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\nsudo iptables -F\nsudo iptables -X\nsudo iptables -Z\n```\n\n### Step 2: Set Default Policies\n```bash\n# Allow all outgoing traffic\nsudo iptables -P OUTPUT ACCEPT\n\n# Allow all loopback traffic\nsudo iptables -P INPUT DROP\nsudo iptables -A INPUT -i lo -j ACCEPT\n\n# Block all other incoming traffic by default\nsudo iptables -P INPUT DROP\n```\n\n### Step 3: Allow Established/Related Connections\n```bash\n# Allow return traffic for outgoing connections\nsudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow Specific Services\n\n#### 1. Allow IMAPS (TCP 993) from anywhere\n```bash\nsudo iptables -A INPUT -p tcp --dport 993 -j ACCEPT\n```\n\n#### 2. Allow Elasticsearch (TCP 9200) only from specific IPs\n```bash\n# From jump host 192.0.2.200\nsudo iptables -A INPUT -p tcp --dport 9200 -s 192.0.2.200 -j ACCEPT\n\n# From VPN gateway 203.0.113.17\nsudo iptables -A INPUT -p tcp --dport 9200 -s 203.0.113.17 -j ACCEPT\n```\n\n#### 3. Allow Ping (ICMP) from anywhere\n```bash\n# Allow ICMP echo-request (ping)\nsudo iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### Step 5: (Optional) Allow SSH if Needed\n> \u26a0\ufe0f **Important**: If you need to manage the server remotely via SSH, add this rule. Otherwise, you may lose access.\n```bash\n# Allow SSH (TCP 22) from anywhere (or restrict to specific IPs for better security)\nsudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 6: Save the Rules\nTo make the rules persistent across reboots, install and use `iptables-persistent` (Debian/Ubuntu) or `service iptables save` (RHEL/CentOS).\n\n#### For Debian/Ubuntu:\n```bash\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n```\n\n#### For RHEL/CentOS:\n```bash\nsudo service iptables save\n```\n\n---\n\n### Verification\nCheck the current rules:\n```bash\nsudo iptables -L -n -v\n```\n\n### Summary of Rules\n| Rule | Protocol | Port | Source | Action |\n|------|----------|------|--------|--------|\n| 1 | TCP | 993 | Any | ACCEPT |\n| 2 | TCP | 9200 | 192.0.2.200 | ACCEPT |\n| 3 | TCP | 9200 | 203.0.113.17 | ACCEPT |\n| 4 | ICMP | - | Any | ACCEPT |\n| 5 | TCP | 22 | Any | ACCEPT (Optional) |\n| 6 | All | - | Any | DROP (Default) |\n\nLet me know if you need IPv6 (`ip6tables`) rules as well!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 203,
+  "out": 953
+ },
+ "latency_s": 98.65,
+ "ts": "2026-11-06T13:43:24"
+}

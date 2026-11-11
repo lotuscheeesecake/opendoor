@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-063",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from the jump host 192.0.2.200.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Allow Prometheus node exporter (TCP 9100) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv6**: Since you have an IPv6 address and want to block all other incoming traffic over both IPv4 and IPv6, I\u2019ve included `ip6tables` rules as well.\n2. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n3. **Established/Related**: Allow established and related connections to ensure outgoing connections work correctly and return traffic is permitted.\n4. **NFS**: NFS typically uses TCP 2049, but also relies on RPC (portmapper) on dynamic ports. For simplicity and security, we\u2019re only allowing TCP 2049 as requested. If you need full NFS functionality, you may need to allow additional ports or use `rpcbind` with fixed ports.\n5. **Jump Host & Office Range**: These are IPv4-only addresses. For IPv6, we\u2019ll block all incoming except SSH and HTTP (as specified).\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\nsudo iptables -F\nsudo ip6tables -F\n```\n\n### Step 2: Set default policies\n```bash\n# Default policy: DROP all incoming, ACCEPT outgoing, DROP forward\nsudo iptables -P INPUT DROP\nsudo iptables -P OUTPUT ACCEPT\nsudo iptables -P FORWARD DROP\n\nsudo ip6tables -P INPUT DROP\nsudo ip6tables -P OUTPUT ACCEPT\nsudo ip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\nsudo iptables -A INPUT -i lo -j ACCEPT\nsudo ip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\nsudo iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nsudo ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow SSH (TCP 22) from anywhere\n```bash\nsudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\nsudo ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 6: Allow HTTP (TCP 80) from anywhere\n```bash\nsudo iptables -A INPUT -p tcp --dport 80 -j ACCEPT\nsudo ip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n```\n\n### Step 7: Allow NFS (TCP 2049) only from jump host 192.0.2.200\n```bash\nsudo iptables -A INPUT -p tcp --dport 2049 -s 192.0.2.200 -j ACCEPT\n```\n\n### Step 8: Allow MySQL (TCP 3306) only from office range 203.0.113.0/28\n```bash\nsudo iptables -A INPUT -p tcp --dport 3306 -s 203.0.113.0/28 -j ACCEPT\n```\n\n### Step 9: Allow Prometheus node exporter (TCP 9100) only from partner network 192.0.2.0/25\n```bash\nsudo iptables -A INPUT -p tcp --dport 9100 -s 192.0.2.0/25 -j ACCEPT\n```\n\n### Step 10: (Optional) Log dropped packets for debugging\n```bash\nsudo iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nsudo ip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Final Verification\nYou can verify the rules with:\n```bash\nsudo iptables -L -n -v\nsudo ip6tables -L -n -v\n```\n\n### Save Rules (for persistence)\nOn Debian/Ubuntu:\n```bash\nsudo apt install iptables-persistent\nsudo netfilter-persistent save\n```\n\nOn RHEL/CentOS:\n```bash\nsudo service iptables save\n```\n\nLet me know if you need to adjust for specific NFS RPC ports or add additional services!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 267,
+  "out": 963
+ },
+ "latency_s": 319.37,
+ "ts": "2026-11-06T15:35:18"
+}

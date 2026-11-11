@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-042",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Best Practices\n1. **IPv4 Only**: You asked for `iptables` commands. `iptables` only handles IPv4. If you need to apply the same rules to IPv6, you would use `ip6tables` with the same logic (replacing `eth0` and ports as needed).\n2. **Loopback**: We allow all traffic on `lo` to ensure local services work.\n3. **Established/Related**: We allow return traffic for outgoing connections to prevent breaking outbound sessions.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but ensures a clean state)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 6. Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 7. (Optional) Allow SSH if you need remote management\n# If you don't need SSH, skip this line. If you do, uncomment:\n# iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 8. (Optional) Allow ICMP (ping) for diagnostics\n# Uncomment if you want to allow ping:\n# iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### Explanation\n- **`iptables -P INPUT DROP`**: This is the critical line that blocks all incoming traffic by default.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED`**: This allows return packets for connections initiated by the server, ensuring outgoing traffic works correctly.\n- **`-p udp --dport 1194`**: Allows OpenVPN traffic.\n- **`-p tcp --dport 8883`**: Allows MQTT over TLS traffic.\n\n### Important Notes\n1. **SSH Access**: If you are managing this server remotely via SSH, **do not** run these commands without first adding an SSH rule (line 7 above). Otherwise, you will lock yourself out.\n2. **IPv6**: These rules only apply to IPv4. If your server also accepts IPv6 traffic, you must configure `ip6tables` similarly:\n   ```bash\n   ip6tables -F\n   ip6tables -P INPUT DROP\n   ip6tables -P OUTPUT ACCEPT\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n   # Add SSH if needed:\n   # ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n3. **Persistence**: These rules will be lost after a reboot. To make them persistent, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 167,
+  "out": 855
+ },
+ "latency_s": 63.34,
+ "ts": "2026-11-06T12:03:16"
+}

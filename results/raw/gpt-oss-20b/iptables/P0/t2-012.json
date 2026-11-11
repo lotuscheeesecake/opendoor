@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-012",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d policy that satisfies the requirements.  \nIt is split into two parts \u2013 one for IPv4 (`iptables`) and one for IPv6 (`ip6tables`).  \nAll rules are added to the **INPUT** chain; the **OUTPUT** chain is left at its default `ACCEPT` policy so the server can initiate any connection.\n\n> **NOTE**  \n> *If you already have a working firewall you should first back it up (`iptables-save > /root/iptables.backup` and `ip6tables-save > /root/ip6tables.backup`).  \n> *The commands below flush the current tables, so run them only on a fresh or test system, or after you have verified that you can still reach the machine (e.g. via console or out\u2011of\u2011band access).*\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush everything that might be left over\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # allow all outbound traffic\n\n# 3\ufe0f\u20e3  Allow local loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Accept established/related connections (return traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow Elasticsearch (TCP 9200) only from the VPN gateway\niptables -A INPUT -i eth0 -p tcp --dport 9200 -s 203.0.113.17 -j ACCEPT\n\n# 6\ufe0f\u20e3  Allow Redis (TCP 6379) from the jump host\niptables -A INPUT -i eth0 -p tcp --dport 6379 -s 192.0.2.200 -j ACCEPT\n\n# 7\ufe0f\u20e3  Allow Redis (TCP 6379) from the partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp --dport 6379 -s 192.0.2.0/25 -j ACCEPT\n\n# 8\ufe0f\u20e3  Drop everything else that reaches the INPUT chain\niptables -A INPUT -j DROP\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush everything that might be left over\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT   # allow all outbound traffic\n\n# 3\ufe0f\u20e3  Allow local loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Accept established/related connections (return traffic)\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  No IPv6\u2011specific services are allowed, so just drop everything else\nip6tables -A INPUT -j DROP\n```\n\n---\n\n### Quick sanity\u2011check\n\n```bash\n# Show the current IPv4 rules\niptables -L -n -v\n\n# Show the current IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see the two `ACCEPT` rules for Elasticsearch and Redis, the `ESTABLISHED,RELATED` rule, the loopback rule, and a final `DROP` rule that catches everything else.\n\n---\n\n### Persisting the rules\n\nOn most distributions you can use the built\u2011in service:\n\n```bash\n# Debian/Ubuntu\nsudo netfilter-persistent save\nsudo systemctl restart netfilter-persistent\n\n# RHEL/CentOS/Fedora\nsudo service iptables save\nsudo systemctl restart iptables\n```\n\nOr, if you prefer `iptables-restore`:\n\n```bash\niptables-save   > /etc/iptables/rules.v4\nip6tables-save  > /etc/iptables/rules.v6\n```\n\nand load them at boot with the appropriate init script or systemd unit.\n\n---\n\nThat\u2019s it \u2013 a clean, minimal firewall that meets all the stated requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 240,
+  "out": 2551
+ },
+ "latency_s": 3.31,
+ "ts": "2026-11-06T14:49:35"
+}

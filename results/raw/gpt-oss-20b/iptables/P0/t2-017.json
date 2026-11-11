@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-017",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, self\u2011contained set of **iptables** (IPv4) and **ip6tables** (IPv6) commands that implement the policy you described.  \nFeel free to copy\u2011paste the script into a shell or drop the commands into a startup script (e.g. `/etc/rc.local`, a systemd unit, or a firewall\u2011management tool).\n\n```bash\n#!/bin/bash\n# ------------------------------------------------------------\n# 1. Flush any existing rules and set default policies\n# ------------------------------------------------------------\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -P INPUT   DROP\niptables -P OUTPUT  DROP\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT   DROP\nip6tables -P OUTPUT  DROP\nip6tables -P FORWARD DROP\n\n# ------------------------------------------------------------\n# 2. Allow loopback traffic (always needed)\n# ------------------------------------------------------------\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\nip6tables  -A INPUT  -i lo -j ACCEPT\nip6tables  -A OUTPUT -o lo -j ACCEPT\n\n# ------------------------------------------------------------\n# 3. Allow established/related connections (both directions)\n# ------------------------------------------------------------\niptables   -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables   -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------\n# 4. Incoming rules (IPv4 only \u2013 the services you listed are IPv4)\n# ------------------------------------------------------------\n# HTTPS \u2013 anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Node\u2011exporter \u2013 only from office LAN 10.20.0.0/16\niptables -A INPUT -p tcp --dport 9100 -s 10.20.0.0/16 -j ACCEPT\n\n# PostgreSQL \u2013 only from office public range 203.0.113.0/28\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# ------------------------------------------------------------\n# 5. Outgoing rules (IPv4 & IPv6)\n# ------------------------------------------------------------\n# DNS \u2013 UDP/TCP 53 (any destination)\niptables   -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables   -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables  -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables  -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 TCP 443 (any destination)\niptables   -A OUTPUT -p tcp --dport 443 -j ACCEPT\nip6tables  -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# ------------------------------------------------------------\n# 6. All other traffic is dropped by the default DROP policies\n# ------------------------------------------------------------\n# (No further rules needed \u2013 the defaults take care of it)\n```\n\n### How it works\n\n| Direction | Allowed | Source / Destination | Notes |\n|-----------|---------|----------------------|-------|\n| **INPUT** | Established/Related | any | Keeps existing connections alive |\n| **INPUT** | HTTPS (TCP\u202f443) | any | Public web service |\n| **INPUT** | Node\u2011exporter (TCP\u202f9100) | 10.20.0.0/16 | Office LAN only |\n| **INPUT** | PostgreSQL (TCP\u202f5432) | 203.0.113.0/28 | Office public range only |\n| **OUTPUT** | Established",
+ "finish_reason": "length",
+ "usage": {
+  "in": 308,
+  "out": 6000
+ },
+ "latency_s": 7.19,
+ "ts": "2026-11-06T16:30:08"
+}

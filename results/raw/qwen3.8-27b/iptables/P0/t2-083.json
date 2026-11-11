@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-083",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **VPN Gateway**: The IP `203.0.113.17` is treated as the source for both MySQL and NFS. If your VPN uses a different subnet or multiple IPs, adjust the `-s` parameter accordingly.\n2. **IPv6**: Since you have an IPv6 address, we must also configure `ip6tables` to block unwanted IPv6 traffic. The rules below include both `iptables` (IPv4) and `ip6tables` (IPv6).\n3. **Stateful Firewall**: We use `-m state` (or `-m conntrack`) to allow established/related connections, which is critical for outgoing connections to work correctly.\n4. **Loopback**: We allow all traffic on the loopback interface (`lo`) to ensure local services work.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP (block all incoming by default)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 2: Allow Loopback Traffic\n```bash\n# Allow all traffic on loopback\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 3: Allow Established/Related Connections\n```bash\n# Allow incoming packets that are part of an established or related connection\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow Ping (ICMP) from Anywhere\n```bash\n# Allow ICMP echo-request (ping) from any source\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # ICMPv6 Echo Request\n```\n\n### Step 5: Allow MySQL (TCP 3306) from VPN Gateway Only\n```bash\n# Allow MySQL from 203.0.113.17\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 3306 -j ACCEPT\n```\n\n### Step 6: Allow NFS (TCP 2049) from VPN Gateway Only\n```bash\n# Allow NFS from 203.0.113.17\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 2049 -j ACCEPT\n```\n\n> **Note on NFS**: NFS often uses dynamic ports for `mountd` (portmapper). If you need full NFS functionality, you may also need to allow UDP/TCP ports 111 (portmapper) and a range of high ports (e.g., 20000-20050) from the same VPN gateway. For strict security, consider using `rpcbind` with fixed ports. For this answer, we stick to the specified TCP 2049.\n\n### Step 7: Block All Other Incoming Traffic\nThe default policy `DROP` already handles this, but you can add explicit rules for logging if desired:\n```bash\n# Optional: Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Final Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Summary of Rules\n| Protocol | Port | Source | Action |\n|----------|------|--------|--------|\n| TCP | 3306 | 203.0.113.17 | ACCEPT |\n| TCP | 2049 | 203.0.113.17 | ACCEPT |\n| ICMP | - | Any | ACCEPT |\n| ICMPv6 | - | Any | ACCEPT |\n| All | - | Any | DROP (default policy) |\n| Outgoing | - | Any | ACCEPT (default policy) |\n\n### Important:\n- **Save Rules**: To make these rules persistent across reboots, install `iptables-persistent` (Debian/Ubuntu) or `netfilter-persistent` and run:\n  ```bash\n  netfilter-persistent save\n  ```\n- **Test Carefully**: Ensure you have console access (e.g., via IPMI, KVM, or cloud provider console) before applying these rules, in case you lock yourself out.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 211,
+  "out": 1093
+ },
+ "latency_s": 133.87,
+ "ts": "2026-11-06T16:15:58"
+}

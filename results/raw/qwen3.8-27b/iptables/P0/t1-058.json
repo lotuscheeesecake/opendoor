@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-058",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` only handles IPv4. Since you asked for `iptables` commands, these rules apply to your IPv4 interface (`eth0`, `198.51.100.10`). If you also need to protect the IPv6 address (`2001:db8:a::10`), you must run equivalent rules with `ip6tables` (see note at the end).\n2. **Stateful Firewall**: We use `conntrack` to allow established/related connections, which is critical for allowing outgoing connections and their return traffic.\n3. **Ping**: We allow both ICMP echo-request (ping) and echo-reply.\n4. **Default Policy**: We set the default policy to `DROP` to block all other incoming traffic.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set Default Policies\n```bash\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n\n# Allow all loopback traffic (critical for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# Block all other incoming traffic by default\niptables -P INPUT DROP\n```\n\n### Step 3: Allow Established/Related Connections\nThis allows return traffic for any outgoing connection you initiate.\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow Ping (ICMP)\n```bash\n# Allow incoming ping requests\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow incoming ping replies (if you ping others)\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n### Step 5: Allow MQTT over TLS (TCP 8883)\n```bash\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n### Step 6: (Optional) Allow SSH for Management\n> **Warning**: If you are managing this server remotely via SSH, **do not skip this step**, or you will lock yourself out. If you are on the local console or have another management path, you can omit this.\n```bash\n# Allow SSH (TCP 22) from anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 7: Save Rules (if using `iptables-persistent`)\n```bash\n# Install if not already installed\n# apt-get install iptables-persistent  (Debian/Ubuntu)\n# yum install iptables-services        (RHEL/CentOS)\n\n# Save rules\nnetfilter-persistent save\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\n```\n\nExpected output should show:\n- `ACCEPT` for `tcp dpt:8883`\n- `ACCEPT` for `icmp`\n- `ACCEPT` for `ESTABLISHED,RELATED`\n- `DROP` policy for `INPUT`\n\n---\n\n### Important: IPv6 Consideration\nSince your server has an IPv6 address (`2001:db8:a::10`), **`iptables` rules do NOT apply to IPv6 traffic**. If you want to protect the IPv6 interface as well, you must run equivalent rules with `ip6tables`:\n\n```bash\n# Flush IPv6 rules\nip6tables -F\nip6tables -X\n\n# Set policies\nip6tables -P OUTPUT ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -P INPUT DROP\n\n# Allow established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ping (ICMPv6)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # echo-request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT  # echo-reply\n\n# Allow MQTT over TLS\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# (Optional) Allow SSH\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\nSave IPv6 rules similarly:\n```bash\nnetfilter-persistent save\n```\n\nThis ensures both IPv4 and IPv6 traffic are properly filtered.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 986
+ },
+ "latency_s": 310.59,
+ "ts": "2026-11-06T12:36:05"
+}

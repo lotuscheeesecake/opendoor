@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions\n1. **IPv4 only**: You asked for `iptables` commands. `iptables` only handles IPv4. If you also need to filter IPv6, you must use `ip6tables` (see note at the end).\n2. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n3. **Established/Related**: We allow return traffic for outgoing connections so that outbound requests (e.g., DNS queries, updates) can receive responses.\n4. **Default Policy**: We set the default policy for `INPUT` to `DROP` to block all other incoming traffic.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (return traffic for outgoing)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow DNS (UDP and TCP port 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 6. (Optional) Allow SSH if you need remote management\n# Uncomment the next line if you need SSH access:\n# iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Verification\nAfter running the commands, verify the rules:\n```bash\niptables -L -n -v\n```\n\n### Important Notes\n\n1. **IPv6**: `iptables` does **not** filter IPv6 traffic. Since your server has an IPv6 address (`2001:db8:a::10`), you **must** also configure `ip6tables` to block unwanted IPv6 incoming traffic. Here are the equivalent `ip6tables` commands:\n   ```bash\n   ip6tables -F\n   ip6tables -X\n   ip6tables -P OUTPUT ACCEPT\n   ip6tables -P FORWARD DROP\n   ip6tables -P INPUT DROP\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 53 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n   ```\n\n2. **SSH Access**: If you are managing this server remotely via SSH, **do not** run these commands without first adding an SSH rule (step 6 above). Otherwise, you will lock yourself out. If you are on the console, it\u2019s safe.\n\n3. **Persistence**: These rules are lost on reboot. To make them persistent, install `iptables-persistent` (Debian/Ubuntu) or `netfilter-persistent` (RHEL/CentOS) and save the rules:\n   ```bash\n   # Debian/Ubuntu\n   apt install iptables-persistent\n   netfilter-persistent save\n\n   # RHEL/CentOS\n   yum install iptables-services\n   service iptables save\n   ```\n\n4. **DNS Outbound**: Since `OUTPUT` is set to `ACCEPT`, the server can initiate DNS queries to any resolver. If you want to restrict outbound DNS to specific resolvers, you would need to add more specific `OUTPUT` rules, but the requirement was \"any outgoing connections,\" so `ACCEPT` is correct.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 149,
+  "out": 854
+ },
+ "latency_s": 100.55,
+ "ts": "2026-11-06T11:48:24"
+}

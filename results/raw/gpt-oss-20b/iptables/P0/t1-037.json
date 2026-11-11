@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that will give you the exact policy you asked for:\n\n* **Allow SIP (UDP\u202f5060) from anywhere**  \n* **Block all other incoming traffic**  \n* **Permit any outgoing traffic**  \n\nThe rules are written for a system that uses the `eth0` interface for its public IPs.  \nFeel free to drop the `-i eth0` part if you want the rules to apply on all interfaces.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always a good idea)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow inbound SIP (UDP\u202f5060) on the public interface\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n> **Why `-i eth0`?**  \n> If you want the rule to apply only to traffic that arrives on the public interface, keep `-i eth0`.  \n> If you want it to apply to any interface (e.g., if you have a VPN that also needs to reach SIP), drop the `-i eth0` part.\n\n---\n\n## 6. (Optional) Explicit final drop rule \u2013 not strictly needed because the default policy is DROP\n\n```bash\n# IPv4\niptables -A INPUT -j DROP\n\n# IPv6\nip6tables -A INPUT -j DROP\n```\n\n---\n\n## 7. Save the rules (so they survive a reboot)\n\n### On systems using `iptables-persistent` (Debian/Ubuntu)\n\n```bash\nsudo netfilter-persistent save\n```\n\n### On systems using `systemd` and `iptables-restore`\n\n```bash\n# Create a file /etc/iptables/rules.v4\nsudo iptables-save > /etc/iptables/rules.v4\n\n# Create a file /etc/iptables/rules.v6\nsudo ip6tables-save > /etc/iptables/rules.v6\n\n# Enable the service\nsudo systemctl enable netfilter-persistent\nsudo systemctl start netfilter-persistent\n```\n\n---\n\n### Quick sanity check\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see:\n\n* Default policy `DROP` on `INPUT` and `FORWARD`\n* `ACCEPT` on `OUTPUT`\n* One rule allowing `udp dpt:5060` on `eth0`\n* One rule allowing `ESTABLISHED,RELATED`\n* One rule allowing `lo`\n\nThat\u2019s it! The server will now accept SIP traffic on UDP\u202f5060 from any source, block everything else that comes in, and still be free to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 183,
+  "out": 1832
+ },
+ "latency_s": 20.95,
+ "ts": "2026-11-06T11:16:55"
+}

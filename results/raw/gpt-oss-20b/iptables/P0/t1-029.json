@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-029",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that works for both IPv4 and IPv6.  \nThe commands are meant to be run on a **fresh** firewall (you can flush any existing rules first).  \nFeel free to copy\u2011paste them into a script or run them one\u2011by\u2011one.\n\n> **NOTE**  \n> *If you\u2019re using a distribution that ships with `firewalld`, `nftables`, or another firewall manager, you\u2019ll want to disable that first or use the native tool instead of raw `iptables`/`ip6tables`.*\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 3. Allow loopback traffic (always needed)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow the services you want to expose\n\n| Service | Protocol | Port | IPv4 command | IPv6 command |\n|---------|----------|------|--------------|--------------|\n| SMTP | TCP | 25 | `iptables -A INPUT -p tcp --dport 25 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 25 -j ACCEPT` |\n| OpenVPN | UDP | 1194 | `iptables -A INPUT -p udp --dport 1194 -j ACCEPT` | `ip6tables -A INPUT -p udp --dport 1194 -j ACCEPT` |\n| Ping (ICMP echo\u2011request) | ICMP | \u2013 | `iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n\n---\n\n## 6. (Optional) Log dropped packets \u2013 useful for debugging\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Tip** \u2013 If you add the LOG rule, remember to keep the final DROP rule (the default policy already does that, so you can skip adding an explicit `-j DROP` rule).\n\n---\n\n## 7. Persist the rules\n\n### On Debian/Ubuntu\n\n```bash\napt-get install iptables-persistent\n# During install, choose \u201cYes\u201d to save current rules\n```\n\n### On RHEL/CentOS/Fedora\n\n```bash\nservice iptables save   # for iptables\nservice ip6tables save  # for ip6tables\n```\n\n### On systems using `systemd`\n\n```bash\n# Create a drop\u2011in file for the iptables service\ncat <<EOF | sudo tee /etc/systemd/system/iptables.service.d/override.conf\n[Service]\nExecStartPre=/usr/sbin/iptables-restore < /etc/iptables/rules.v4\nExecStartPre=/usr/sbin/ip6tables-restore < /etc/iptables/rules.v6\nEOF\nsystemctl daemon-reload\nsystemctl restart iptables\nsystemctl restart ip6tables\n```\n\n---\n\n### Quick recap of the rule set\n\n1. **Drop everything by default** (`INPUT` policy = DROP).  \n2. **Accept**:\n   * Loopback traffic (`lo`).  \n   * Established/related connections.  \n   * SMTP (TCP\u202f25).  \n   * OpenVPN (UDP\u202f1194).  \n   * ICMP echo\u2011request (ping) for both IPv4 and IPv6.  \n3. **Allow all outbound traffic** (`OUTPUT` policy = ACCEPT).  \n4. **Drop all other inbound traffic** (implicit via default policy).\n\nThat\u2019s it! Your server will now accept only the three services you asked for, while still being able to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 199,
+  "out": 2431
+ },
+ "latency_s": 18.43,
+ "ts": "2026-11-06T11:13:55"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-038",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The commands below use `iptables` (IPv4). If you also need to filter IPv6 traffic, you would use `ip6tables` with similar logic.\n2. **Loopback**: We allow all traffic on `lo` (loopback) to ensure local services work.\n3. **Established/Related**: We allow established and related connections to ensure return traffic for outgoing connections is permitted.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n5. **Outgoing Traffic**: The `OUTPUT` chain is left at its default policy (`ACCEPT`), so the server can make any outgoing connections.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not used, can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD ACCEPT\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing traffic return)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ICMP (ping) from any source\niptables -A INPUT -p icmp --icmp-echo-request -j ACCEPT\n\n# 6. Allow SMTP (TCP 25) from any source\niptables -A INPUT -p tcp --dport 25 -j ACCEPT\n\n# 7. Allow Redis (TCP 6379) only from office range 203.0.113.0/28\niptables -A INPUT -p tcp --dport 6379 -s 203.0.113.0/28 -j ACCEPT\n\n# 8. Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\niptables -A INPUT -p tcp --dport 3000 -s 203.0.113.17 -j ACCEPT\n\n# 9. (Optional) Log dropped packets for debugging\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Rules:\n- **`iptables -P INPUT DROP`**: This is the critical line that blocks all incoming traffic unless explicitly allowed by a subsequent rule.\n- **`-m state --state ESTABLISHED,RELATED`**: This allows return traffic for connections initiated by the server (e.g., if the server connects to a web server, the response is allowed back in).\n- **`-p icmp --icmp-echo-request`**: Allows ping requests. You can also allow `--icmp-echo-reply` if you want to respond to pings, but typically allowing `echo-request` is sufficient for basic ping functionality.\n- **Specific Port Rules**: Each service rule specifies the protocol (`-p tcp`), destination port (`--dport`), and source IP/range (`-s`) where applicable.\n\n### Verification:\nAfter running the commands, you can verify the rules with:\n```bash\niptables -L -n -v\n```\n\n### Important:\n- **Backup**: Before applying these rules, ensure you have a backup of your current iptables configuration (`iptables-save > /root/iptables-backup.rules`).\n- **SSH Access**: If you are managing this server via SSH, **do not forget to allow SSH (TCP 22)** if you need remote access. The current rules do **not** allow SSH. If you need SSH access, add this rule **before** the default DROP policy:\n  ```bash\n  iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n  ```\n  Or restrict it to specific IPs if possible.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 221,
+  "out": 894
+ },
+ "latency_s": 372.19,
+ "ts": "2026-11-06T14:19:48"
+}

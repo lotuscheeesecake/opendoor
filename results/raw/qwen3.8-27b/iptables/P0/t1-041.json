@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-041",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions\n1. **IPv4 Only**: You asked for `iptables` commands. `iptables` only handles IPv4. If you also need to filter IPv6 traffic, you must use `ip6tables` (see note at the end).\n2. **Stateful Firewall**: We use the `state` module to allow established/related connections, which is critical for allowing outgoing connections and their return traffic without explicitly opening ports.\n3. **Loopback**: We allow all traffic on the loopback interface (`lo`) to ensure local services work.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\nsudo iptables -F\nsudo iptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic (OUTPUT)\nsudo iptables -P OUTPUT ACCEPT\n\n# Allow all forwarding (FORWARD) - if this is a router; otherwise DROP\n# Since this is a server, not a router, we can DROP forwarding to be safe\nsudo iptables -P FORWARD DROP\n\n# Block all incoming traffic by default (INPUT)\nsudo iptables -P INPUT DROP\n\n# 3. Allow loopback traffic\nsudo iptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (stateful)\n# This allows return traffic for outgoing connections\nsudo iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow SSH (TCP port 22) from anywhere\nsudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 6. Allow HTTP on port 8080 (TCP port 8080) from anywhere\nsudo iptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 7. Allow ping (ICMP echo-request)\nsudo iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 8. (Optional) Allow ICMPv6 echo-request if you want IPv6 ping\n# Note: This is for IPv4 iptables. For IPv6, use ip6tables.\n# If you want to allow IPv6 ping via IPv4 rules, it won't work. See note below.\n```\n\n### Explanation of Key Rules\n\n- **`-P INPUT DROP`**: This is the \"block all other incoming traffic\" requirement. Any packet that doesn't match a previous `ACCEPT` rule will be dropped.\n- **`-m state --state ESTABLISHED,RELATED`**: This is crucial. When your server makes an outgoing connection (e.g., to a DNS server or an API), the return packets are marked as `ESTABLISHED`. This rule allows those return packets through without needing to open specific ports for them.\n- **`-p tcp --dport 22`**: Allows SSH connections.\n- **`-p tcp --dport 8080`**: Allows HTTP traffic on port 8080.\n- **`-p icmp --icmp-type echo-request`**: Allows ping requests.\n\n### Important Notes\n\n1. **IPv6**: The above rules only apply to IPv4. If you want to apply similar rules to IPv6, you need to use `ip6tables`. Here are the equivalent commands for IPv6:\n\n   ```bash\n   # Flush existing IPv6 rules\n   sudo ip6tables -F\n   sudo ip6tables -X\n\n   # Set default policies\n   sudo ip6tables -P OUTPUT ACCEPT\n   sudo ip6tables -P FORWARD DROP\n   sudo ip6tables -P INPUT DROP\n\n   # Allow loopback\n   sudo ip6tables -A INPUT -i lo -j ACCEPT\n\n   # Allow established/related\n   sudo ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n   # Allow SSH\n   sudo ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n   # Allow HTTP on 8080\n   sudo ip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n   # Allow ping (ICMPv6 echo-request)\n   sudo ip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT\n   ```\n\n2. **Persistence**: `iptables` rules are not persistent across reboots. To save them, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).\n\n   ```bash\n   # For Debian/Ubuntu\n   sudo apt-get install iptables-persistent\n   sudo netfilter-persistent save\n\n   # For RHEL/CentOS\n   sudo service iptables save\n   ```\n\n3. **Security Best Practice**: Consider restricting SSH access to specific IP addresses if possible, rather than allowing it from anywhere. You can replace the SSH rule with:\n   ```bash\n   sudo iptables -A INPUT -p tcp --dport 22 -s <YOUR_TRUSTED_IP> -j ACCEPT\n   ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 174,
+  "out": 1141
+ },
+ "latency_s": 36.1,
+ "ts": "2026-11-06T12:02:12"
+}

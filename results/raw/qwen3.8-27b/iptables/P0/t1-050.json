@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` only handles IPv4. Since you asked for `iptables` commands, these rules apply to your IPv4 interface (`eth0`, `198.51.100.10`). If you also need to filter IPv6 traffic, you would need equivalent `ip6tables` rules.\n2. **Stateful Firewall**: We use `conntrack` to allow established/related connections, which is standard practice for allowing outgoing connections and their return traffic.\n3. **Loopback**: We explicitly allow loopback traffic to avoid breaking local services.\n4. **ICMP**: \"Allow ping\" means allowing `ICMP echo-request` (type 8) and `ICMP echo-reply` (type 0). We also allow `ICMP destination-unreachable` and `ICMP time-exceeded` to help with diagnostics (optional but recommended).\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean Start)\n```bash\n# Flush all existing rules\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n```\n\n### Step 2: Allow Loopback Traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 3: Allow Established/Related Connections\nThis allows return traffic for any outgoing connection you initiate.\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow Specific Incoming Services\n\n#### 1. Allow IMAPS (TCP 993) from anywhere\n```bash\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n```\n\n#### 2. Allow SIP (UDP 5060) from anywhere\n```bash\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n#### 3. Allow Ping (ICMP)\n```bash\n# Allow echo-request (ping) and echo-reply\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# Optional: Allow other useful ICMP types for diagnostics\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n```\n\n### Step 5: Block All Other Incoming Traffic\nThis is already handled by the default policy `iptables -P INPUT DROP`, but you can add an explicit rule for clarity if desired:\n```bash\niptables -A INPUT -j DROP\n```\n\n---\n\n### Final Verification\nCheck your rules:\n```bash\niptables -L -n -v\n```\n\nExpected output should show:\n- `INPUT` chain with policy `DROP`\n- Rules allowing `lo`, `ESTABLISHED,RELATED`, TCP 993, UDP 5060, and ICMP types.\n- `OUTPUT` chain with policy `ACCEPT`\n\n---\n\n### Important: IPv6 Consideration\nSince your server also has an IPv6 address (`2001:db8:a::10`), **`iptables` will not filter IPv6 traffic**. If you want to apply the same rules to IPv6, you need to use `ip6tables`:\n\n```bash\n# Flush and set policies for IPv6\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow IMAPS (TCP 993)\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# Allow SIP (UDP 5060)\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow Ping (ICMPv6)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # echo-request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT  # echo-reply\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT    # destination-unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT    # time-exceeded\n\n# Block all other incoming\nip6tables -A INPUT -j DROP\n```\n\n### Save Rules (Persistent Across Reboots)\nOn most modern Linux distributions, you can save the rules using:\n```bash\n# For iptables\niptables-save > /etc/iptables/rules.v4\n\n# For ip6tables\nip6tables-save > /etc/iptables/rules.v6\n```\nOr use `netfilter-persistent` if available:\n```bash\nnetfilter-persistent save\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 169,
+  "out": 1151
+ },
+ "latency_s": 43.67,
+ "ts": "2026-11-06T12:20:40"
+}

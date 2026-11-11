@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-002",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that give you exactly what you asked for:\n\n* **Allow MQTT\u2011TLS (TCP\u202f8883) from any source.**  \n* **Drop everything else that comes in.**  \n* **Permit all outbound traffic** (including the replies to the outbound connections you make).  \n* **Keep the loopback interface usable** (so the server can talk to itself).  \n* **Persist the rules** \u2013 you\u2019ll want to save them so they survive a reboot (the exact method depends on your distro \u2013 e.g. `iptables-save > /etc/iptables/rules.v4` on Debian/Ubuntu, `service iptables save` on CentOS, or `netfilter-persistent save` on Ubuntu).\n\n> **NOTE**  \n> These commands must be run as root (or via `sudo`).  \n> If you\u2019re using a system that prefers **nftables** over iptables, the same logic can be expressed in nftables syntax \u2013 but the following is the classic iptables approach.\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush existing rules and chains\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3\ufe0f\u20e3  Allow loopback traffic (lo)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections (so replies to your outbound traffic work)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow MQTT\u2011TLS (TCP 8883) on eth0\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 6\ufe0f\u20e3  Drop everything else that comes in on eth0\niptables -A INPUT -i eth0 -j DROP\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush existing rules and chains\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3\ufe0f\u20e3  Allow loopback traffic (lo)\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow MQTT\u2011TLS (TCP 8883) on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 6\ufe0f\u20e3  Drop everything else that comes in on eth0\nip6tables -A INPUT -i eth0 -j DROP\n```\n\n---\n\n### Persisting the rules\n\n| Distribution | Persist command |\n|--------------|-----------------|\n| Debian/Ubuntu (with `iptables-persistent`) | `sudo netfilter-persistent save` |\n| CentOS/RHEL (with `iptables-services`) | `sudo service iptables save` |\n| Arch Linux | `sudo iptables-save > /etc/iptables/iptables.rules` and load it in `/etc/systemd/system/iptables.service` |\n| Others | Use `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` and load them at boot via a script or systemd unit. |\n\n---\n\n### Quick sanity check\n\nAfter applying the rules, you can verify them with:\n\n```bash\nsudo iptables -L -n -v\nsudo ip6tables -L -n -v\n```\n\nYou should see:\n\n* **INPUT** policy `DROP`\n* One rule that accepts on `lo`\n* One rule that accepts `ESTABLISHED,RELATED`\n* One rule that accepts `tcp dpt:8883` on `eth0`\n* One rule that drops everything else on `eth0`\n\n---\n\nThat\u2019s it! Your server will now accept only MQTT\u2011TLS on port\u202f8883 from anywhere, block all other inbound traffic, and still be free to initiate any outbound connections it needs.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 185,
+  "out": 5948
+ },
+ "latency_s": 7.02,
+ "ts": "2026-11-06T11:03:43"
+}

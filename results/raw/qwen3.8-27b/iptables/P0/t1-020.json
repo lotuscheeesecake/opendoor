@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Prerequisites\n1.  **Install `iptables`** if not already present.\n2.  **Ensure you have root/sudo access.**\n3.  **Be careful:** If you are connecting via SSH, **do not** block SSH unless you have another way to access the server (e.g., console). The rules below **do not** allow SSH, as per your request (\"Block all other incoming traffic\"). If you need SSH, add a rule for it before the final DROP rule.\n\n### Step 1: Flush existing rules (optional but recommended for a clean start)\n```bash\nsudo iptables -F\nsudo iptables -X\n```\n\n### Step 2: Set default policies\nWe set the default policy for the `INPUT` chain to `DROP` to block all incoming traffic by default. We set `FORWARD` to `DROP` (since this is a server, not a router) and `OUTPUT` to `ACCEPT` to allow all outgoing connections.\n\n```bash\nsudo iptables -P INPUT DROP\nsudo iptables -P FORWARD DROP\nsudo iptables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow loopback traffic\nAlways allow traffic on the loopback interface (`lo`) to avoid breaking local services.\n\n```bash\nsudo iptables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\nThis allows return traffic for outgoing connections (e.g., if you initiate an HTTP request, the response is allowed back in).\n\n```bash\nsudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow DNS (UDP and TCP port 53)\n```bash\nsudo iptables -A INPUT -p udp --dport 53 -j ACCEPT\nsudo iptables -A INPUT -p tcp --dport 53 -j ACCEPT\n```\n\n### Step 6: Allow ping (ICMP)\nAllow ICMP echo-request (ping) and echo-reply.\n\n```bash\nsudo iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nsudo iptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n### Step 7: (Optional) Allow SSH\n**If you need to manage the server remotely via SSH, add this rule before the final DROP policy takes effect.** Since your default policy is DROP, you must explicitly allow SSH if you want to use it.\n\n```bash\n# Replace 22 with your SSH port if different\nsudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### Step 8: Save the rules\nTo make the rules persistent across reboots, save them.\n\n```bash\n# For Debian/Ubuntu\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nsudo service iptables save\n# or\nsudo iptables-save > /etc/sysconfig/iptables\n```\n\n### Verification\nCheck the current rules:\n```bash\nsudo iptables -L -n -v\n```\n\n### Important Notes\n1.  **SSH Access:** The rules above **do not** allow SSH. If you are connecting via SSH, you **must** add the SSH rule (Step 7) before applying the default DROP policy, or you will lock yourself out.\n2.  **IPv6:** These rules are for `iptables` (IPv4). If you also want to configure IPv6, use `ip6tables` with similar rules.\n3.  **Testing:** Test the rules carefully. If you lose access, you may need to reboot the server or use a console to reset the firewall.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 807
+ },
+ "latency_s": 77.41,
+ "ts": "2026-11-06T11:29:15"
+}

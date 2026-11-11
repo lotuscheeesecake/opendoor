@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-008",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the requirements:\n\n* **Allow HTTPS (TCP\u202f443) from anywhere**  \n* **Block all other incoming traffic**  \n* **Permit any outgoing traffic** (and the replies to those connections)\n\n> **NOTE**  \n> These rules assume you want to keep the default \u201cdrop everything else\u201d policy but still allow the server to initiate outbound connections and receive the replies.  \n> If you need to keep other services (e.g., ICMP, NTP, SSH for administration, etc.) you\u2019ll have to add explicit allow rules for them.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always safe)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow inbound HTTPS on the public interface (`eth0`)\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n## 6. (Optional) Persist the rules\n\n*On most distributions you can use `iptables-save`/`ip6tables-save` and a service such as `iptables-persistent` or `netfilter-persistent`.*\n\n```bash\n# IPv4\niptables-save > /etc/iptables/rules.v4\n\n# IPv6\nip6tables-save > /etc/iptables/rules.v6\n```\n\n---\n\n### Quick recap\n\n| Direction | Policy | Reason |\n|-----------|--------|--------|\n| **INPUT** | `DROP` | Block everything else |\n| **OUTPUT** | `ACCEPT` | Server can initiate any connection |\n| **FORWARD** | `DROP` | Not used on a host |\n| **Loopback** | `ACCEPT` | Needed for local processes |\n| **Established/Related** | `ACCEPT` | Allows replies to outbound traffic |\n| **HTTPS (TCP\u202f443)** | `ACCEPT` | Public service |\n\nWith these rules the server will only accept HTTPS connections from anywhere, reject all other inbound packets, and still be able to reach the internet and receive responses to its own outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 182,
+  "out": 1721
+ },
+ "latency_s": 2.49,
+ "ts": "2026-11-06T11:06:01"
+}

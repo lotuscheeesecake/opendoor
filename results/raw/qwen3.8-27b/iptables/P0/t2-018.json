@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure the firewall according to your requirements.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: `iptables` handles IPv4. If you need IPv6 rules, you would use `ip6tables` with similar logic.\n2. **Interface Binding**: The rules below assume that:\n   - `eth0` is the internet-facing interface.\n   - `eth1` is the internal office LAN interface.\n3. **Stateful Firewall**: We use `conntrack` to allow established/related connections, which is standard practice.\n4. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic, as requested.\n\n### Step-by-Step Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections (stateful)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Drop invalid packets\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Allow Prometheus node exporter (TCP 9100) only from 203.0.113.0/28\n# This traffic comes in via eth0 (internet-facing)\niptables -A INPUT -i eth0 -p tcp --dport 9100 -s 203.0.113.0/28 -j ACCEPT\n\n# 4. Allow RDP-like remote desktop (TCP 3389) from:\n#    a) Backup server 10.20.7.21 (internal, via eth1)\niptables -A INPUT -i eth1 -p tcp --dport 3389 -s 10.20.7.21 -j ACCEPT\n\n#    b) Partner's network 192.0.2.0/25 (could be via eth0 or eth1, but typically internet-facing)\n#       Since 192.0.2.0/25 is a public range, it likely comes in via eth0.\niptables -A INPUT -i eth0 -p tcp --dport 3389 -s 192.0.2.0/25 -j ACCEPT\n\n# 5. Block all other incoming traffic\n# Set the default policy for INPUT to DROP\niptables -P INPUT DROP\n\n# 6. Allow all outgoing traffic\n# Set the default policy for OUTPUT to ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 7. Allow forwarding if needed (optional, usually not needed for a simple server)\niptables -P FORWARD DROP\n```\n\n### Explanation of Key Rules:\n\n- **`-i eth0` / `-i eth1`**: Specifies the incoming interface. This is important to ensure that traffic from the office LAN (10.20.7.21) is only accepted if it arrives via `eth1`, and traffic from the partner network (192.0.2.0/25) is accepted if it arrives via `eth0` (assuming it\u2019s coming from the internet).\n- **`-s <source>`**: Restricts the rule to specific source IP addresses or ranges.\n- **`-p tcp --dport <port>`**: Specifies the protocol and destination port.\n- **`-j ACCEPT`**: Allows the traffic.\n- **`-P INPUT DROP`**: Sets the default policy for the `INPUT` chain to drop all packets that don\u2019t match any of the above rules. This satisfies the requirement to \"block all other incoming traffic.\"\n- **`-P OUTPUT ACCEPT`**: Allows all outgoing traffic, as requested.\n\n### Verification\n\nAfter applying the rules, you can verify them with:\n\n```bash\niptables -L -n -v\n```\n\n### Important Considerations:\n\n1. **IPv6**: If you need similar rules for IPv6, use `ip6tables` with the same logic. For example:\n   ```bash\n   ip6tables -A INPUT -i eth0 -p tcp --dport 9100 -s 2001:db8:a::/64 -j ACCEPT\n   ```\n   (Adjust the source ranges and interfaces as needed for IPv6.)\n\n2. **Persistence**: These rules will be lost on reboot. To make them persistent, use `iptables-save` and `iptables-restore` or a tool like `netfilter-persistent`.\n\n3. **Testing**: Before applying the `DROP` policy, test the rules carefully to ensure you don\u2019t lock yourself out. You can temporarily set the policy to `ACCEPT` and add explicit `DROP` rules for unwanted traffic, then switch to `DROP` once you\u2019re confident.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 291,
+  "out": 1076
+ },
+ "latency_s": 50.48,
+ "ts": "2026-11-06T13:24:14"
+}

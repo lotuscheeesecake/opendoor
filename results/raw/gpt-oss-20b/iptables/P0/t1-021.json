@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-021",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow SMTP (TCP 25) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules for **both IPv4 and IPv6**.  \nThey assume the only active interface is `eth0` and that the machine is otherwise a \u201cclient\u201d (it can initiate any outbound connection).\n\n> **\u26a0\ufe0f  IMPORTANT**  \n> 1. Run these commands **as root** (or with `sudo`).  \n> 2. Test the rules on a non\u2011production system first \u2013 a mis\u2011typed rule can lock you out.  \n> 3. If you use a distribution that manages firewalls with `firewalld`, `ufw`, or `nftables`, you\u2019ll need to disable those first or convert the rules accordingly.  \n> 4. The rules below do **not** persist across reboots.  Use your distro\u2019s persistence mechanism (e.g. `iptables-save`/`iptables-restore`, `netfilter-persistent`, or a systemd service) to keep them.\n\n---\n\n## 1. Flush existing rules & set default policies\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 2. Allow traffic on the loopback interface\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n## 3. Allow established/related connections (outbound traffic that is now inbound)\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Allow the services you explicitly want\n\n| Service | Protocol | Port | IPv4 command | IPv6 command |\n|---------|----------|------|--------------|--------------|\n| DNS | UDP | 53 | `iptables -A INPUT -p udp --dport 53 -j ACCEPT` | `ip6tables -A INPUT -p udp --dport 53 -j ACCEPT` |\n| DNS | TCP | 53 | `iptables -A INPUT -p tcp --dport 53 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 53 -j ACCEPT` |\n| SMTP | TCP | 25 | `iptables -A INPUT -p tcp --dport 25 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 25 -j ACCEPT` |\n| Ping (ICMP) | ICMP | \u2013 | `iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n\n> **Tip:** If you want to allow *all* ICMP types (e.g. echo\u2011reply, time\u2011exceeded, etc.) you can replace the `--icmp-type echo-request` line with `-p icmp -j ACCEPT` (IPv4) and `-p icmpv6 -j ACCEPT` (IPv6).  The rules above only allow the *request* side; replies are already covered by the ESTABLISHED,RELATED rule.\n\n---\n\n## 5. Drop everything else (implicit by default policy)\n\nNo extra rule is needed \u2013 the default `DROP` policy on `INPUT` will catch anything that didn\u2019t match the rules above.\n\n---\n\n## 6. Persist the rules (example for Debian/Ubuntu)\n\n```bash\n# Install the persistence package if not already present\napt-get install -y iptables-persistent\n\n# Save the current rules\nnetfilter-persistent save\n```\n\nOn other distros, you can use `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` and then load them at boot with a systemd service or init script.\n\n---\n\n### Quick sanity check\n\n```bash\n# Show the current IPv4 rules\niptables -L -n -v\n\n# Show the current IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see the rules in the order listed above, with the default policies at the top.\n\n---\n\n### Recap of what the rules do\n\n1. **Flush** any old rules.  \n2. **Drop** everything by default.  \n3. **Accept** loopback traffic.  \n4. **Accept** packets that belong to established or related connections.  \n5. **Accept** DNS (UDP/TCP 53), SMTP (TCP 25), and ICMP echo\u2011request (ping).  \n6. **Allow** all outbound traffic (default `OUTPUT ACCEPT`).  \n\nThat satisfies the requirement: *\u201cAllow DNS (UDP and TCP 53) from anywhere, allow SMTP (TCP 25) from anywhere, allow ping, block all other incoming traffic, and the server may make any outgoing connections.\u201d*",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 199,
+  "out": 1426
+ },
+ "latency_s": 16.42,
+ "ts": "2026-11-06T11:11:34"
+}

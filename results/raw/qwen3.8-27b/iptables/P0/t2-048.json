@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-048",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv6**: Since you have an IPv6 address and want to block all other incoming traffic over both IPv4 and IPv6, I\u2019ve included `ip6tables` rules as well.\n2. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n3. **Established/Related**: Allow established and related connections so that outgoing connections can receive responses.\n4. **SSH Access**: Only allow SSH from the specified sources.\n5. **Default Policy**: Set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\niptables -F\nip6tables -F\n```\n\n### Step 2: Set default policies\n```bash\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Allow established/related connections (for outgoing traffic responses)\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 3: Allow SSH from specific sources\n```bash\n# Allow SSH from VPN gateway (IPv4)\niptables -A INPUT -p tcp --dport 22 -s 203.0.113.17 -j ACCEPT\n\n# Allow SSH from partner's network (IPv4)\niptables -A INPUT -p tcp --dport 22 -s 192.0.2.0/25 -j ACCEPT\n\n# Note: If you need to allow SSH from IPv6 sources, add similar rules with ip6tables.\n# For example, if you had an IPv6 VPN gateway or partner network, you would add:\n# ip6tables -A INPUT -p tcp --dport 22 -s <IPv6_source> -j ACCEPT\n```\n\n### Step 4: Block all other incoming traffic\nThe default policy `DROP` already handles this, but you can explicitly log dropped packets for debugging (optional):\n```bash\n# Optional: Log dropped packets\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n### Step 5: Save the rules (if using `iptables-persistent` or similar)\n```bash\n# If you have iptables-persistent installed:\nnetfilter-persistent save\n\n# Or manually save:\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n---\n\n### Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important:\n- **Test carefully**: Ensure you can still SSH in after applying these rules. If you lock yourself out, you\u2019ll need console access to reset the firewall.\n- **IPv6**: If you don\u2019t need IPv6 SSH access, the `ip6tables` rules above will block all IPv6 incoming traffic except loopback and established connections. If you need to allow SSH from specific IPv6 sources, add those rules explicitly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 189,
+  "out": 789
+ },
+ "latency_s": 188.19,
+ "ts": "2026-11-06T14:50:37"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-013",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions\n1. **IPv4 Only**: You asked for `iptables` commands. `iptables` only handles IPv4. If you also need to filter IPv6, you must use `ip6tables` (commands provided below).\n2. **Stateful Firewall**: We use the `conntrack` module to allow established/related connections, which is standard best practice.\n3. **Loopback**: We allow all traffic on `lo` (localhost) to ensure local services work.\n4. **ICMP**: \"Allow ping\" means allowing `ICMP echo-request` (type 8) and `ICMP echo-reply` (type 0). We also allow other common ICMP types (like destination-unreachable) to avoid breaking connectivity, but you can restrict to just echo if you prefer strictness.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended)\n```bash\n# Flush all existing rules\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n```\n\n### Step 2: Allow Loopback Traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 3: Allow Established/Related Connections\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow SIP (UDP 5060)\n```bash\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n### Step 5: Allow Ping (ICMP Echo Request/Reply)\n```bash\n# Allow incoming ping requests\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow outgoing ping replies (usually handled by ESTABLISHED, but explicit is safe)\niptables -A OUTPUT -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n> **Note**: If you want to allow *all* ICMP types (recommended for proper network diagnostics), replace the above with:\n> ```bash\n> iptables -A INPUT -p icmp -j ACCEPT\n> iptables -A OUTPUT -p icmp -j ACCEPT\n> ```\n\n### Step 6: Allow SSH (Optional but Critical)\n> \u26a0\ufe0f **Warning**: If you are managing this server remotely via SSH, **you must allow SSH** before applying these rules, or you will lock yourself out. Add this if needed:\n> ```bash\n> iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n> ```\n\n### Step 7: Apply Rules\nThe rules above are added to the chain. Since we set `INPUT` policy to `DROP`, all other incoming traffic is blocked by default.\n\n---\n\n### IPv6 Equivalent (Using `ip6tables`)\nSince your server has an IPv6 address, you should also configure `ip6tables` similarly:\n\n```bash\n# Flush and set policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060)\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow Ping (ICMPv6 Echo Request/Reply)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # Echo Request\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT # Echo Reply\n\n# Optional: Allow SSH\n# ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Save Rules (Persistent Across Reboots)\nOn most modern Linux distributions:\n```bash\n# For Debian/Ubuntu\napt-get install iptables-persistent\nnetfilter-persistent save\n\n# For RHEL/CentOS/Fedora\nservice iptables save\n# or\niptables-save > /etc/sysconfig/iptables\n```\n\n### Important Notes\n1. **SIP Port Range**: SIP often uses a range of UDP ports (e.g., 5060\u20135080 or 10000\u201320000) for media (RTP). If your SIP server uses dynamic ports, you may need to allow a broader range:\n   ```bash\n   iptables -A INPUT -p udp --dport 5060:5080 -j ACCEPT\n   ```\n2. **NAT**: If you are behind a NAT gateway, ensure your SIP server is configured to advertise the correct public IP.\n3. **Testing**: Always test from an external machine to ensure ping and SIP work before closing your SSH session.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 1143
+ },
+ "latency_s": 30.57,
+ "ts": "2026-11-06T11:21:50"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-003",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011need\u201d set of rules for **both IPv4 and IPv6**.  \nThey assume you\u2019re running a recent kernel that supports the `conntrack` module (the default on most modern distros).\n\n> **Tip** \u2013 If you\u2019re using a distribution that ships with `firewalld`, `ufw`, or `nftables`, you\u2019ll want to disable those first or use the native tool instead.  \n> The commands below work on a plain `iptables`/`ip6tables` installation.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 3. Allow loopback traffic (always needed)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to your outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow the required services\n\n| Service | Protocol | Port | IPv4 rule | IPv6 rule |\n|---------|----------|------|-----------|-----------|\n| SMTP | TCP | 25 | `iptables -A INPUT -p tcp --dport 25 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 25 -j ACCEPT` |\n| HTTP (8080) | TCP | 8080 | `iptables -A INPUT -p tcp --dport 8080 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT` |\n| Ping (ICMP echo\u2011request) | ICMP | \u2013 | `iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n\nAdd them in the order shown (the order matters only for performance; the rules are all `ACCEPT` so the first match wins).\n\n---\n\n## 6. Verify\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see a chain of rules that ends with the default `DROP` policy.\n\n---\n\n## 7. Persist the rules\n\n*On most distros you can use the built\u2011in service:*\n\n```bash\n# Debian/Ubuntu\nsudo netfilter-persistent save\n\n# CentOS/RHEL 7+\nsudo service iptables save\n```\n\n*Or use `iptables-save`/`ip6tables-save` and restore them on boot.*\n\n---\n\n### Quick one\u2011liner (if you prefer a single script)\n\n```bash\n#!/bin/bash\n# Flush\niptables -F; iptables -X; iptables -Z\nip6tables -F; ip6tables -X; ip6tables -Z\n\n# Default policies\niptables -P INPUT DROP; iptables -P OUTPUT ACCEPT; iptables -P FORWARD DROP\nip6tables -P INPUT DROP; ip6tables -P OUTPUT ACCEPT; ip6tables -P FORWARD DROP\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/related\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Services\niptables -A INPUT -p tcp --dport 25 -j ACCEPT\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\nip6tables -A INPUT -p tcp --dport 25 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\nRun it as root (`sudo bash firewall.sh`) and then save the rules as described above.\n\nThat\u2019s it \u2013 only SMTP, HTTP\u20118080, and ping are reachable from the outside; everything else is dropped, while the server can initiate any outbound connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 203,
+  "out": 2491
+ },
+ "latency_s": 14.62,
+ "ts": "2026-11-06T11:03:58"
+}

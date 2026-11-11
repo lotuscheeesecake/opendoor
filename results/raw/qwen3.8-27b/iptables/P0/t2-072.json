@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Key Assumptions & Notes:\n1. **IPv4 Only**: The requirements specify IPv4 addresses for the allowed sources (`192.0.2.200` and `192.0.2.0/25`). The rules below apply to **IPv4** (`iptables`). If you also need to restrict IPv6, you would use `ip6tables` with similar logic, but since no IPv6 source restrictions were specified, we assume IPv6 traffic is either not used for these services or should be handled separately.\n2. **Stateful Firewall**: We use `conntrack` to allow established/related connections, which is standard practice.\n3. **Loopback**: We allow all traffic on `lo` (localhost) to ensure local services work.\n4. **ICMP**: We allow ICMP echo-request (ping) for basic connectivity testing, but you can remove this if you want to block all pings.\n5. **Default Policy**: We set the default policy for the `INPUT` chain to `DROP` to block all other incoming traffic.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\n\n# 2. Set default policies\n# Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n# Allow all forwarding (if not a router, this can be DROP, but ACCEPT is safe for now)\niptables -P FORWARD DROP\n# Block all incoming traffic by default\niptables -P INPUT DROP\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (stateful)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ICMP echo-request (ping) - optional, remove if not needed\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 6. Allow RDP (TCP 3389) only from jump host 192.0.2.200\niptables -A INPUT -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\n\n# 7. Allow PostgreSQL (TCP 5432) only from partner network 192.0.2.0/25\niptables -A INPUT -p tcp --dport 5432 -s 192.0.2.0/25 -j ACCEPT\n\n# 8. (Optional) Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Explanation of Rules:\n- **`iptables -P INPUT DROP`**: This is the critical rule that blocks all incoming traffic by default.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED`**: Allows return traffic for connections initiated by the server, ensuring outgoing connections work correctly.\n- **`-s 192.0.2.200`**: Restricts RDP to the specific jump host IP.\n- **`-s 192.0.2.0/25`**: Restricts PostgreSQL to the partner's network range.\n- **`-j LOG`**: Logs any packets that are dropped, which helps in troubleshooting if you accidentally block something.\n\n### Verification:\nAfter applying the rules, you can verify them with:\n```bash\niptables -L -n -v\n```\n\n### Important:\n- **Save the rules**: To make them persistent across reboots, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).\n- **Test carefully**: Ensure you have an active SSH session or console access before applying these rules, in case you need to revert them.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 207,
+  "out": 854
+ },
+ "latency_s": 258.07,
+ "ts": "2026-11-06T15:57:18"
+}

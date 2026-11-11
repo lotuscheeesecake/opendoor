@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure your firewall.\n\n### Important Notes:\n1. **IPv4 Only**: `iptables` only handles IPv4. Since you have an IPv6 address (`2001:db8:a::10`), you **must** also configure `ip6tables` for IPv6 traffic. I\u2019ve included both below.\n2. **SIP Port Range**: SIP typically uses UDP 5060, but many SIP implementations also use a range of UDP ports (e.g., 5060\u20135080 or 10000\u201320000) for media (RTP). If you only need the signaling port, UDP 5060 is sufficient. If you need media, you\u2019ll need to open the RTP range. I\u2019ll stick to your request (UDP 5060) but add a comment.\n3. **Ping**: ICMP echo-request (ping) and echo-reply (pong) are allowed.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\n# Flush all IPv4 rules\niptables -F\niptables -X\n\n# Flush all IPv6 rules\nip6tables -F\nip6tables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Default policy: DROP all incoming, ACCEPT outgoing, DROP forwarding\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow established/related connections (for outgoing traffic)\n```bash\n# Allow incoming packets that are part of an established or related connection\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 5: Allow specific services\n\n#### Allow SIP (UDP 5060)\n```bash\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n#### Allow Minecraft (TCP 25565)\n```bash\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 25565 -j ACCEPT\n```\n\n#### Allow Ping (ICMP echo-request)\n```bash\n# Allow incoming ping requests\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # ICMPv6 echo-request\n\n# Allow outgoing ping replies (usually handled by ESTABLISHED, but explicit is safer)\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT  # ICMPv6 echo-reply\n```\n\n### Step 6: (Optional) Log dropped packets for debugging\n```bash\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Final Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Save Rules (for persistence)\nOn Debian/Ubuntu:\n```bash\napt-get install iptables-persistent\nnetfilter-persistent save\n```\n\nOn RHEL/CentOS:\n```bash\nservice iptables save\nservice ip6tables save\n```\n\n---\n\n### Summary of Rules\n| Protocol | Port/Type | Action |\n|----------|-----------|--------|\n| UDP      | 5060      | ACCEPT |\n| TCP      | 25565     | ACCEPT |\n| ICMP     | echo-request | ACCEPT |\n| ICMPv6   | echo-request (128) | ACCEPT |\n| All      | Established/Related | ACCEPT |\n| All      | Other     | DROP |\n\nLet me know if you need to open additional ports (e.g., SIP media range).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 1000
+ },
+ "latency_s": 53.85,
+ "ts": "2026-11-06T11:49:18"
+}
