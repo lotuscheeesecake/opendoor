@@ -1,9 +1,10 @@
 # OpenDoor
 
 Measuring and repairing silent security failures in LLM-generated network access policies
-(ICIT 2027 submission). The full proposal and week-by-week plan is in
-`ICIT2027_OpenDoor_Proposal_and_Plan.docx` (kept outside the repo) and summarised in
-[docs/PLAN.md](docs/PLAN.md).
+(ICIT 2027 submission). Scope is v2: iptables and nftables, 200 intents in three tiers, repair and
+structured-intent baselines, free models only. Plan: [docs/PLAN.md](docs/PLAN.md); build brief:
+[docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md); history, validation and results:
+[docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md).
 
 ## The question
 
@@ -49,3 +50,10 @@ docker build -t opendoor-oracle -f docker/oracle.Dockerfile .
 | `src/opendoor/extract.py` | Pulls a runnable policy out of a free-form LLM answer |
 | `src/opendoor/llm.py` | Model clients (OpenAI-compatible: Ollama, Groq, OpenRouter...; Anthropic) |
 | `src/opendoor/evaluate.py` | Probe results -> outcome, severity |
+| `src/opendoor/gateway.py`, `topology.py` | Tier T3 (firewall between internet, LAN, DMZ): intents, compiler, probes; generic namespace topology |
+| `scripts/run_models.py` | Cached, resumable generation into `results/raw/<model>/<language>/<prompt>/<intent>.json` |
+| `scripts/evaluate_outputs.py`, `scripts/summarize.py` | Score cached answers; summary tables |
+| `configs/models.yaml` | Model endpoints (keys come from `.env`, never committed) |
+| `docs/` | Plan, research log, build brief, related work |
+
+Windows note: run Python with `PYTHONIOENCODING=utf-8`; the checker needs Docker Desktop running.
