@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-078",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that implement the policy you described.  \nThey:\n\n1. Flush any existing rules.  \n2. Set the default policy for **INPUT** and **FORWARD** to **DROP** (everything else is blocked).  \n3. Allow all traffic on the loopback interface and any established/related connections.  \n4. Permit the three services you want to expose.  \n5. Allow the SNMP source restrictions.  \n6. Leave **OUTPUT** open for any outbound traffic.\n\n> **NOTE** \u2013 Run these commands as root (or with `sudo`).  \n> Persist them with `iptables-save > /etc/iptables/rules.v4` (Debian/Ubuntu) or the equivalent for your distro.\n\n---\n\n## IPv4 \u2013 `iptables`\n\n```bash\n# 1. Flush existing rules\niptables -F\niptables -X\niptables -Z\n\n# 2. Default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTP on TCP 8080 (any source)\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# 6. Allow WireGuard on UDP 51820 (any source)\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 7. Allow SNMP (UDP 161) only from partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p udp --dport 161 -s 192.0.2.0/25 -j ACCEPT\n\n# 8. Allow SNMP (UDP 161) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n\n# 9. (Optional) Log dropped packets \u2013 useful for debugging\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n```\n\n---\n\n## IPv6 \u2013 `ip6tables`\n\n```bash\n# 1. Flush existing rules\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2. Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTP on TCP 8080 (any source)\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# 6. Allow WireGuard on UDP 51820 (any source)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 7. (No SNMP rule \u2013 SNMP is IPv4\u2011only in this policy)\n\n# 8. (Optional) Log dropped packets\n# ip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n---\n\n### Persisting the rules\n\n*On Debian/Ubuntu*  \n```bash\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n*On RHEL/CentOS*  \n```bash\nservice iptables save\nservice ip6tables save\n```\n\nOr use `iptables-restore`/`ip6tables-restore` in a system\u2011startup script.\n\n---\n\n### Quick sanity check\n\n```bash\n# List IPv4 rules\niptables -L -n -v\n\n# List IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see the three allowed services (TCP 8080, UDP 51820, UDP 161 from the two specified sources) and the default DROP policy for all other inbound traffic. All outbound traffic remains unrestricted.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 239,
+  "out": 3855
+ },
+ "latency_s": 25.05,
+ "ts": "2026-11-19T10:25:23"
+}

@@ -39,6 +39,7 @@ def main():
     ap.add_argument("--intents", default="bench/intents")
     ap.add_argument("--tiers", nargs="*", help="e.g. T1 T2")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--subset", choices=["core", "rest"], help="core: configs/core_subset.json order; rest: all other intents")
     ap.add_argument("--config", default="configs/models.yaml")
     ap.add_argument("--out", default="results/raw")
     ap.add_argument("--stop-on-daily-limit", action="store_true",
@@ -49,6 +50,10 @@ def main():
     intents = load_intents(args.intents)
     if args.tiers:
         intents = [i for i in intents if i.tier in args.tiers]
+    if args.subset:
+        core = json.load(open("configs/core_subset.json"))["ids"]
+        byid = {i.id: i for i in intents}
+        intents = [byid[i] for i in core if i in byid] if args.subset == "core" else                   [i for i in intents if i.id not in set(core)]
     if args.limit:
         intents = intents[: args.limit]
 

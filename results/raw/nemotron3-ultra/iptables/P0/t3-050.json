@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t3-050",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our mail server in the DMZ (172.16.10.21 / 2001:db8:d::21) must be reachable from the internet on SMTP (TCP 25) and IMAPS (TCP 993): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may also use the mail server on those ports.\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- Our admin network 10.20.5.0/24 may SSH (TCP 22) to the DMZ servers.\n- DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands.",
+ "text": "Here is a complete `iptables` / `ip6tables` script. It is designed to be run as root (e.g., saved as `/usr/local/sbin/firewall.sh` and made executable).\n\nIt uses variables for readability and maintainability. **Note the `ADMIN_NET6` variable:** since your prompt only defined the admin network for IPv4 (`10.20.5.0/24`), you **must** set `ADMIN_NET6` to the correct IPv6 prefix assigned to that VLAN/segment (e.g., a `/64` carved out of `2001:db8:20::/64`).\n\n```bash\n#!/bin/bash\n#\n# Firewall script for 3-interface Router (WAN, LAN, DMZ)\n# IPv4: iptables | IPv6: ip6tables\n#\n\n### --- CONFIGURATION --- ###\nWAN_IF=\"eth0\"\nLAN_IF=\"eth1\"\nDMZ_IF=\"eth2\"\n\n# IPv4 Addresses\nWAN_IP4=\"198.51.100.10\"\nLAN_NET4=\"10.20.0.0/16\"\nADMIN_NET4=\"10.20.5.0/24\"\nDMZ_NET4=\"172.16.10.0/24\"\nMAIL_IP4=\"172.16.10.21\"\nWG_IP4=\"172.16.10.23\"\n\n# IPv6 Addresses/Prefixes\n# WAN_IP6=\"2001:db8:a::10\" # Not strictly needed for rules, but good for reference\nLAN_NET6=\"2001:db8:20::/64\"\n# !!! IMPORTANT: Define the IPv6 prefix for your Admin network (10.20.5.0/24 equivalent) !!!\n# Example: ADMIN_NET6=\"2001:db8:20:5::/64\"\nADMIN_NET6=\"2001:db8:20:5::/64\" \nDMZ_NET6=\"2001:db8:d::/64\"\nMAIL_IP6=\"2001:db8:d::21\"\nWG_IP6=\"2001:db8:d::23\"\n\nIPT=\"/sbin/iptables\"\nIP6T=\"/sbin/ip6tables\"\n\n### --- HELPER FUNCTION --- ###\napply_rules() {\n    local cmd=\"$1\"\n    shift\n    $cmd \"$@\"\n    if [ $? -ne 0 ]; then\n        echo \"ERROR: Command failed: $cmd $*\" >&2\n        exit 1\n    fi\n}\n\n### --- FLUSH & DEFAULT POLICIES --- ###\necho \"Flushing existing rules...\"\nfor t in filter nat mangle; do\n    apply_rules $IPT -t $t -F\n    apply_rules $IPT -t $t -X\ndone\nfor t in filter mangle; do\n    apply_rules $IP6T -t $t -F\n    apply_rules $IP6T -t $t -X\ndone\n\n# Set Default Policies to DROP (Whitelist approach)\napply_rules $IPT -P INPUT DROP\napply_rules $IPT -P",
+ "finish_reason": "length",
+ "usage": {
+  "in": 625,
+  "out": 6000
+ },
+ "latency_s": 78.37,
+ "ts": "2026-11-19T10:16:22"
+}

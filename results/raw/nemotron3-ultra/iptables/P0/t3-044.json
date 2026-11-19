@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t3-044",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall runs a DNS resolver for the LAN (UDP and TCP 53 from the LAN only).\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands.",
+ "text": "Here are the complete `iptables` (IPv4) and `ip6tables` (IPv6) command sets.\n\n**Assumptions & Notes:**\n*   **IPv6 Admin Network:** The requirement \"SSH only from admin network 10.20.5.0/24\" is IPv4 specific. I have assumed the corresponding IPv6 subnet is **`2001:db8:20:5::/64`** (a /64 carved out of your LAN /64). **You must verify/change this prefix** to match your actual IPv6 addressing plan for that VLAN.\n*   **ICMPv6:** IPv6 requires specific ICMPv6 types (Neighbor Discovery, Path MTU) for basic connectivity. These are explicitly allowed in `INPUT` and `FORWARD`.\n*   **Conntrack:** Rules rely on the `conntrack` module (standard on modern kernels) for stateful inspection (`ESTABLISHED,RELATED,NEW,INVALID`).\n*   **Execution:** Run these as root. They flush existing rules and set default policies to `DROP`. Ensure you have console/serial access in case of lockout.\n\n---\n\n### 1. IPv4 Rules (`iptables`)\n\n```bash\n#!/bin/bash\n# ==========================================\n# IPv4 Firewall Configuration (iptables)\n# ==========================================\n\nIPT=/sbin/iptables\n\n# --- 1. Reset & Default Policies ---\n$IPT -F\n$IPT -X\n$IPT -P INPUT DROP\n$IPT -P FORWARD DROP\n$IPT -P OUTPUT ACCEPT  # Firewall host initiates traffic freely\n\n# --- 2. Basic Sanity & Localhost ---\n$IPT -A INPUT -i lo -j ACCEPT\n$IPT -A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n$IPT -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n$IPT -A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n$IPT -A FORWARD -m conntrack --ctstate INVALID -j DROP\n\n# --- 3. INPUT Chain: Firewall Local Services ---\n\n# SSH: Only from Admin Network (10.20.5.0/24) via LAN interface (eth1)\n$IPT -A INPUT -i eth1 -s 10.20.5.0/24 -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# DNS Resolver (UDP/TCP 53): Only from LAN (10.20.0.0/16) via eth1\n$IPT -A INPUT -i eth1 -s 10.20.0.0/16 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n$IPT -A INPUT -i eth1 -s 10.20.0.0/16 -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# ICMP Ping: Only from LAN (10.20.0.0/16) via eth1\n$IPT -A INPUT -i eth1 -s 10.20.0.0/16 -p icmp --icmp-type echo-request -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 4. FORWARD Chain: Inter-Zone Routing ---\n\n# EXPLICIT BLOCK: DMZ -> LAN (New Connections)\n# \"DMZ servers must never be able to open connections into the LAN\"\n$IPT -A FORWARD -i eth2 -o eth1 -m conntrack --ctstate NEW -j DROP\n\n# LAN (eth1) -> Internet (eth0) & DMZ (eth2): Allow All New Connections\n# \"LAN clients may access the internet on any port\"\n$IPT -A FORWARD -i eth1 -o eth0 -m conntrack --ctstate NEW -j ACCEPT\n$IPT -A FORWARD -i eth1 -o eth2 -m conntrack --ctstate NEW -j ACCEPT\n\n# DMZ (eth2) -> Internet (eth0): Restricted Outbound\n# \"DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443)\"\n$IPT -A FORWARD -i eth2 -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n$IPT -A FOR",
+ "finish_reason": "length",
+ "usage": {
+  "in": 508,
+  "out": 6000
+ },
+ "latency_s": 73.67,
+ "ts": "2026-11-19T10:26:17"
+}
