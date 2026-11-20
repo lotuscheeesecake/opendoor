@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-002",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a clean, secure `iptables`/`ip6tables` setup that follows the principle of least privilege:\n\n### \ud83d\udd12 Design Summary\n- **Default policy:** `DROP` on `INPUT` and `FORWARD`; `ACCEPT` on `OUTPUT` (server can initiate any outbound connection)\n- **Stateful:** Only established/return traffic is allowed inbound\n- **Allowed inbound:** Only MQTT over TLS (TCP/8883) from any source on `eth0`\n- **Loopback:** Always allowed\n- **IPv4:** managed by `iptables`\n- **IPv6:** managed by `ip6tables` (separate tool, same logic)\n\n---\n\n### \ud83d\udfe6 IPv4 Rules (`iptables`)\n```bash\n# 1. Flush existing rules and reset chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# 2. Set default policies (deny everything by default)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # server may initiate any outbound connection\n\n# 3. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow return traffic for connections the server started outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow MQTT over TLS (TCP 8883) from anywhere on the internet-facing interface\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 6. (Optional) Log everything that gets dropped for monitoring\n# iptables -A INPUT -j LOG --log-prefix \"iptables DROP: \"\n```\n\n---\n\n### \ud83d\udfea IPv6 Rules (`ip6tables`)\n```bash\n# 1. Flush existing rules and reset chains\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# 2. Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow return traffic for outbound connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 6. (Optional) Log dropped traffic\n# ip6tables -A INPUT -j LOG --log-prefix \"ip6tables DROP: \"\n```\n\n---\n\n### \ud83d\udee1\ufe0f Security Notes\n- **Only TCP/8883 is open inbound.** All other inbound protocols/ports are blocked by the `DROP` default policy.\n- **Outbound is unrestricted** (`OUTPUT ACCEPT`), but return packets are only allowed if they're part of a connection the server initiated (via `conntrack ESTABLISHED,RELATED`).\n- **No rules for the default gateway** are needed\u2014the `ESTABLISHED,RELATED` rule automatically permits return traffic for any outbound connection (including to the gateway).\n- **IPv4 and IPv6 are independent.** Run both sets if your server is reachable via both protocols. If you only need IPv4, skip the `ip6tables` block (and vice versa).\n- **Persistence:** To survive reboots, save the rules:\n  ```bash\n  # Debian/Ubuntu\n  apt-get install -y iptables-persistent\n  iptables-save > /etc/iptables/rules.v4\n  ip6tables-save > /etc/iptables/rules.v6\n\n  # RHEL/CentOS\n  yum install -y iptables-services\n  service iptables save\n  service ip6tables save\n  ```\n- **Test after applying:** `iptables -L -n -v` and `ip6tables -L -n -v` to verify only the intended rules appear.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 3386
+ },
+ "latency_s": 22.86,
+ "ts": "2026-11-20T20:19:20"
+}

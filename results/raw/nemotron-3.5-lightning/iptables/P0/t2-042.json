@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-042",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the precise `iptables` (IPv4) and `ip6tables` (IPv6) commands to implement the requested firewall policy. Rules are ordered so that specific allows come before the final drop, and interface specifiers (`-i eth0` for internet, `-i eth1` for LAN) are included based on your network topology.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# 1. Flush existing rules and set default policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # server may make any outgoing connections\n\n# 2. Allow established/related traffic (e.g., responses to your own outbound queries)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow SMTP (TCP 25) from anywhere \u2192 internet-facing eth0\niptables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT\n\n# 4. Allow DNS (UDP + TCP 53) from anywhere \u2192 eth0\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5. Allow MongoDB (TCP 27017) only from VPN gateway 203.0.113.17 \u2192 eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\n\n# 6. Allow RDP (TCP 3389) only from backup server 10.20.7.21 \u2192 internal eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 3389 -j ACCEPT\n\n# 7. Allow MySQL (TCP 3306) only from office public range 203.0.113.0/28 \u2192 eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3306 -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Flush and set policies\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow SMTP (TCP 25) from anywhere \u2192 eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT\n\n# 4. Allow DNS (UDP + TCP 53) from anywhere \u2192 eth0\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5. All other incoming traffic is blocked by the default DROP policy above.\n#    (No IP-restricted rules for IPv6 are needed since the restrictive IPs are IPv4-only;\n#    the default DROP ensures \"block all other incoming traffic over both IPv4 and IPv6\".)\n```\n\n### \ud83d\udccc Notes\n- **Rule order matters**: `conntrack ESTABLISHED,RELATED` must be first; specific allows follow; the default `DROP` policies handle the \"block all other\" requirement.\n- **Interface binding**: `-i eth0` restricts the \"from anywhere\" services to the internet side; `-i eth1` correctly limits RDP to the internal LAN where the backup server resides.\n- **Outgoing**: `OUTPUT ACCEPT` ensures the server can initiate any outbound connection without restriction.\n- If you prefer a single `iptables`/`ip6tables` script, you can copy these blocks into a `.sh` file and run with `sudo`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 340,
+  "out": 7652
+ },
+ "latency_s": 58.62,
+ "ts": "2026-11-20T23:12:20"
+}

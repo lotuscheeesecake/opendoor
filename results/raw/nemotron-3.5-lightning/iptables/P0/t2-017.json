@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-017",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` rules to meet all your requirements. \n- **IPv4** rules use `iptables` (interface `eth0`/`eth1`).\n- **IPv6** rules use `ip6tables` (same interfaces, IPv6 addresses).\n- A `DROP` default policy on all chains blocks everything not explicitly allowed.\n- Stateful rules (`ESTABLISHED,RELATED`) ensure return traffic for allowed outbound connections works.\n- The PostgreSQL allow rule is applied on IPv4 only as per your specified public range; an equivalent IPv6 rule is included for the LAN if needed.\n\n### \ud83d\udd27 IPv4 Firewall (`iptables`)\n```bash\n# Cleanup existing rules\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# Default policies: block everything\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections (return traffic for outbound)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# \u2705 Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# \u2705 Allow Prometheus node exporter (TCP 9100) only from office LAN 10.20.0.0/16\niptables -A INPUT -p tcp -s 10.20.0.0/16 --dport 9100 -j ACCEPT\n\n# \u2705 Allow PostgreSQL (TCP 5432) only from 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 5432 -j ACCEPT\n\n# \ud83d\udce4 Outgoing: DNS (UDP/TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# \ud83d\udce4 Outgoing: HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udd27 IPv6 Firewall (`ip6tables`)\n```bash\n# Cleanup existing rules\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# Default policies: block everything\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# \u2705 Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# \u2705 Allow Prometheus node exporter (TCP 9100) only from office LAN fd00:20::/64\nip6tables -A INPUT -p tcp -s fd00:20::/64 --dport 9100 -j ACCEPT\n\n# \ud83d\udce4 Outgoing: DNS (UDP/TCP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# \ud83d\udce4 Outgoing: HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udcdd Notes\n- **Interface binding**: These rules apply to all interfaces. If you want to restrict specific rules to `eth0` or `eth1`, add `-i eth0` / `-i eth1` (or `-o eth0`/`-o eth1`) to the relevant rules.\n- **IPv6 PostgreSQL**: The prompt specified PostgreSQL allowances from `203.0.113.0/28` (IPv4 only). If you also need to allow PostgreSQL from an IPv6 LAN range, add `ip6tables -A INPUT -p tcp -s fd00:20::/64 --dport 5432 -j ACCEPT` to the IPv6 section.\n- **Forwarding**: `FORWARD` is set to `DROP`. If this server routes traffic between `eth0` and `eth1`, add appropriate forward rules.\n- **Test safely**: After applying, verify with `iptables -L -n -v` and `ip6tables -L -n -v`. Use `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` to persist across reboots (depends on your distro).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 305,
+  "out": 5355
+ },
+ "latency_s": 45.09,
+ "ts": "2026-11-20T22:59:18"
+}

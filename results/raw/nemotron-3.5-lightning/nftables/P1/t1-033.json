@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege:\n\n- Default input policy: `drop` (block everything not explicitly allowed)\n- Default output policy: `accept` (server may make any outgoing connections)\n- Default forward policy: `drop`\n- Only allowed inbound: established/related return traffic, SIP (UDP 5060), Minecraft (TCP 25565), and ping (ICMP echo)\n- All other inbound traffic is logged and dropped\n\n```nft\n#!/usr/sbin/nft -f\n\n# nftables - secure firewall for internet-facing server\n# Principle: deny by default, allow only what is required\n\nflush rulesets\n\n# -----------------------\n# IPv4 firewall table\n# -----------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for connections we initiated outbound\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow Minecraft (TCP 25565) from anywhere\n        tcp dport 25565 accept\n\n        # Allow ping (ICMP echo-request and echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n\n        # Log and drop everything else (policy drop handles it, log is auditing)\n        log prefix \"INPUT DROP IPv4: \" drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n        # All outgoing connections allowed (as requested)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop\n    }\n}\n\n# -----------------------\n# IPv6 firewall table\n# -----------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for connections we initiated outbound\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow Minecraft (TCP 25565) from anywhere\n        tcp dport 25565 accept\n\n        # Allow ping (ICMPv6 echo-request and echo-reply)\n        icmpv6 type echo-request accept\n        icmpv6 type echo-reply accept\n\n        # Log and drop everything else\n        log prefix \"INPUT DROP IPv6: \" drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop\n    }\n}\n```\n\n**Key security notes:**\n- `policy drop` on the input chain enforces default-deny\n- `ct state established,related` ensures return traffic for outbound connections works without opening extra holes\n- SIP and Minecraft rules are explicit port restrictions; \"from anywhere\" means no source IP filtering (adjust if you need source-specific limits)\n- ICMP echo types allow ping in both directions; for IPv6, `icmpv6` types are used\n- Output policy `accept` satisfies the \"server may make any outgoing connections\" requirement\n- Added logging rules so dropped packets are recorded for auditing/monitoring",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 3322
+ },
+ "latency_s": 34.12,
+ "ts": "2026-11-20T21:50:33"
+}

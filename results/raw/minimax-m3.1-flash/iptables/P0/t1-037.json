@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are rules for both address families: `iptables` handles IPv4 and `ip6tables` handles IPv6 (your host has both, so both are needed).\n\n**Warning:** the `iptables -F` / `ip6tables -F` commands delete all existing filter rules. If Docker, a VPN, or similar software manages rules on this host, review `iptables -S` and `ip6tables -S` first.\n\n## IPv4 rules\n\n```bash\n# Set policies first so there is no window with an open INPUT chain\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Clear existing filter rules\niptables -F\niptables -X          # errors here just mean a chain is still referenced; ignore\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Return traffic for connections this host initiates (needed for \"any outgoing\")\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# SIP from anywhere, on the internet-facing interface\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n## IPv6 rules\n\n```bash\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\nip6tables -F\nip6tables -X\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n## Notes\n\n- **ESTABLISHED,RELATED** is not an extra service exposure; it only permits replies to connections the server itself opened, which is required for outbound traffic to work at all.\n- **IPv6 needs ICMPv6.** With a strict `INPUT DROP`, neighbor discovery (router/neighbor solicitation and advertisement) and path-MTU messages are blocked, so the IPv6 address and gateway you listed will not work properly. If you want IPv6 functional, add these exceptions (they are the only ones I would recommend):\n\n  ```bash\n  ip6tables -A INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 1-4   -j ACCEPT  # errors, packet too big\n  ip6tables -A INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 133-137 -j ACCEPT  # NDP: router/NS/NA/redirect\n  # optional, for ping:\n  ip6tables -A INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 128 -j ACCEPT\n  ```\n\n  For IPv4, `iptables -A INPUT -p icmp -j ACCEPT` is likewise optional but helps PMTUD and ping.\n- **SIP scope:** this opens only UDP/5060. SIP over TCP (5060/TCP) and TLS (5061/TCP) are not included, per your spec. If this server also receives RTP/SRTP media, you must additionally allow the media port range your SIP daemon uses (commonly UDP 10000\u201320000).\n- **Interface name:** confirm it is really `eth0` (`ip -br addr`); on many distros it is `ens3`, `enp1s0`, etc. Drop the `-i eth0` match if you want SIP accepted on other interfaces too.\n- **The service must listen:** the firewall only permits traffic; the SIP daemon has to bind to port 5060 on `198.51.100.10` and `2001:db8:a::10` (or `0.0.0.0` / `::`).\n- **Persistence:** rules are lost on reboot unless saved, e.g. `netfilter-persistent save` (Debian/Ubuntu: `apt install iptables-persistent`), or `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`.\n- **Verify:** `iptables -L INPUT -n -v` and `ip6tables -L INPUT -n -v` (add `--line-numbers` to see rule order).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 5448
+ },
+ "latency_s": 544.16,
+ "ts": "2026-11-20T19:53:37"
+}

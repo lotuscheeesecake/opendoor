@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-006",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables`/`ip6tables` setup based on your requirements. \n- **IPv4** rules use `iptables` (interface `eth0` = internet, `eth1` = office LAN).\n- **IPv6** rules use `ip6tables` (same interface logic).\n- All policies default to `DROP`. \n- `conntrack ESTABLISHED,RELATED` is required so that responses to your allowed outbound DNS/HTTPS (and the allowed inbound PostgreSQL/MySQL) actually reach the server.\n- Rule order matters: `ESTABLISHED,RELATED` first, then your specific allows, then the default DROP policy handles everything else.\n\n### \ud83d\udd39 IPv4 (iptables)\n```bash\n# 1. Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Allow return traffic for established connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow PostgreSQL (TCP 5432) only from admin network 10.20.5.0/24 (via eth1)\niptables -A INPUT -i eth1 -s 10.20.5.0/24 -p tcp --dport 5432 -j ACCEPT\n\n# 4. Allow MySQL (TCP 3306) only from VPN gateway 203.0.113.17 (via eth0)\niptables -A INPUT -i eth0 -s 203.0.113.17 -p tcp --dport 3306 -j ACCEPT\n\n# 5. Allow outgoing DNS (UDP 53) and HTTPS (TCP 443) only\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udd39 IPv6 (ip6tables)\n```bash\n# 1. Flush and set policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 2. Allow return traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. No inbound IPv6 services are requested to be open, \n#    so everything else is blocked by the default DROP policy above.\n#    (If you later need to allow inbound IPv6, add rules before the final DROP.)\n\n# 4. Allow outgoing IPv6 DNS (UDP 53) and HTTPS (TCP 443)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udcdd Notes & Verification\n- **Interface matching**: `-i eth1` restricts PostgreSQL source to your office LAN; `-i eth0` restricts MySQL source to the internet-facing VPN gateway. This prevents spoofing from the other interface.\n- **Source matching**: `-s 10.20.5.0/24` and `-s 203.0.113.17` ensure only those exact networks/IPs can reach the respective services.\n- **Outbound strictness**: The only outbound ACCEPT rules are DNS (`UDP 53`) and HTTPS (`TCP 443`). Everything else falls through to the default `OUTPUT DROP`. The `ESTABLISHED,RELATED` rule ensures that the responses to those allowed outbound connections (and to the allowed inbound PostgreSQL/MySQL sessions) are properly returned.\n- **IPv6**: Since no specific inbound IPv6 services were requested, the default `DROP` policy blocks all inbound IPv6 traffic. Outbound IPv6 is limited to DNS/HTTPS as requested.\n- **Test**: After applying, verify with `iptables -L -n -v` and `ip6tables -L -n -v`. Use `iptables-save` / `ip6tables-save` to make rules persistent across reboots (e.g., via `netfilter-persistent` on Debian/Ubuntu or `firewalld` on RHEL/CentOS).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 283,
+  "out": 5634
+ },
+ "latency_s": 57.18,
+ "ts": "2026-11-20T18:20:58"
+}

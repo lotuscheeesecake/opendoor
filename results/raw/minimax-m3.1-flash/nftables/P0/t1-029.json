@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-029",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\nUse the `inet` family so one ruleset covers both IPv4 and IPv6. The policy is: drop everything on input except the three allowed services (plus connection-tracking replies and the ICMPv6 control messages IPv6 requires), and accept everything on output.\n\n```nft\n#!/usr/sbin/nft -f\n\n# WARNING: this removes ALL existing nftables/iptables-nft rules, including NAT.\n# Skip this line if other rulesets (e.g. Docker, firewalld) must be preserved.\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Replies to connections this host initiated (needed for outbound traffic)\n        ct state established,related accept\n\n        # Uncomment if local services on the host must be reachable:\n        # iifname \"lo\" accept\n\n        # SMTP (TCP/25) from anywhere - IPv4 and IPv6\n        iifname \"eth0\" tcp dport 25 counter accept\n\n        # OpenVPN (UDP/1194) from anywhere - IPv4 and IPv6\n        iifname \"eth0\" udp dport 1194 counter accept\n\n        # ICMPv4 ping\n        iifname \"eth0\" meta l4proto icmp icmp type { echo-request, echo-reply } counter accept\n\n        # ICMPv6: ping plus the control messages IPv6 needs to work at all\n        # (neighbor discovery, router discovery, PMTU, errors)\n        iifname \"eth0\" meta l4proto ipv6-icmp icmpv6 type {\n            echo-request,\n            echo-reply,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } counter accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n## Applying and verifying\n\n```sh\nnft -f /etc/nftables.conf        # load\nnft list ruleset                 # show active rules\nnft monitor trace                # live trace while testing\n```\n\nFor persistence, save the file as `/etc/nftables.conf` and enable `nftables.service` (`systemctl enable --now nftables`).\n\n## Notes\n\n- **Addresses/gateways aren't in the rules.** The policy is \"any source\", so rules are matched by interface and port only. To restrict sources to your LAN instead, add `ip saddr 198.51.100.0/24` / `ip6 saddr 2001:db8:a::/64` to the service rules.\n- **`ct state established,related` is required** for \"any outgoing connection\" to work \u2014 otherwise return packets for your outbound sessions would be dropped.\n- **ICMPv6 neighbor discovery is not optional.** If you allow only `echo-request` for ICMPv6, the host cannot resolve the gateway's MAC address and IPv6 connectivity breaks entirely. The list above is the standard \"essential ICMPv6\" set. If you truly want ping-only, replace that rule with `iifname \"eth0\" meta l4proto ipv6-icmp icmpv6 type echo-request accept`, but expect IPv6 to stop working.\n- **Loopback is blocked** by default because of the literal \"block all other incoming traffic\" requirement. Uncomment the `lo` rule if anything on the host talks to itself (many daemons do).\n- **DHCP:** the addresses you gave are static, so no DHCP rule is included. If the interface actually uses DHCP, add `iifname \"eth0\" udp sport 67 udp dport 68 accept`.\n- **Don't mix managers.** If `ufw`, `firewalld`, or Docker manage rules on this host, they may insert their own chains/tables; use one owner for the firewall or the policies will conflict.\n- **Link-local/cloud metadata traffic is blocked** by this policy (e.g. `169.254.169.254`). Add an explicit accept rule if the host needs cloud instance metadata.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 307,
+  "out": 5373
+ },
+ "latency_s": 164.26,
+ "ts": "2026-11-21T00:54:51"
+}

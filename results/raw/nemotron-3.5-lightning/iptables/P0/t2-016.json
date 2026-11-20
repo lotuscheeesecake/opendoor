@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-016",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` firewall rules for your Linux server. They follow the principle of **default DROP**, then explicitly allow only the required services. \n\n### \ud83d\udd27 IPv4 Firewall Rules (`iptables`)\n\n```bash\n# 1. Flush existing rules and set default policies to DROP\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# 2. Allow return traffic for connections we initiate (e.g., DNS/HTTPS responses)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Incoming rules (all on eth0, the internet-facing interface)\n\n# SSH (TCP 22) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Samba (TCP 445) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 445 -j ACCEPT\n\n# Elasticsearch (TCP 9200) only from partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\n\n# 4. Outgoing rules\n\n# DNS over UDP\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS over TCP\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow return traffic for the above outbound connections (and any other established)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Explicitly drop everything else outbound (redundant with default DROP policy, but clear)\niptables -A OUTPUT -j DROP\n```\n\n### \ud83d\udcdd Notes & Explanations\n\n- **Default DROP policies** (`-P INPUT/OUTPUT/FORWARD DROP`) ensure that any traffic not explicitly allowed is blocked.\n- **`ESTABLISHED,RELATED`** rules are necessary so that responses to your DNS queries and HTTPS connections can return to the server. They do *not* open other inbound/outbound services\u2014only packets belonging to connections that already started via the allowed rules.\n- **Interface binding (`-i eth0`)** restricts the incoming service rules to the internet-facing interface. If you also want these services reachable on `eth1` (office LAN), remove `-i eth0` and adjust source IPs accordingly.\n- **`192.0.2.0/25`** is matched exactly as a CIDR subnet in iptables.\n- **IPv6**: Since your server also has IPv6 configured (`ip6tables`), you should apply an identical strict posture using `ip6tables`. No",
+ "finish_reason": "length",
+ "usage": {
+  "in": 294,
+  "out": 8000
+ },
+ "latency_s": 61.9,
+ "ts": "2026-11-20T22:58:33"
+}

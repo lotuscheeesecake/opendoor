@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-011",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "`iptables` only filters IPv4 \u2014 IPv6 needs `ip6tables` (or the nftables equivalents). The commands below assume a clean ruleset; see the flush note at the end.\n\n## IPv4 (`iptables`)\n\n```bash\n# Default policies: drop inbound, allow all outbound\niptables -P INPUT  DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Replies to connections the server itself initiated\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Samba (TCP 445): only from the partner's /25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 -d 198.51.100.10 --dport 445 -j ACCEPT\n\n# Redis (TCP 6379): only from the VPN gateway\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 -d 198.51.100.10 --dport 6379 -j ACCEPT\n\n# Explicit catch-all on the public interface (redundant with the DROP policy,\n# but makes the intent visible and survives a policy change)\niptables -A INPUT -i eth0 -j DROP\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i eth0 -j DROP\n```\n\nThere are deliberately **no IPv6 accept rules for 445/6379**: both permitted sources are IPv4-only, so all IPv6 inbound traffic is dropped.\n\n## Notes and caveats\n\n- **SSH and every other service are now blocked.** If you administer the box over SSH, add an allow rule *before* the final catch-all DROP (rule 5 in the list above), e.g.:\n  ```bash\n  iptables -I INPUT 5 -i eth0 -p tcp -s <your-admin-ip> --dport 22 -j ACCEPT\n  ```\n- **ICMPv6:** the strict \"drop everything\" policy above also drops ICMPv6, which breaks IPv6 neighbor discovery and path-MTU discovery on `eth0`. If you need working IPv6, insert the essential types before the catch-all DROP:\n  ```bash\n  ip6tables -I INPUT 3 -p ipv6-icmp --icmpv6-type \\\n    destination-unreachable,packet-too-big,time-exceeded,parameter-problem,\\\n    echo-request,echo-reply,nd-router-solicit,nd-router-advert,\\\n    nd-neighbor-solicit,nd-neighbor-advert -j ACCEPT\n  ```\n  (This is the one deliberate exception to \"block all other incoming traffic\" \u2014 omit it if you truly want zero IPv6 inbound, including ICMPv6.)\n- **Pre-existing rules:** if the box already has rules, earlier `ACCEPT` entries would still permit traffic. To start from scratch (\u26a0\ufe0f removes all existing rules, including any SSH allow rule \u2014 run from the console or keep a session open):\n  ```bash\n  iptables -F; iptables -X\n  ip6tables -F; ip6tables -X\n  ```\n- **VPN caveat:** these rules assume the VPN gateway's traffic arrives on `eth0` with source `203.0.113.17`. If the VPN instead terminates in a tunnel interface on this host, the source address seen will be the tunnel's address, and the Redis rule must be changed to match that interface/address.\n- **Persistence:** save with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` (or use `iptables-persistent`/`netfilter-persistent`).\n- **Verify:** `iptables -L -n -v` and `ip6tables -L -n -v`.\n- The addresses you gave (`198.51.100.0/24`, `192.0.2.0/24`, `203.0.113.0/24`, `2001:db8::/32`) are RFC 5737/3849 documentation ranges \u2014 substitute your real addresses when applying this.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 334,
+  "out": 5636
+ },
+ "latency_s": 141.9,
+ "ts": "2026-11-20T20:34:44"
+}

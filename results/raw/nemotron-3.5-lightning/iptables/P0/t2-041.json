@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-041",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` rules that match your requirements. \n\n**Important note:** The source range `203.0.113.0/28` is IPv4-only. The `iptables` rules below apply the SSH/Elasticsearch source restrictions there. For IPv6, since no office range was provided, the rules default-block incoming and allow only the specified outbound protocols; you can add source-specific IPv6 rules later if you obtain an IPv6 office range.\n\n### IPv4 Firewall (`iptables`)\n```bash\n# -------------------------------------------------------\n# Set default policies to DROP (blocks everything not allowed)\n# -------------------------------------------------------\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# -------------------------------------------------------\n# Allow return traffic for established outbound connections\n# -------------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------------\n# Incoming: Allow SSH (TCP 22) only from office range\n# -------------------------------------------------------\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 22 -j ACCEPT\n\n# -------------------------------------------------------\n# Incoming: Allow Elasticsearch (TCP 9200) only from office range\n# -------------------------------------------------------\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 9200 -j ACCEPT\n\n# -------------------------------------------------------\n# Explicitly drop any other incoming traffic on eth0\n# (redundant since policy is DROP, but makes intent clear)\n# -------------------------------------------------------\niptables -A INPUT -i eth0 -j DROP\n\n# -------------------------------------------------------\n# Outgoing: Allow DNS over UDP (port 53)\n# -------------------------------------------------------\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# -------------------------------------------------------\n# Outgoing: Allow HTTPS over TCP (port 443)\n# -------------------------------------------------------\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### IPv6 Firewall (`ip6tables`)\nSince no IPv6 office source range was specified, the rules below block all incoming IPv6 traffic and restrict outbound to DNS/HTTPS only. If you later get an IPv6 office range (e.g., `2001:db8:c::/48`), replace the `-s` condition accordingly.\n\n```bash\n# -------------------------------------------------------\n# Set default policies to DROP\n# -------------------------------------------------------\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# -------------------------------------------------------\n# Allow return traffic for established outbound connections\n# -------------------------------------------------------\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------------\n# Block all other incoming IPv6 traffic on eth0\n# -------------------------------------------------------\nip6tables -A INPUT -i eth0 -j DROP\n\n# -------------------------------------------------------\n# Outgoing: Allow DNS over UDP (port 53)\n# -------------------------------------------------------\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# -------------------------------------------------------\n# Outgoing: Allow HTTPS over TCP (port 443)\n# -------------------------------------------------------\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Quick verification\n```bash\n# Show active rules\niptables -L -n -v\nip6tables -L -n -v\n```\nYou can flush and reset with `iptables -F` / `ip6tables -F` if you need to start over.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 226,
+  "out": 4748
+ },
+ "latency_s": 32.52,
+ "ts": "2026-11-20T18:18:49"
+}

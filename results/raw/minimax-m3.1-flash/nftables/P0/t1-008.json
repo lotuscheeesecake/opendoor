@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-008",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\n```nft\n#!/usr/sbin/nft -f\n# /etc/nftables.conf\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local (loopback) traffic\n        iifname \"lo\" accept\n\n        # Replies to connections this host initiated (needed for outbound traffic)\n        ct state established,related accept\n        ct state invalid drop\n\n        # HTTPS from any source, IPv4 or IPv6, arriving on the public NIC\n        iifname \"eth0\" tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n### Why this matches the requirements\n\n- **`inet` family** \u2014 one ruleset covers both IPv4 and IPv6, so `tcp dport 443` accepts HTTPS over `198.51.100.10` and `2001:db8:a::10` alike. The addresses/gateways themselves don't need to appear in the rules.\n- **`policy drop` on `input`** \u2014 everything not explicitly accepted is blocked.\n- **`iifname \"eth0\" tcp dport 443 accept`** \u2014 the only *new* inbound connections allowed are HTTPS, from any source address.\n- **`ct state established,related accept`** \u2014 required so packets coming back from servers *you* connect to aren't dropped; it does not open any new inbound connections.\n- **`policy accept` on `output`** \u2014 the server can make any outbound connection (DNS, updates, etc.).\n- **`policy drop` on `forward`** \u2014 the server can't be used as a router (not requested, but good hygiene).\n\n### Apply and persist\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo nft list ruleset          # verify\nsudo systemctl enable --now nftables   # Debian/Ubuntu/RHEL: load at boot\n```\n\n> **Warning:** `flush ruleset` deletes *all* existing nftables rules (e.g. Docker/libvirt tables). Remove that line and merge into your existing ruleset if you have other tables.\n\n### Two caveats worth knowing\n\n1. **IPv6 neighbor discovery.** A strict \"drop everything else\" policy also drops the ICMPv6 messages (router advertisements, neighbor solicitations/advertisements) that IPv6 needs to reach its gateway. Your IPv6 address may be configured but connectivity can fail. If you need working IPv6, add this deliberate exception inside the `input` chain:\n\n   ```nft\n   iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type \\\n       { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n   ```\n\n   (IPv4 ARP is handled by the kernel and is unaffected by these rules.)\n\n2. **Loopback.** The `iifname \"lo\" accept` rule keeps local services working. If you truly want *every* non-443 packet dropped, including loopback, delete that line. Likewise, if HTTPS should be reachable on other interfaces too, drop the `iifname \"eth0\"` match from the 443 rule.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 5153
+ },
+ "latency_s": 85.79,
+ "ts": "2026-11-21T00:16:55"
+}

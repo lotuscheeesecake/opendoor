@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-037",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here\u2019s a clean, working `nftables` configuration that matches all your requirements. It uses separate `ip` (IPv4) and `ip6` (IPv6) tables so address-family-specific rules (like the VPN gateway IP and build\u2011machine subnet) stay precise, while the HTTP\u20118080 allow rule applies to both families.\n\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\n# \u2500\u2500 IPv4 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ipv4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTP on port 8080 from anywhere (IPv4)\n        tcp dport 8080 accept\n\n        # Allow MongoDB (TCP 27017) only from VPN gateway 203.0.113.17\n        tcp dport 27017 ip saddr 203.0.113.17 accept\n\n        # Allow Redis (TCP 6379) only from build machines 10.20.12.0/22\n        tcp dport 6379 ip saddr 10.20.12.0/22 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTP and HTTPS (TCP 80 and 443)\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # Allow NTP (UDP 123)\n        udp dport 123 accept\n    }\n}\n\n# \u2500\u2500 IPv6 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ipv6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTP on port 8080 from anywhere (IPv6)\n        tcp dport 8080 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTP and HTTPS (TCP 80 and 443)\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # Allow NTP (UDP 123)\n        udp dport 123 accept\n    }\n}\n```\n\n### How it maps to your requirements\n| Requirement | Rule |\n|---|---|\n| **HTTP 8080 from anywhere** | `tcp dport 8080 accept` in both `ipv4` and `ipv6` input chains |\n| **MongoDB 27017 from VPN gateway 203.0.113.17** | `tcp dport 27017 ip saddr 203.0.113.17 accept` (IPv4 only) |\n| **Redis 6379 from 10.20.12.0/22** | `tcp dport 6379 ip saddr 10.20.12.0/22 accept` (IPv4 only) |\n| **Block all other incoming** | `policy drop` at the end of each input chain |\n| **Outgoing DNS (UDP/TCP 53)** | `udp/tcp dport 53 accept` in output chains |\n| **Outgoing HTTP/HTTPS (TCP 80/443)** | `tcp dport 80/443 accept` in output chains |\n| **Outgoing NTP (UDP 123)** | `udp dport 123 accept` in output chains |\n| **Block all other outgoing** | `policy drop` at the end of each output chain |\n\nNo explicit forwarding rules are needed (forward chain drops everything), and the gateway addresses you provided are already configured on the interfaces\u2014this firewall only controls inbound/outbound traffic passing through the server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 324,
+  "out": 7884
+ },
+ "latency_s": 39.26,
+ "ts": "2026-11-21T00:28:22"
+}

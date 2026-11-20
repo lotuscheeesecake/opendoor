@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-013",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow SNMP (UDP 161) only from the backup server 10.20.7.21 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here\u2019s a complete, working `nftables` configuration that matches every requirement you listed. It uses a single `inet` table so rules apply to both IPv4 and IPv6 where applicable, and ties the source\u2011restricted services to the correct interfaces.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables firewall for a dual\u2011stack server (eth0 = Internet, eth1 = Office LAN)\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections the server initiated (outgoing is unrestricted)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow HTTPS (TCP 443) from anywhere (both IPv4 and IPv6)\n        tcp dport 443 accept\n\n        # 3\ufe0f\u20e3 Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16\n        #    Traffic must arrive via the internal interface eth1\n        iif \"eth1\" ip src addr 10.20.0.0/16 tcp dport 9200 accept\n\n        # 4\ufe0f\u20e3 Allow SNMP (UDP 161) only from the backup server 10.20.7.21 (on the LAN)\n        iif \"eth1\" ip src addr 10.20.7.21 udp dport 161 accept\n\n        # 5\ufe0f\u20e3 Allow SNMP (UDP 161) only from the VPN gateway 203.0.113.17 (via eth0)\n        iif \"eth0\" ip src addr 203.0.113.17 udp dport 161 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How each requirement is satisfied\n| Requirement | Rule |\n|---|---|\n| **Allow HTTPS (TCP 443) from anywhere** | `tcp dport 443 accept` \u2014 matches on both `eth0` and `eth1`, IPv4 and IPv6 |\n| **Allow Elasticsearch (TCP 9200) only from office LAN 10.20.0.0/16** | `iif \"eth1\" ip src addr",
+ "finish_reason": "length",
+ "usage": {
+  "in": 289,
+  "out": 8000
+ },
+ "latency_s": 57.62,
+ "ts": "2026-11-20T19:59:14"
+}

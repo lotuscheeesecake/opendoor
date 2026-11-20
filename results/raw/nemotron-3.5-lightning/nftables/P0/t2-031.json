@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-031",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a clean, working `nftables` configuration that matches all your requirements. I've split the rules into IPv4 (`ip`) and IPv6 (`ip6`) tables for clarity and correctness, since your restricted VPN/office sources are IPv4-only.\n\n### `/etc/nftables.conf`\n```nft\n#!/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall rules (table ip)\n# ---------------------------------------------------\ntable ip filter {\n        chain input {\n                type filter hook input priority 0; policy drop;\n\n                # --- Allowed services from anywhere (IPv4) ---\n                # SMTP (TCP 25) and HTTPS (TCP 443) from any source\n                tcp dport { 25, 443 } accept\n\n                # --- Restricted services (IPv4 sources only) ---\n                # Redis (TCP 6379) only from VPN gateway\n                ip saddr 203.0.113.17 tcp dport 6379 accept\n\n                # MongoDB (TCP 27017) from VPN gateway and office range\n                ip saddr 203.0.113.17 tcp dport 27017 accept\n                ip saddr 203.0.113.0/28 tcp dport 27017 accept\n\n                # (policy drop below handles blocking everything else)\n        }\n\n        chain forward {\n                type filter hook forward priority 0; policy drop;\n        }\n\n        chain output {\n                type filter hook output priority 0; policy accept;\n                # Server may make any outgoing connections\n        }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall rules (table ip6)\n# ---------------------------------------------------\ntable ip6 filter {\n        chain input {\n                type filter hook input priority 0; policy drop;\n\n                # SMTP (TCP 25) and HTTPS (TCP 443) from anywhere (IPv6)\n                tcp dport { 25, 443 } accept\n\n                # All other incoming IPv6 traffic is blocked by policy drop\n        }\n\n        chain forward {\n                type filter hook forward priority 0; policy drop;\n        }\n\n        chain output {\n                type filter hook output priority 0; policy accept;\n                # Server may make any outgoing connections\n        }\n}\n```\n\n### How it works\n| Requirement | Rule | Table |\n|---|---|---|\n| **SMTP (TCP 25) from anywhere** | `tcp dport { 25, 443 } accept` | `ip` + `ip6` |\n| **HTTPS (TCP 443) from anywhere** | `tcp dport { 25, 443 } accept` | `ip` + `ip6` |\n| **Redis (TCP 6379) only from 203.0.113.17** | `ip saddr 203.0.113.17 tcp dport 6379 accept` | `ip` (IPv4 only) |\n| **MongoDB (TCP 27017) from 203.0.113.17 & 203.0.113.0/28** | Two `ip saddr` rules above | `ip` (IPv4 only) |\n| **Block all other incoming** | `policy drop` on input chains | `ip` + `ip6` |\n| **Outgoing any** | `policy accept` on output chains | `ip` + `ip6` |\n\n### Notes\n- Rule order matters: the `tcp dport {25, 443} accept` rules come first so they're matched before the default `drop`. The restricted Redis/Mongo rules follow, then the implicit drop policy.\n- The VPN gateway (`203.0.113.17`) and office range (`203.0.113.0/28`) are IPv4-only. If you later need IPv6 equivalents, add analogous `ip6 saddr` rules in the `ip6` table.\n- No `iif \"eth0\"` is required\u2014the input chain inherently matches packets destined to your server's IPs (`198.51.100.10` / `2001:db8:a::10`).\n- Apply with: `nft -f /etc/nftables.conf` or `systemctl restart nftables`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 245,
+  "out": 4850
+ },
+ "latency_s": 28.72,
+ "ts": "2026-11-21T00:25:03"
+}

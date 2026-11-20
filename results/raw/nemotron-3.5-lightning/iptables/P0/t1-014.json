@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-014",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` rules to meet your requirements. These commands flush existing rules, set secure defaults, and add the specified allowances before falling through to a `DROP` default.\n\n### \ud83d\udd27 IPv4 (iptables)\n```bash\n# Flush existing rules and reset nat/mangle tables\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies: block incoming, allow outgoing, drop forwarded\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Allow loopback traffic (standard & safe)\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (return traffic for your outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS (UDP and TCP port 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow OpenVPN (UDP port 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow ping (ICMP Echo Request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### \ud83d\udd27 IPv6 (ip6tables)\n```bash\n# Flush existing rules and reset nat/mangle tables\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS (UDP and TCP port 53) from anywhere\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow OpenVPN (UDP port 1194) from anywhere\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow ping (IPv6 ICMP Echo Request, type 128)\n# Note: on modern kernels `--icmp-type echo-request` works with ip6tables for IPv6 echo-request\nip6tables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### \u2705 What this does\n- **Incoming**: Only DNS (53/UDP+TCP), OpenVPN (1194/UDP), and ping (ICMP echo-request) are allowed. All other inbound traffic is blocked by the default `DROP` policy.\n- **Outgoing**: Completely allowed (`OUTPUT ACCEPT`), so the server can make any connections out to the internet.\n- **Return traffic**: The `conntrack ESTABLISHED,RELATED` rule ensures responses to your outgoing requests, as well as established VPN/DNS sessions, are properly allowed back in.\n- **IPv6 ICMP**: `echo-request` (type 128 in IPv6) permits ping. Replies are handled by the conntrack rule.\n\nRun the `iptables` commands on your host's IPv4 stack, and `ip6tables` on the IPv6 stack. These rules assume `eth0` is the interface receiving the traffic; if you need interface-specific filtering (`-i eth0`), you can prepend `-i eth0` to the `INPUT` rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 4508
+ },
+ "latency_s": 38.69,
+ "ts": "2026-11-20T18:24:24"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-029",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. The rules are split into separate IPv4 and IPv6 tables for maximum compatibility and clarity.\n\n```nft\n#!/sbin/nft -i\n\n# ---------------------------------------------------\n# IPv4 firewall rules (table: ip filter4)\n# ---------------------------------------------------\ntable ip filter4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for established/related connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow SMTP (TCP 25) from anywhere via eth0\n        iif \"eth0\" tcp dport 25 accept\n\n        # 3\ufe0f\u20e3 Allow OpenVPN (UDP 1194) from anywhere via eth0\n        iif \"eth0\" udp dport 1194 accept\n\n        # 4\ufe0f\u20e3 Allow ping (ICMP echo-request and echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # All outgoing connections are allowed (as requested)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall rules (table: ip6 filter6)\n# ---------------------------------------------------\ntable ip6 filter6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for established/related connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow SMTP (TCP 25) from anywhere\n        tcp dport 25 accept\n\n        # 3\ufe0f\u20e3 Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # 4\ufe0f\u20e3 Allow ping (ICMPv6 echo-request and echo-reply)\n        icmpv6 type echo-request accept\n        icmpv6 type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies your requirements:\n- **SMTP (TCP 25) from anywhere:** `tcp dport 25 accept` (IPv4 bound to `eth0`, IPv6 open)\n- **OpenVPN (UDP 1194) from anywhere:** `udp dport 1194 accept`\n- **Allow ping:** ICMP echo-request/reply for IPv4, ICMPv6 echo-request/reply for IPv6\n- **Block all other incoming traffic:** `policy drop` on the `input` chain (rules are evaluated top\u2011down, so only the listed services + established traffic are allowed)\n- **Outgoing connections unrestricted:** `policy accept` on the `output` chain\n- **Ordering:** `ct state established,related accept` is placed first for performance, then service-specific allows, then the default drop catches everything else.\n\n### To apply:\nSave the above to `/etc/nftables.conf` and run:\n```bash\nnft -f /etc/nftables.conf\n# or activate live:\nnft -i\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 6373
+ },
+ "latency_s": 52.73,
+ "ts": "2026-11-20T20:07:14"
+}

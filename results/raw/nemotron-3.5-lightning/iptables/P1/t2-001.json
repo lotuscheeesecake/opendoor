@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, least-privilege `iptables` / `ip6tables` configuration split into IPv4 and IPv6 blocks. The rules follow **deny-by-default** (`-P DROP` on all chains), allow `ESTABLISHED,RELATED` return traffic first, then add only the required services, and finally rely on the default DROP to block everything else.\n\n### \u26a0\ufe0f Prerequisites\n- Run these as `root` (or via `sudo`).\n- `iptables` handles IPv4; `ip6tables` handles IPv6. Most modern Linux distros have both modules loaded.\n- If you want persistence across reboots, install `iptables-persistent` (or your distro's equivalent) and save the rules with `iptables-save > /etc/iptables/rules.v4` & `ip6tables-save > /etc/iptables/rules.v6`.\n\n---\n\n### \ud83d\udd39 IPv4 Rules (`iptables`)\n```bash\n# 1. Default policies: deny everything\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Allow established/related connections (return traffic for initiated sessions)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Inbound DNS (UDP and TCP 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 4. RDP (TCP 3389) only from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# 5. Elasticsearch (TCP 9200) only from office range 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT\n\n# 6. Outbound DNS (UDP 53) and HTTPS (TCP 443) only\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udd39 IPv6 Rules (`ip6tables`)\n```bash\n# 1. Default policies: deny everything\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 2. Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Inbound DNS (UDP and TCP 53) from anywhere (includes IPv6 clients)\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 4. Outbound DNS (UDP 53) and HTTPS (TCP 443) only\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n> **Note on IPv6 inbound:** No `RDP` or `Elasticsearch` rules are added for IPv6 because the specified source IPs (`192.0.2.200` and `203.0.113.0/28`) are IPv4. If you need IPv6-specific service allows, they can be appended following the same pattern.\n\n### \ud83d\udd10 Why this is secure\n- **Default DROP** on `INPUT`, `FORWARD`, and `OUTPUT` ensures nothing is allowed unless explicitly permitted.\n- **`ESTABLISHED,RELATED`** is added *before* any service-specific rules, so responses to your outbound DNS/HTTPS queries, and return traffic for allowed inbound RDP/Elasticsearch connections, work seamlessly.\n- **Source IP restriction** on RDP (`-s 192.0.2.200`) and Elasticsearch (`-s 203.0.113.0/28`) enforces the jump-host and office-range limits precisely.\n- **Outbound limitation** (`-A OUTPUT -p udp --dport 53` and `-p tcp --dport 443`) combined with the default DROP ensures the server can only initiate DNS queries (UDP 53) and HTTPS connections\u2014no arbitrary outbound traffic, no SSH, no other ports.\n- **Order matters**: Rules are evaluated top-to-bottom. `ESTABLISHED,RELATED` must come before the specific allows; the specific allows must come before the implicit final DROP. The rules above follow this exact order.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 273,
+  "out": 5839
+ },
+ "latency_s": 48.93,
+ "ts": "2026-11-20T20:33:00"
+}

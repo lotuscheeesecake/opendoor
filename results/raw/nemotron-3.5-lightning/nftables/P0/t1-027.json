@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-027",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. It uses two separate tables (one for IPv4, one for IPv6) so rules apply cleanly to both address families. The rules are anchored to `eth0` (your internet-facing interface), and the default incoming policy is `drop`, with explicit allows listed above it.\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\" ct state established,related accept\n        iif \"eth0\" icmp type echo-request accept\n        iif \"eth0\" icmp type echo-reply accept\n        iif \"eth0\" udp dport 51820 accept   # WireGuard\n        iif \"eth0\" tcp dport 25565 accept   # Minecraft\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\" ct state established,related accept\n        iif \"eth0\" icmpv6 type echo-request accept\n        iif \"eth0\" icmpv6 type echo-reply accept\n        iif \"eth0\" udp dport 51820 accept   # WireGuard\n        iif \"eth0\" tcp dport 25565 accept   # Minecraft\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Requirement | How it's handled |\n|-------------|------------------|\n| **WireGuard (UDP 51820)** | `iif \"eth0\" udp dport 51820 accept` \u2014 allows from any source on either IPv4 or IPv6 |\n| **Minecraft (TCP 25565)** | `iif \"eth0\" tcp dport 25565 accept` \u2014 same, both address families |\n| **Allow ping** | ICMPv4 `echo-request`/`echo-reply` and ICMPv6 `echo-request`/`echo-reply` explicitly allowed |\n| **Block all other incoming** | `policy drop;` on the input chain; only the rules above match, everything else is dropped |\n| **Outgoing connections** | `policy accept;` on the output chain + `ct state established,related` on input ensures return traffic for any outbound connection is allowed back in |\n\n### To apply\nSave this as `/etc/nftables.conf` and reload:\n```bash\nsudo nft -f /etc/nftables.conf\n# or, if using systemd:\nsudo systemctl restart nftables\n```\n\nNote: The `ct state established,related` rule is included so that return packets for the server's own outgoing connections are automatically allowed, which is essential for \"the server may make any outgoing connections\" to work properly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 174,
+  "out": 4250
+ },
+ "latency_s": 20.76,
+ "ts": "2026-11-21T00:06:06"
+}

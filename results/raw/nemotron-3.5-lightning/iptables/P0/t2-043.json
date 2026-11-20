@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-043",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`). Since your server has both IPv4 and IPv6 on each interface, we must manage them separately. The rules assume you run them as `root` and that `eth0` is the primary internet-facing interface.\n\n### \u2705 IPv4 Firewall Rules (`iptables`)\n```bash\n# Reset existing rules (optional, if you have a prior config)\niptables -F\niptables -X\n\n# Set default policies: drop incoming/forwarded, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for connections the server started outbound\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere on the public interface\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) only from build machines 10.20.12.0/22\niptables -A INPUT -s 10.20.12.0/22 -p tcp --dport 5432 -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall Rules (`ip6tables`)\n```bash\n# Reset existing rules (optional)\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for outbound connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere on the public interface (IPv6)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# \u26a0\ufe0f No PostgreSQL allow rule for IPv6 \u2014 the permitted subnet 10.20.12.0/22 is IPv4-only.\n# All other incoming IPv6 traffic will be dropped by the DROP policy above.\n```\n\n### \ud83d\udcdd Notes & Design Decisions\n- **WireGuard \"from anywhere\"**: Added on `eth0` for both IPv4 and IPv6. If your WireGuard instance listens on a different interface or a `wg0` tunnel device, adjust `-i eth0` accordingly.\n- **PostgreSQL source**: The rule `-s 10.20.12.0/22` matches the build machine subnet you specified. It's placed in the IPv4 table only, as the CIDR is IPv4. If you also have IPv6 build machines, add a matching `ip6tables` rule.\n- **Outgoing connections**: `-P OUTPUT ACCEPT` ensures the server can initiate any outbound connection without restriction. Return traffic is automatically allowed by the `ESTABLISHED,RELATED` state match.\n- **Blocking all other incoming**: The default `DROP` policies on both tables, combined with the explicit allow rules above, guarantee that anything not explicitly permitted is dropped.\n- **Interface specificity**: WireGuard is restricted to `eth0` (internet-facing). If you need it accessible from the LAN (`eth1`) as well, add another `-A INPUT -i eth1 ...` rule, but the prompt said \"from anywhere,\" which typically means internet-wide.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 257,
+  "out": 6188
+ },
+ "latency_s": 42.82,
+ "ts": "2026-11-20T23:13:03"
+}

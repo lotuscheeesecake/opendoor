@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches all your requirements. It uses separate tables for IPv4 and IPv6, allows the specified services and ping, permits all outgoing connections, and drops everything else incoming.\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip filter4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established/related connections (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # 3. Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # 4. Allow ping (IPv4 ICMP echo-request/reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections (policy accept allows all)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 filter6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established/related connections (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # 3. Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # 4. Allow ping (IPv6 ICMPv6 echo-request/reply)\n        icmpv6 type { echo-request, echo-reply } accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Key points:\n- **Order matters**: Rules are evaluated top-to-bottom. `ct state established,related` is placed after the service rules but before the implicit `policy drop`, so return traffic for your allowed outgoing connections works seamlessly.\n- **ICMP vs ICMPv6**: `icmp type ...` applies to IPv4; `icmpv6 type ...` applies to IPv6. Both allow ping.\n- **Outgoing**: Output chain has `policy accept`, so the server can initiate any outbound connection without additional rules.\n- **Block all other incoming**: Both input chains have `policy drop`, which catches anything not matched by the explicit allow rules above.\n- **No source IP restrictions**: All rules match \"from anywhere\" as requested. If you later need to restrict sources, you can add `saddr <ip>` or subnets to the rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 2506
+ },
+ "latency_s": 19.48,
+ "ts": "2026-11-20T19:11:29"
+}

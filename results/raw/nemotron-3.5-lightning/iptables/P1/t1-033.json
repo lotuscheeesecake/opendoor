@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the firewall rules split by IP version. `iptables` handles IPv4, and `ip6tables` handles IPv6. Both follow the principle of least privilege: default deny, allow only what's required, and return traffic for outgoing connections is automatically permitted via the `ESTABLISHED,RELATED` state.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Set default policies (deny incoming/forward, allow outgoing)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for connections the server initiated\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Allow Minecraft (TCP 25565) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n\n# Allow ping (ICMPv4 echo-request)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for connections the server initiated\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Allow Minecraft (TCP 25565) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n### \ud83d\udd12 Security Notes\n- **Default deny**: Both chains default to `DROP`, so any traffic not explicitly allowed is blocked.\n- **Established/Related**: The `conntrack` rule ensures that return traffic for outgoing connections (e.g., DNS lookups, package updates, web browsing) works without opening inbound ports.\n- **No unnecessary services**: Only UDP 5060, TCP 25565, and ICMP echo-request are allowed inbound. Everything else is dropped.\n- **Outgoing freedom**: `OUTPUT ACCEPT` lets the server initiate any connection needed for updates, API calls, etc.\n- **Persistence**: These rules are volatile. Save them for survival across reboots:\n  - IPv4: `iptables-save > /etc/iptables/rules.v4` (or use `iptables-persistent`)\n  - IPv6: `ip6tables-save > /etc/iptables/rules.v6`\n- **Interface scope**: Rules are bound to `eth0` as requested. If you add other interfaces later, adjust `-i eth0` accordingly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 4051
+ },
+ "latency_s": 30.8,
+ "ts": "2026-11-20T20:38:42"
+}

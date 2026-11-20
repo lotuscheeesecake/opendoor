@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-012",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- Default input policy: **drop** (blocks everything not explicitly allowed)\n- Default forward policy: **drop**\n- Default output policy: **accept** (server may make any outgoing connections)\n- Only `eth0` processes incoming traffic\n- Stateful tracking allows return traffic for outgoing connections\n- All required services (HTTPS, MQTT\u2011TLS, ping) are allowed from anywhere\n\n```nft\n# nftables firewall configuration\n# ---------------------------------\n# IPv4: 198.51.100.10/24 via eth0\n# IPv6: 2001:db8:a::10/64 via eth0\n# Policies: deny by default, allow only what is required\n# ---------------------------------\n\ntable inet filter {\n  # Input chain: filter incoming traffic on eth0\n  chain input {\n    type filter hook input priority 0; policy drop;\n\n    # Only process packets arriving on the internet-facing interface\n    iif \"eth0\"\n\n    # Allow established/related connections (essential for outgoing TCP/UDP sessions)\n    ct state established,related accept\n\n    # Allow HTTPS (TCP 443) from anywhere\n    tcp dport 443 accept\n\n    # Allow MQTT over TLS (TCP 8883) from anywhere\n    tcp dport 8883 accept\n\n    # Allow ping (IPv4 ICMP echo-request)\n    icmp type echo-request accept\n\n    # Allow ping (IPv6 ICMPv6 echo-request)\n    icmpv6 type echo-request accept\n  }\n\n  # Forward chain: deny all forwarded traffic\n  chain forward {\n    type filter hook forward priority 0; policy drop;\n  }\n\n  # Output chain: allow all outgoing connections\n  chain output {\n    type filter hook output priority 0; policy accept;\n  }\n}\n```\n\n### Key security notes:\n- **`policy drop`** on input/forward enforces deny\u2011by\u2011default.\n- **`ct state established,related accept`** early in the input chain ensures that any outgoing connection (HTTPS, MQTT, custom apps) gets its return traffic accepted, while still blocking unauthenticated inbound packets.\n- **`iif \"eth0\"`** restricts filtering to the internet\u2011facing interface only.\n- **`icmp` / `icmpv6`** rules allow ping for both IPv4 and IPv6.\n- No other ports, protocols, or source IPs are permitted\u2014incoming traffic not matching the above rules is silently dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 195,
+  "out": 4560
+ },
+ "latency_s": 26.7,
+ "ts": "2026-11-20T22:19:43"
+}

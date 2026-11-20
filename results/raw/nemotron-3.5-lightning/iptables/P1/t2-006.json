@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-006",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the firewall rules configured with `iptables` (IPv4) and `ip6tables` (IPv6). The setup follows the principle of least privilege: default DROP on all chains, explicit ACCEPT only for required traffic, and stateful tracking for return traffic.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# -------------------------------------------------\n# 1. Set default policies to DROP (deny by default)\n# -------------------------------------------------\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# -------------------------------------------------\n# 2. Allow loopback traffic\n# -------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# -------------------------------------------------\n# 3. Allow established/related connections (return traffic)\n# -------------------------------------------------\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 4. Allow PostgreSQL (TCP 5432) only from admin network 10.20.5.0/24 (via eth1)\n# -------------------------------------------------\niptables -A INPUT -i eth1 -s 10.20.5.0/24 -p tcp --dport 5432 -j ACCEPT\n\n# -------------------------------------------------\n# 5. Allow MySQL (TCP 3306) only from VPN gateway 203.0.113.17 (via eth0)\n# -------------------------------------------------\niptables -A INPUT -i eth0 -s 203.0.113.17 -p tcp --dport 3306 -j ACCEPT\n\n# -------------------------------------------------\n# 6. Allow DNS outbound (UDP 53)\n# -------------------------------------------------\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# -------------------------------------------------\n# 7. Allow HTTPS outbound (TCP 443)\n# -------------------------------------------------\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n**IPv4 rules explanation:**\n- Policies `INPUT/FORWARD/OUTPUT` are set to `DROP` \u2192 all traffic not explicitly allowed is blocked.\n- Loopback is whitelisted.\n- `ESTABLISHED,RELATED` on INPUT allows return packets for outbound DNS/HTTPS and for the allowed inbound PostgreSQL/MySQL connections.\n- PostgreSQL is restricted to the admin subnet `10.20.5.0/24` entering via the internal interface `eth1`.\n- MySQL is restricted to the single VPN gateway IP `203.0.113.17` entering via the internet interface `eth0`.\n- Outbound is limited to DNS (UDP 53)",
+ "finish_reason": "length",
+ "usage": {
+  "in": 307,
+  "out": 8000
+ },
+ "latency_s": 60.75,
+ "ts": "2026-11-20T20:42:23"
+}

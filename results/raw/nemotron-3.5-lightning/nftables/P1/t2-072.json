@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- Default input policy: `drop` (block everything not explicitly allowed)\n- Stateful tracking: established/related connections are allowed so outgoing work returns\n- Only two inbound services are open: RDP from the jump host, PostgreSQL from the partner network\n- All other incoming traffic (including all IPv6 inbound) is dropped by default\n- Outgoing connections are unrestricted\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 Firewall Rules (table ipv4)\n# ---------------------------------------------------\ntable ipv4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow RDP (TCP 3389) only from the jump host\n        ip saddr 192.0.2.200 tcp dport 3389 accept\n\n        # 3\ufe0f\u20e3 Allow PostgreSQL (TCP 5432) only from the partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 5432 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 Firewall Rules (table ipv6)\n# ---------------------------------------------------\ntable ipv6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for outbound connections\n        ct state established,related accept\n\n        # No specific inbound rules are defined \u2192 all other IPv6 inbound is dropped\n        # by the default policy. If you need to allow specific IPv6 services later,\n        # add them above this comment.\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to apply\nSave the above to `/etc/nftables.conf` and reload:\n```bash\nnft -f /etc/nftables.conf\n# or\nsystemctl restart nftables\n```\n\n### Rule summary\n| Direction | Protocol | Source | Destination Port | Action |\n|-----------|----------|--------|------------------|--------|\n| Inbound   | TCP      | 192.0.2.200 | 3389 | Accept (RDP) |\n| Inbound   | TCP      | 192.0.2.0/25 | 5432 | Accept (PostgreSQL) |\n| Inbound   | \u2014        | \u2014      | \u2014                | Drop (default) |\n| Outbound  | \u2014        | \u2014      | \u2014                | Accept |\n\nThis configuration ensures that only the explicitly required services are reachable, all other inbound traffic is rejected, and the server retains full outbound capability.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 233,
+  "out": 4251
+ },
+ "latency_s": 25.23,
+ "ts": "2026-11-20T22:27:12"
+}

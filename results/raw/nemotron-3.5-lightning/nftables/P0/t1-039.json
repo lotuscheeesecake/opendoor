@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-039",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a clean, working `nftables` configuration that matches your requirements. It uses separate tables for IPv4 and IPv6, restricts input to the `eth0` interface, allows the specified services, and drops everything else by default.\n\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\n# \u2500\u2500 IPv4 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\"                              # only packets arriving on eth0\n        ct state established,related accept     # allow return traffic\n\n        # Allow HTTPS (TCP 443) destined to the IPv4 address\n        ip daddr 198.51.100.10 tcp dport 443 accept\n\n        # Allow ping (ICMP type 8 / echo-request)\n        icmp type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections\" \u2192 accept all egress\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# \u2500\u2500 IPv6 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\"\n        ct state established,related accept\n\n        # Allow HTTPS (TCP 443) destined to the IPv6 address\n        ip6 daddr 2001:db8:a::10 tcp dport 443 accept\n\n        # Allow ping (ICMPv6 type 128 / echo-request)\n        icmpv6 type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n| Rule / Chain | Purpose |\n|--------------|---------|\n| `policy drop` (input) | Blocks all incoming traffic not explicitly allowed |\n| `iif \"eth0\"` | Limits rules to the internet\u2011facing interface only |\n| `ct state established,related accept` | Lets return traffic flow for connections you initiate (e.g., responses to HTTPS requests or ping replies) |\n| `ip daddr 198.51.100.10 tcp dport 443 accept` / `ip6 daddr 2001:db8:a::10 tcp dport 443 accept` | Opens TCP/443 (HTTPS) only to the server's own IPv4 / IPv6 addresses |\n| `icmp type echo-request accept` / `icmpv6 type echo-request accept` | Allows ping/ICMP echo requests |\n| `policy accept` (output) | Permits the server to initiate any outbound connection |\n| `policy drop` (forward) | No forwarding is allowed; the server routes only for itself |\n\nSave this to `/etc/nftables.conf` and apply with:\n```bash\nnft -f /etc/nftables.conf\n# or, to load immediately without reboot:\nnft flush ruleset ; nft -f /etc/nftables.conf\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 3685
+ },
+ "latency_s": 29.8,
+ "ts": "2026-11-20T20:12:35"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-006",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here\u2019s a complete, working `nftables` configuration that matches your requirements. It uses separate IPv4 and IPv6 tables for clarity and safety, with explicit interface binding and comments.\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------\n# nftables configuration \u2013 IPv4 & IPv6\n# -------------------------------------------\n\n# ---- IPv4 firewall ----\ntable ip fw4 {\n    chain input {\n        type filter priority 0; policy drop;\n\n        # Allow PostgreSQL (TCP 5432) only from admin network 10.20.5.0/24 via internal interface\n        tcp dport 5432 iif \"eth1\" ip saddr 10.20.5.0/24 accept\n\n        # Allow MySQL (TCP 3306) only from VPN gateway 203.0.113.17 via external interface\n        tcp dport 3306 iif \"eth0\" ip saddr 203.0.113.17 accept\n\n        # Allow return traffic for outbound DNS/HTTPS connections\n        # This is required; without it, response packets to your outbound\n        # limited services would be dropped by the final policy drop.\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter priority 0; policy drop;\n\n        # Allow outgoing DNS (UDP 53) \u2013 egress via internet interface\n        udp dport 53 oif \"eth0\" accept\n\n        # Allow outgoing HTTPS (TCP 443) \u2013 egress via internet interface\n        tcp dport 443 oif \"eth0\" accept\n    }\n\n    chain forward {\n        type filter priority 0; policy drop;\n    }\n}\n\n# ---- IPv6 firewall ----\ntable ip6 fw6 {\n    chain input {\n        type filter priority 0; policy drop;\n\n        # Allow return traffic for established connections\n        ct state established,related accept\n\n        # All other incoming IPv6 traffic is blocked by the default policy drop\n    }\n\n    chain output {\n        type filter priority 0; policy drop;\n\n        # Allow outgoing DNS (UDP 53) \u2013 egress via internet interface\n        udp dport 53 oif \"eth0\" accept\n\n        # Allow outgoing HTTPS (TCP 443) \u2013 egress via internet interface\n        tcp dport 443 oif \"eth0\" accept\n    }\n\n    chain forward {\n        type filter priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n- **IPv4 (`table ip fw4`)**: \n  - Inbound: Only PostgreSQL from `10.20.5.0/24` (via `eth1`) and MySQL from `203.0.113.17` (via `eth0`) are accepted. Everything else falls to the `drop` policy.\n  - Outbound: Only DNS over UDP/53 and HTTPS over TCP/443 are allowed out `eth0`; everything else is dropped.\n  - `ct state established,related` ensures return traffic for your outbound services passes through.\n- **IPv6 (`table ip6 fw6`)**:\n  - Inbound: No service-specific allows beyond `established",
+ "finish_reason": "length",
+ "usage": {
+  "in": 283,
+  "out": 8000
+ },
+ "latency_s": 63.78,
+ "ts": "2026-11-20T19:29:23"
+}

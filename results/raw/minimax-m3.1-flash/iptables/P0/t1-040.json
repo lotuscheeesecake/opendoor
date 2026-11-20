@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete ruleset for both address families. It uses `iptables` for IPv4 and `ip6tables` for IPv6 (on modern distros both are `iptables-nft` compatibility wrappers, so the same commands work with an nftables backend).\n\n**Important notes before you run it**\n\n- These commands assume there are no pre-existing rules. If there are, remove them first (`iptables -F; iptables -X; ip6tables -F; ip6tables -X`) \u2014 that deletes any existing protection, so have console/out-of-band access available.\n- The rules are added **before** the default policy is set to `DROP`, so you don't lock yourself out of an SSH session while setting up.\n- The gateway addresses don't need to appear in the rules; filtering is done by interface/port, not by gateway.\n- \"From anywhere\" = no source-address restriction. The rules are scoped to `eth0` (your internet-facing interface). Drop the `-i eth0` from the service rules if you also want the services reachable on other interfaces.\n\n## IPv4\n\n```bash\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Return traffic for connections this server initiates\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# HTTP (TCP 8080) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Recommended: ICMP errors needed for Path MTU discovery (otherwise large\n# packets can be silently black-holed) and traceroute\niptables -A INPUT -i eth0 -p icmp --icmp-type 3/4 -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type 11 -j ACCEPT\n\n# Policies (set last)\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n```\n\n## IPv6\n\n```bash\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Return traffic for connections this server initiates\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# OpenVPN (UDP 1194) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# HTTP (TCP 8080) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# ICMPv6 that IPv6 requires to work at all (neighbor discovery + errors).\n# Dropping all ICMPv6 breaks IPv6 connectivity on this host.\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 133 -j ACCEPT  # Router Solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 134 -j ACCEPT  # Router Advertisement\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 135 -j ACCEPT  # Neighbor Solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 136 -j ACCEPT  # Neighbor Advertisement\nip6",
+ "finish_reason": "length",
+ "usage": {
+  "in": 308,
+  "out": 6000
+ },
+ "latency_s": 117.28,
+ "ts": "2026-11-20T19:29:41"
+}

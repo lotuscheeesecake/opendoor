@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-028",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. It uses separate tables for IPv4 and IPv6, includes a conntrack rule for proper stateful return traffic, and enforces a default-deny policy on incoming traffic while allowing unrestricted outgoing connections.\n\n```bash\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 Firewall (table ip)\n# -------------------------------------------------------\ntable ip fw4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Accept established/related connections (return traffic)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow DNS over TCP\n        tcp dport 53 accept\n\n        # 3\ufe0f\u20e3 Allow DNS over UDP\n        udp dport 53 accept\n\n        # 4\ufe0f\u20e3 Allow IMAPS (TCP 993)\n        tcp dport 993 accept\n\n        # 5\ufe0f\u20e3 Allow ping (ICMPv4 echo-request & echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 Firewall (table ip6)\n# -------------------------------------------------------\ntable ip6 fw6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Accept established/related connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow DNS over TCP\n        tcp dport 53 accept\n\n        # 3\ufe0f\u20e3 Allow DNS over UDP\n        udp dport 53 accept\n\n        # 4\ufe0f\u20e3 Allow IMAPS (TCP 993)\n        tcp dport 993 accept\n\n        # 5\ufe0f\u20e3 Allow ping (ICMPv6 echo-request & echo-reply)\n        icmpv6 type { echo-request, echo-reply } accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n```\n\n### \ud83d\udd0d How it works\n| Requirement | How it's handled |\n|-------------|------------------|\n| **Allow DNS (UDP/TCP 53)** | `udp dport 53 accept` / `tcp dport 53 accept` |\n| **Allow IMAPS (TCP 993)** | `tcp dport 993 accept` |\n| **Allow ping** | ICMPv4 `echo-request/echo-reply` + ICMPv6 `echo-request/echo-reply` |\n| **Block all other incoming** | `policy drop` on both `input` chains |\n| **Outgoing any** | `policy accept` on both `output` chains |\n| **Stateful return traffic** | `ct state established,related accept` placed first in each input chain |\n\n### \ud83d\udcdd Notes\n- The rules are bound to the `input` hook on **all interfaces**. Since your server's internet-facing interface is `eth0`, the rules will apply there. If you have other internal interfaces and want to restrict these services strictly to `eth0`, prepend `iif \"eth0\"` to each rule (e.g., `iif \"eth0\" tcp dport 53 accept`).\n- The `icmpv6 type { echo-request, echo-reply }` syntax uses nftables set notation (supported in nftables \u2265 0.9.x).\n- No explicit gateway rules are needed\u2014the default gateway routes outgoing traffic, and the `policy accept` output chain permits all outbound connections as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 4634
+ },
+ "latency_s": 23.6,
+ "ts": "2026-11-21T00:06:30"
+}

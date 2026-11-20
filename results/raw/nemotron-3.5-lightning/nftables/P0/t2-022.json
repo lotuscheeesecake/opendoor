@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-022",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, minimal `nftables` configuration that enforces all of your requirements across both IPv4 and IPv6. It uses two separate tables (`ip` for IPv4, `ip6` for IPv6), includes connection tracking for proper return\u2011traffic handling, and drops everything not explicitly allowed.\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 firewall (table ip)\n# -------------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for established connections\n        ct state established,related accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # 3. Allow Prometheus node exporter (TCP 9100) only from VPN gateway\n        ip saddr 203.0.113.17 tcp dport 9100 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow return traffic for established connections\n        ct state established,related accept\n\n        # 2. Allow outbound DNS (UDP 53)\n        udp dport 53 accept\n\n        # 3. Allow outbound HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall (table ip6)\n# -------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for established connections\n        ct state established,related accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere (IPv6)\n        tcp dport 443 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow return traffic for established connections\n        ct state established,related accept\n\n        # 2. Allow outbound DNS (UDP 53) over IPv6\n        udp dport 53 accept\n\n        # 3. Allow outbound HTTPS (TCP 443) over IPv6\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies each requirement\n| Requirement | How it's enforced |\n|-------------|-------------------|\n| **Allow HTTPS (TCP 443) from anywhere** | `tcp dport 443 accept` in both `ip filter input` and `ip6 filter input` |\n| **Allow Prometheus (TCP 9100) only from VPN gateway 203.0.113.17** | `ip saddr 203.0.113.17 tcp dport 9100 accept` in the IPv4 table only; IPv6 input has no such rule, so it falls through to the default `drop` policy |\n| **Block all other incoming traffic (IPv4 + IPv6)** | `policy drop` on both input chains; any traffic not matching the above rules is dropped |\n| **Outgoing limited to DNS (UDP 53) and HTTPS (TCP 443)** | Output chain first accepts `ct state established,related` (so responses to your allowed outbound flows return), then explicitly allows `udp dport 53` and `tcp dport 443`; everything else hits `policy drop` |\n\n### Notes\n- Place this file at `/etc/nftables.conf` and reload with `nft -f /etc/nftables.conf` (or `systemctl restart nftables`).\n- The `ct state established,related` rules are essential: without them, DNS responses and HTTPS return traffic would be blocked because the outbound rules only match packets *originating* from the server with destination ports 53/443.\n- If your VPN gateway also has an IPv6 address, you can add a matching rule in the `ip6` table; as specified, the Prometheus allow\u2011list is IPv4\u2011only.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 214,
+  "out": 4220
+ },
+ "latency_s": 29.42,
+ "ts": "2026-11-20T19:21:09"
+}

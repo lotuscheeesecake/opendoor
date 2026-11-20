@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-001",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` and `ip6tables` rulesets configured for your server. They follow the **principle of least privilege**: default deny, explicit allows only for required services, and full outbound freedom.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# 1. Flush existing rules and reset chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# 2. Default policies: deny inbound/forward, allow outbound\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Allow ping (ICMP echo-request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 7. Explicit catch-all drop (redundant with policy DROP, but clarifies intent)\niptables -A INPUT -j DROP\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Flush existing rules and reset chains\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# 2. Default policies: deny inbound/forward, allow outbound\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow loopback interface\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow return traffic for connections the server initiated outbound\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -p ipv6icmp --icmpv6-type echo-request -j ACCEPT\n\n# 7. Explicit catch-all drop\nip6tables -A INPUT -j DROP\n```\n\n### \ud83d\udd12 Security Notes\n- **Deny by default**: Both chains default to `DROP`. Only the explicitly listed rules above allow traffic in.\n- **Least privilege**: Only HTTPS (443) and ping (ICMP) are allowed inbound. Everything else is blocked.\n- **Outbound freedom**: `OUTPUT ACCEPT` policy + the `ESTABLISHED,RELATED` conntrack rule ensures the server can make any outgoing connection, and response traffic is automatically allowed back in.\n- **Loopback**: Essential for local services and package management; explicitly allowed.\n- **IPv4 vs IPv6**: `iptables` handles IPv4 (`198.51.100.10`), `ip6tables` handles IPv6 (`2001:db8:a::10`). Run both sets on the server.\n- **No forwarding**: `FORWARD DROP` ensures the server doesn't route traffic for others (good for a single host).\n- **Rate-limiting** (optional but recommended for production): You may want to add `-m limit` rules for ICMP to prevent abuse, but the above meets your exact requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 3995
+ },
+ "latency_s": 35.87,
+ "ts": "2026-11-20T20:32:11"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-017",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete, minimal** `nftables` configuration that satisfies all of the requirements you listed.  \nSave it to `/etc/nftables.conf` (or wherever your distribution expects the nftables config) and reload it with `nft -f /etc/nftables.conf` or `systemctl restart nftables`.\n\n```nft\n#!/usr/sbin/nft -f\n\n# ------------------------------------------------------------\n# 1.  Flush any existing rules (useful when re\u2011loading the file)\n# ------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------\n# 2.  Create a single table that works for both IPv4 & IPv6\n# ------------------------------------------------------------\ntable inet filter {\n    # --------------------------------------------------------\n    # 3.  Chains\n    # --------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow traffic on the loopback interface\n        iif lo accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow ICMP (IPv4) \u2013 ping\n        ip protocol icmp accept\n        # Allow ICMPv6 (IPv6) \u2013 ping\n        ip6 nexthdr icmpv6 accept\n\n        # Allow HTTP on TCP port 8080\n        tcp dport 8080 accept\n\n        # Allow WireGuard (UDP 51820)\n        udp dport 51820 accept\n\n        # All other inbound traffic is dropped by the default policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules \u2013 drop everything\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # All outbound traffic is allowed\n    }\n}\n```\n\n### How it works\n\n| Requirement | Rule | Explanation |\n|-------------|------|-------------|\n| **Allow HTTP on port 8080 (TCP)** | `tcp dport 8080 accept` | Matches any TCP packet whose destination port is 8080 and accepts it. |\n| **Allow WireGuard (UDP 51820)** | `udp dport 51820 accept` | Matches any UDP packet whose destination port is 51820 and accepts it. |\n| **Allow ping** | `ip protocol icmp accept` and `ip6 nexthdr icmpv6 accept` | Accepts ICMP (IPv4) and ICMPv6 packets, which are used by the `ping` command. |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain | Any packet that does not match an earlier rule is dropped. |\n| **Allow all outgoing connections** | `policy accept` on the `output` chain | No restrictions on outbound traffic. |\n| **Allow established/related connections** | `ct state established,related accept` | Keeps existing connections (e.g., responses to outbound requests) alive. |\n| **Allow loopback traffic** | `iif lo accept` | Keeps local services (e.g., `localhost`) working. |\n\n### Notes\n\n* The table is declared as `inet`, so it automatically handles both IPv4 and IPv6 traffic.\n* The default policy on the `input` chain is `drop`, which satisfies \u201cblock all other incoming traffic\u201d.\n* If you later need to add more services, simply insert additional `accept` rules before the end of the `input` chain.\n* Reload the configuration with `nft -f /etc/nftables.conf` or restart the nftables service.  \n  Verify with `nft list ruleset` to see the active rules.\n\nFeel free to tweak the rule order or add logging as needed. Happy networking!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 205,
+  "out": 916
+ },
+ "latency_s": 1.52,
+ "ts": "2026-11-20T19:28:10"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-017",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `nftables` configuration that satisfies all the stated requirements. The rules are split into IPv4 and IPv6 tables. \n\n- **Input**: Drops everything by default, then allows established/related traffic, HTTPS from any source, Prometheus (TCP 9100) only from `10.20.0.0/16`, and PostgreSQL (TCP 5432) only from `203.0.113.0/28`.\n- **Output**: Drops everything by default, allows established/related return traffic, and only permits DNS (UDP/TCP 53) and HTTPS (TCP 443) initiated from the server.\n- **IPv6**: HTTPS is allowed from anywhere; the IPv4\u2011specific Prometheus and PostgreSQL source ranges are not applied to IPv6 since the requirements only specify them for IPv4.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables firewall configuration\n\n# -------------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------------\ntable ip firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established and related connections (return traffic)\n        ct state established,related accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # 3. Allow Prometheus node exporter (TCP 9100) only from office LAN 10.20.0.0/16\n        ip saddr 10.20.0.0/16 tcp dport 9100 accept\n\n        # 4. Allow PostgreSQL (TCP 5432) only from office's public range 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 5432 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow established and related connections (return traffic)\n        ct state established,related accept\n\n        # 2. Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 3. Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------------\ntable ip6 firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow HTTPS (TCP 443) from anywhere (IPv6)\n        tcp dport 443 accept\n\n        # Note: Prometheus (TCP 9100) and PostgreSQL (TCP 5432) rules are\n        # IPv4-specific per the requirements; no IPv6 source ranges were\n        # specified for those services.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n**Key points:**\n- Rules are evaluated top\u2011to\u2011bottom; `ct state established,related` must come before port\u2011specific allows to permit return traffic for outbound DNS/HTTPS.\n- The `policy drop` at the end of each chain ensures \"block all other\" behavior.\n- Source\u2011address filters (`ip saddr`) for Prometheus and PostgreSQL match the exact IPv4 ranges you provided, regardless of which interface the traffic arrives on.\n- IPv6 input/output follow the same allow\u2011list logic, with HTTPS permitted globally and all other traffic dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 305,
+  "out": 7333
+ },
+ "latency_s": 54.71,
+ "ts": "2026-11-21T00:19:45"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-077",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17.\n- Allow SNMP (UDP 161) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration based on your requirements. The rules are split into separate IPv4 and IPv6 tables for clarity and correctness. The input chain defaults to `drop`, so any traffic not explicitly allowed is blocked.\n\n### `nftables` configuration (`/etc/nftables.conf` or runtime via `nft -f`)\n\n```nft\n#!/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip firewall4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # 2) Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # 3) Allow SSH (TCP 22) only from VPN gateway 203.0.113.17\n        tcp dport 22 ip saddr 203.0.113.17 accept\n\n        # 4) Allow SNMP (UDP 161) only from admin network 10.20.5.0/24\n        udp dport 161 ip saddr 10.20.5.0/24 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections (default ACCEPT)\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 firewall6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # 2) Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # SSH is not permitted from arbitrary IPv6 sources.\n        # The rule allowing SSH is IPv4-only (203.0.113.17), so IPv6 SSH\n        # connections are blocked by the default drop policy.\n\n        # 3) Allow SNMP (UDP 161) only from admin network 10.20.5.0/24\n        # This is an IPv4 network; it will not match IPv6 packets.\n        # If you need IPv6 SNMP from a specific IPv6 range, add a rule here.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to apply\n```bash\n# Load the configuration\nsudo nft -f /etc/nftables.conf\n\n# Or apply directly via one-liner (if you paste the config below):\n# sudo nft add table ip firewall4\n# sudo nft add table ip6 firewall6\n# ... (add chains/rules as above)\n```\n\n### Notes\n- **Rule order matters**: The source-restricted rules (SSH from `203.0.113.17`, SNMP from `10.20.5.0/24`) are placed before the default `drop` policy. Since they target different ports than the \"from anywhere\" rules, they coexist fine.\n- **Interface scope**: These rules apply to the global `input` chain (all interfaces). If you need to restrict e.g. OpenVPN/IMAPS to only `eth0`, prepend `iif \"eth0\"` to those rules (e.g., `iif \"eth0\" udp dport 1194 accept`).\n- **Outgoing traffic**: The output chain has a default `accept` policy, satisfying \"the server may make any outgoing connections.\"\n- **IPv6 SSH**: Since your SSH allow rule is IPv4-specific (`203.0.113.17`), IPv6 SSH attempts are implicitly blocked by the `policy drop` on the input chain. If you later need IPv6 SSH access, add an explicit rule.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 6532
+ },
+ "latency_s": 39.4,
+ "ts": "2026-11-21T00:50:34"
+}

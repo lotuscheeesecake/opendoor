@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-043",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege. It uses two separate tables (one for IPv4, one for IPv6), default-drops all incoming traffic unless explicitly allowed, and uses conntrack to properly handle return traffic for outgoing connections.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables configuration for Linux server\n# - eth0: IPv4 198.51.100.10/24, IPv6 2001:db8:a::10/64\n# - Gateway: 198.51.100.1 / 2001:db8:a::1\n# - Default deny, allow only required services\n\n# -------------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------------\ntable ip filter {\n    # Input chain \u2013 filter incoming traffic on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for established/outgoing connections\n        ct state established,related accept\n\n        # 2. Allow HTTP (TCP 80) from anywhere\n        tcp dport 80 accept\n\n        # 3. Allow WireGuard (UDP 51820) from anywhere\n        udp dport 51820 accept\n\n        # 4. Allow ping (ICMPv4 echo-request)\n        icmp type echo-request accept\n\n        # 5. Everything else is dropped (default policy = drop)\n    }\n\n    # Forward chain \u2013 no routing/forwarding needed for a host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # Output chain \u2013 server may make any outgoing connections\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------------\ntable ip6 filter {\n    # Input chain \u2013 filter incoming traffic on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for established/outgoing connections\n        ct state established,related accept\n\n        # 2. Allow HTTP (TCP 80) from anywhere\n        tcp dport 80 accept\n\n        # 3. Allow WireGuard (UDP 51820) from anywhere\n        udp dport 51820 accept\n\n        # 4. Allow ping (ICMPv6 echo-request)\n        icmpv type echo-request accept\n\n        # 5. Everything else is dropped (default policy = drop)\n    }\n\n    # Forward chain \u2013 no routing/forwarding needed for a host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # Output chain \u2013 server may make any outgoing connections\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Key security & design notes:\n- **`policy drop`** on the input chain enforces \"deny by default.\"\n- **`ct state established,related`** ensures return packets for outgoing connections (and for the allowed inbound services) are accepted without needing explicit rules for every port/protocol.\n- Only **TCP 80**, **UDP 51820**, and **ICMP echo-request** are allowed inbound. All other inbound traffic is silently dropped.\n- **Output chain** has `policy accept`, satisfying \"the server may make any outgoing connections.\"\n- Separate `ip` and `ip6` tables keep IPv4 and IPv6 rules clean and correctly scoped.\n- No interface-specific filtering (`iif/oiif`) is needed because the `input`/`output` hooks already tie to the kernel's interface tracking; rules apply globally but are effectively scoped by the server's actual interfaces.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 194,
+  "out": 4115
+ },
+ "latency_s": 28.85,
+ "ts": "2026-11-20T22:14:26"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Because the host is dual\u2011stack, you need **both** `iptables` (IPv4) and `ip6tables` (IPv6). The gateway addresses don't appear in the rules \u2014 they're routing, not filtering.\n\n> **Warning:** the `-F`/`-X` lines clear existing filter rules. Keep an SSH session open while testing. Skip the flush lines if you have other rules you want to keep (e.g. Docker's chains).\n\n## IPv4 (`iptables`)\n\n```bash\n# Clear existing filter rules\niptables -F\niptables -X\n\n# Default policies: drop inbound, allow outbound\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Replies to connections the server initiates (also covers ping replies)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# SSH from anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Ping (echo request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# SSH from anywhere\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Ping (echo request)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n\n# ICMPv6 errors + neighbor discovery \u2014 required for IPv6 to function at all\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-solicit -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-advert -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-solicit -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-advert -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\n```\n\n## Notes\n\n- **`ESTABLISHED,RELATED` is essential**: it's what lets responses to your outgoing connections (and ping replies) get back in. Without it, \"outgoing allowed\" would be useless.\n- **ICMPv6 ND/error types** are link\u2011local control messages; dropping them breaks IPv6 entirely (no neighbor resolution, no path\u2011MTU discovery). They aren't routable internet traffic, so allowing them doesn't weaken the policy.\n- **Restrict to `eth0` only** (if you want SSH/ping accepted on the public interface only): add `-i eth0` to the SSH and ping rules.\n- **DHCP**: if the host uses DHCP/DHCPv6 rather than static config, also allow UDP 68/69 (v4) and UDP 546/547 plus ICMPv6 type 147 (v6).\n- **Verify**: `iptables -L INPUT -n -v` and `ip6tables -L INPUT -n -v`; from another machine test `ssh`, `ping -4`, `ping -6`, and confirm e.g. TCP/80 is filtered.\n- **Persist across reboot**:",
+ "finish_reason": "length",
+ "usage": {
+  "in": 293,
+  "out": 6000
+ },
+ "latency_s": 103.65,
+ "ts": "2026-11-20T19:11:26"
+}

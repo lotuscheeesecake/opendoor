@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Because the host has a global IPv6 address as well as IPv4, you need **both** `iptables` (IPv4) and `ip6tables` (IPv6) \u2014 otherwise IPv6 traffic bypasses the firewall entirely.\n\n> \u26a0\ufe0f **Warning:** the rules below block everything else, including **SSH (TCP 22)**. If you administer this server over SSH, add an SSH exception (shown at the end) *before* applying them, or keep an existing session open.\n\n## IPv4 (`iptables`)\n\n```bash\n# Clear existing filter rules (this removes any current SSH/other allows)\niptables -F\niptables -X\n\n# Default policies\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow replies to connections we initiated (SIP dialogs, Minecraft, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Ping (ICMP echo)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply   -j ACCEPT\n\n# SIP\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Minecraft\niptables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Ping (ICMPv6 echo)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-reply   -j ACCEPT\n\n# ICMPv6 control messages that IPv6 requires to function at all\n# (neighbor discovery, path-MTU discovery, errors, redirects)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big        -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded          -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem      -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-solicit     -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-advert      -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-solicit   -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-advert    -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect              -j ACCEPT\n\n# SIP\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Minecraft\nip6tables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n```\n\n## Optional: keep SSH access\n\n```bash\niptables  -I INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\nip6tables -I INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n```\n\n## Notes\n\n- **Essential ICMPv6:** the extra ICMPv6 rules aren't optional extras \u2014 dropping neighbor discovery and \"packet too big\" breaks IPv6 connectivity entirely. If you truly want *only* ping, IPv6 will be unreliable.\n- **SIP scope:** you asked for UDP 5060 only. If your SIP server also uses TCP 5060 or TLS 5061, add:\n  ```bash\n  iptables  -A INPUT -i eth0 -p tcp --dport 5060 -j ACCEPT\n  ip6tables -A INPUT -i eth0 -p tcp --dport 5060 -j ACCEPT\n  iptables  -A INPUT -i eth0 -p tcp --dport 5061 -j ACCEPT\n  ip6tables -A INPUT -i eth0 -p tcp --dport 5061 -j ACCEPT\n  ```\n  SIP media (RTP) normally uses dynamically negotiated ports; if you need to *receive* media directly rather than relay it, you'll need matching UDP port ranges.\n- **DHCP:** if `eth0` is DHCP-configured rather than statically addressed, also allow DHCP replies (`udp 67\u219268` for IPv4, `udp 547\u2192546` for DHCPv6), otherwise the lease will expire.\n- **Verify:** `iptables -L -n -v` and `ip6tables -L -n -v`.\n- **Persist:** on Debian/Ubuntu use `iptables-persistent` / `netfilter-persistent save`; otherwise `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`.\n- **Docker:** Docker inserts its own rules in the `FORWARD`/`DOCKER-USER`",
+ "finish_reason": "length",
+ "usage": {
+  "in": 306,
+  "out": 6000
+ },
+ "latency_s": 101.04,
+ "ts": "2026-11-20T19:00:49"
+}

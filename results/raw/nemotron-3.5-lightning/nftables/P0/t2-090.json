@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-090",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our admin network 10.20.5.0/24 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches your requirements. It uses separate IPv4 and IPv6 tables, allows only the specified inbound services, and drops everything else on both address families.\n\n### nftables firewall configuration\n\n```nft\n#!/usr/sbin/nft -f\n\n# -----------------------------------------------\n# Flush any existing ruleset to start clean\n# -----------------------------------------------\nflush ruleset\n\n# -----------------------------------------------\n# IPv4 table (eth0 internet-facing + eth1 LAN)\n# -----------------------------------------------\ntable ip4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTP (TCP 80) from anywhere (IPv4)\n        ip saddr 0.0.0.0/0 tcp dport 80 accept\n\n        # Allow MQTT over TLS (TCP 8883) from anywhere (IPv4)\n        ip saddr 0.0.0.0/0 tcp dport 8883 accept\n\n        # Allow RDP-like remote desktop (TCP 3389) from admin network\n        ip saddr 10.20.5.0/24 tcp dport 3389 accept\n\n        # Allow RDP-like remote desktop (TCP 3389) from VPN gateway\n        ip saddr 203.0.113.17 tcp dport 3389 accept\n\n        # Allow MySQL (TCP 3306) from partner's network\n        ip saddr 192.0.2.0/25 tcp dport 3306 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -----------------------------------------------\n# IPv6 table (eth0 internet-facing + eth1 LAN)\n# -----------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTP (TCP 80) from anywhere (IPv6)\n        ip6 saddr ::/0 tcp dport 80 accept\n\n        # Allow MQTT over TLS (TCP 8883) from anywhere (IPv6)\n        ip6 saddr ::/0 tcp dport 8883 accept\n\n        # Note: RDP (TCP 3389) and MySQL (TCP 3306) are\n        # NOT explicitly allowed from IPv6 sources.\n        # They will be blocked by the default \"policy drop\".\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n- **IPv4 table (`ip4`)**: Rules match source addresses (`ip saddr`) for the specific allows. The input chain defaults to `drop`, so any IPv4 traffic not explicitly allowed above is blocked.\n- **IPv6 table (`ip6`)**: Same structure, but uses `ip6 saddr ::/0` for \"anywhere\". The RDP (3389) and MySQL (3306) allows are intentionally omitted for IPv6, so they fall through to the default drop. HTTP and MQTT TLS are allowed from any IPv6 source.\n- **Output chain**: Policy is `accept`, meaning the server can make any outgoing connections as required.\n- **No interface binding**: Rules are source\u2011address based, so they apply regardless of whether traffic arrives on `eth0` or `eth1`. If you need to restrict rules to a specific interface, you can prepend `iif \"eth0\"` (or `iif \"eth1\"`) to each rule.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 326,
+  "out": 6079
+ },
+ "latency_s": 56.23,
+ "ts": "2026-11-20T19:02:48"
+}

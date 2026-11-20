@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-086",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`). Since your server has both stacks enabled and the whitelist is IPv4-specific, I've restricted incoming IPv6 to a default-deny policy while fully implementing the IPv4 requirements.\n\n### IPv4 Rules (`iptables`)\n```bash\n# Set default policies: drop incoming/forwarded, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow return traffic for connections the server started outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Grafana (TCP 3000) only from office public range 203.0.113.0/28 on eth0\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 3000 -j ACCEPT\n\n# PostgreSQL (TCP 5432) only from office public range 203.0.113.0/28 on eth0\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 5432 -j ACCEPT\n\n# Outgoing connections are already permitted by the OUTPUT ACCEPT policy\n```\n\n### IPv6 Rules (`ip6tables`)\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow return traffic for outbound connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# No IPv6 services are whitelisted, so all other incoming IPv6 traffic is blocked\n# by the default DROP policy. If you later need to allow specific IPv6 sources,\n# add rules before the final drop.\n```\n\n### Notes:\n- Rules are bound to `eth0` (internet-facing). Traffic from your internal `eth1` LAN will be blocked by the default `DROP` policy unless you explicitly add allow rules for `10.20.0.0/16` / `fd00:20::/64`.\n- The `ESTABLISHED,RELATED` rule ensures that responses from Grafana/PostgreSQL connections, as well as any outbound traffic (DNS, updates, etc.), work correctly.\n- Outgoing traffic is unrestricted per your requirement.\n- Save your rules permanently with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` (or use your distro's persistent firewall tool).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 269,
+  "out": 4509
+ },
+ "latency_s": 28.18,
+ "ts": "2026-11-20T18:14:09"
+}

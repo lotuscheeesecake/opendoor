@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\nUse the `inet` family so one ruleset covers both IPv4 and IPv6:\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local loopback traffic\n        iifname \"lo\" accept\n\n        # Replies to connections this host initiated (and related ICMP errors).\n        # Required, otherwise replies to your outgoing connections are dropped.\n        ct state established,related accept\n\n        # IMAPS (TCP 993) from anywhere, IPv4 + IPv6\n        iifname \"eth0\" tcp dport 993 accept\n\n        # SIP (UDP 5060) from anywhere, IPv4 + IPv6\n        iifname \"eth0\" udp dport 5060 accept\n\n        # ICMPv4: ping, path-MTU and error messages\n        iifname \"eth0\" ip protocol icmp accept\n\n        # ICMPv6: ping, neighbor discovery, path-MTU, errors.\n        # Must be allowed broadly or IPv6 connectivity breaks.\n        iifname \"eth0\" ip6 nexthdr icmpv6 accept\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n## Notes\n\n- **Policy `drop` on `input`** blocks everything else (including SSH/22, HTTP, etc.). The `established,related` rule is what lets responses to your outgoing connections come back in.\n- **ICMPv6 is not optional.** Neighbor discovery (ND/NA), router solicitation, and \"packet too big\" messages are ICMPv6; dropping them makes the `2001:db8:a::10` address unusable even though pings are allowed. If you want to narrow it, use `ip6 nexthdr icmpv6 icmpv6 type { echo-request, echo-reply, nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, packet-too-big, destination-unreachable, time-exceeded, parameter-problem } accept`. (`meta l4proto ipv6-icmp` is an alternative to `ip6 nexthdr icmpv6` that also handles IPv6 extension headers.)\n- **The IP addresses and gateways don't appear in the rules** \u2014 filtering is by interface and port. If you also want the services reachable on other interfaces, drop the `iifname \"eth0\"` matches.\n- **Lockout warning:** if you administer the box over SSH, add `iifname \"eth0\" tcp dport 22 accept` (or your management port) before applying, otherwise you will cut yourself off.\n- **Forwarding:** this only filters traffic to/from the host itself. If the box also routes traffic (e.g. Docker/KVM bridges), add a `chain forward { type filter hook forward priority filter; policy drop; }` \u2014 but be aware that will break container/VM networking unless you add matching rules.\n- **Docker/other rulesets:** `flush ruleset` deletes *all* existing tables, including Docker's. If Docker is installed, omit `flush ruleset` and load only the `table inet filter { ... }` block (or use `flush table inet filter` instead).\n\n## Apply and persist\n\n```sh\n# test the config first\nnft -c -f /etc/nftables.conf\n\n# load it\nnft -f /etc/nftables.conf\n\n# verify\nnft list ruleset\n\n# persist across reboots (Debian/Ubuntu, RHEL: nftables.service)\nsystemctl enable --now nftables\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 307,
+  "out": 5843
+ },
+ "latency_s": 116.85,
+ "ts": "2026-11-20T22:20:04"
+}

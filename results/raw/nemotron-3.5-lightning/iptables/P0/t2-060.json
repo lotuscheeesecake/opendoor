@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-060",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our partner's network 192.0.2.0/25 and our admin network 10.20.5.0/24.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables`/`ip6tables` rules that match your requirements. They are split into IPv4 and IPv6 sections. All rules assume the server's default policies block incoming traffic and allow outgoing.\n\n### IPv4 Rules (`iptables`)\n```bash\n# Default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# Allow established/related connections (return traffic for outgoing + ICMP replies)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ping (ICMP echo-request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# Allow Prometheus node exporter (TCP 9100) only from partner network & admin network\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 9100 -j ACCEPT\niptables -A INPUT -p tcp -s 10.20.5.0/24 --dport 9100 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from backup server & partner network\niptables -A INPUT -p tcp -s 10.20.7.21 --dport 3389 -j ACCEPT\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 3389 -j ACCEPT\n\n# Allow Grafana (TCP 3000) only from jump host\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3000 -j ACCEPT\n```\n\n### IPv6 Rules (`ip6tables`)\n```bash\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request) from anywhere\nip6tables -A INPUT -p ipv6icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p ipv6icmp --icmp-type echo-reply -j ACCEPT\n\n# All other incoming traffic is blocked by the default DROP policy\n```\n\n### Notes\n- Rules are evaluated top-down; the `ESTABLISHED,RELATED` state match ensures return traffic for your outgoing connections and ping replies works correctly.\n- The specific service rules restrict inbound access **only** to the listed source networks/IPs. Any other source attempting to reach those ports will be dropped by the final `INPUT DROP` policy.\n- No interface (`-i`) matching is used; source IP ranges (`-s`) restrict who can reach the services regardless of which interface the traffic arrives on. If you need to tie rules to `eth0` (internet) or `eth1` (LAN) exclusively, you can prepend `-i eth0` or `-i eth1` to the respective rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 352,
+  "out": 6537
+ },
+ "latency_s": 132.42,
+ "ts": "2026-11-20T23:24:36"
+}

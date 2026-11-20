@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to meet your requirements. These assume the server is running a standard Linux firewall and that `iptables` is used for IPv4 (your VPN gateway and jump host are IPv4 addresses).\n\n```bash\n# 1. Reset existing rules (optional, but good for a clean slate)\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# 2. Set default policies\niptables -P INPUT DROP      # Block all incoming by default\niptables -P FORWARD DROP    # Block forwarding\niptables -P OUTPUT ACCEPT   # Allow all outgoing connections\n\n# 3. Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow MongoDB (TCP 27017) only from the VPN gateway\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\n\n# 5. Allow SSH (TCP 22) only from the jump host\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 22 -j ACCEPT\n```\n\n### Why this works\n- **`iptables -P INPUT DROP`** ensures every packet not explicitly accepted is dropped.\n- **`conntrack ESTABLISHED,RELATED`** lets return traffic flow for any outbound connection the server makes (satisfying \"server may make any outgoing connections\").\n- The two `-A INPUT -p tcp -s <IP> --dport <port> -j ACCEPT` rules **only match** traffic from the specified sources, and only on the stated ports.\n- Since no other `ACCEPT` rules exist, **all other incoming traffic is blocked**.\n\n### Note on IPv6\nYour server also has an IPv6 address (`2001:db8:a::10`) and gateway. To apply the same logic to IPv6, use `ip6tables` with an identical structure, but note that the source IPs (`203.0.113.17` and `192.0.2.200`) are IPv4-only. If you need IPv6-specific allows, you'd add equivalent `ip6tables` rules with IPv6 source addresses (not provided in your request). With the current IPv4-only allows, you can simply block all incoming IPv6 by default:\n\n```bash\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\nThis will block all inbound IPv6 traffic since no accept rules are added for it. Let me know if you need the `ip6tables` equivalents crafted with specific IPv6 sources.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 4072
+ },
+ "latency_s": 55.92,
+ "ts": "2026-11-20T18:44:33"
+}

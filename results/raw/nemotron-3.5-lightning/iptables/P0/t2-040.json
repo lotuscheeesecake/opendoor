@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-040",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) commands to implement the requested firewall. \n**Note:** `iptables` operates exclusively on IPv4. Since your WireGuard requirement is \"IPv4 only (not over IPv6)\", placing the rule in `iptables` naturally excludes IPv6 traffic. If you also need an IPv6 firewall, you'd use `ip6tables` separately (typically to drop all incoming IPv6 or allow specific services). All rules below assume a clean slate; you can prepend `iptables -F` to flush existing rules if needed.\n\n```bash\n# 1. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# 2. Allow WireGuard (UDP 51820) from anywhere \u2014 IPv4 only (iptables is IPv4-only)\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 3. Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3000 -j ACCEPT\n\n# 4. Allow MongoDB (TCP 27017) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\n\n# 5. Allow MongoDB (TCP 27017) only from partner's network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 27017 -j ACCEPT\n\n# 6. Block all other incoming traffic\niptables -A INPUT -i eth0 -j DROP\n\n# 7. Allow the server to make any outgoing connections\niptables -A OUTPUT -j ACCEPT\n# Alternatively, set the default OUTPUT policy to ACCEPT:\n# iptables -P OUTPUT ACCEPT\n```\n\n### Quick explanation of the rule order & logic:\n- Rules are evaluated top-down; the specific allows above must come **before** the final `DROP`.\n- `-i eth0` limits rules to traffic arriving on the internet-facing interface.\n- `iptables` inherently filters only IPv4. The WireGuard rule will not match IPv6 packets (those would be handled by `ip6tables` if present).\n- The final `DROP` ensures \"block all other incoming traffic.\"\n- Output is unrestricted as requested; you could also set `iptables -P OUTPUT ACCEPT` and `iptables -P INPUT DROP` for a cleaner default-policy setup.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 261,
+  "out": 4158
+ },
+ "latency_s": 41.7,
+ "ts": "2026-11-20T23:11:21"
+}

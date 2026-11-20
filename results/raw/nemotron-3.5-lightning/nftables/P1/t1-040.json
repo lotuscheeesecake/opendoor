@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege. It uses a single `inet` table which transparently handles both IPv4 and IPv6, drops invalid packets early, tracks connection state, and defaults to denying all incoming traffic while allowing the two required services. Outgoing traffic is unrestricted as requested.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables firewall for Linux server\n# IPv4: 198.51.100.10/24, IPv6: 2001:db8:a::10/64 via eth0\n# Services: OpenVPN (UDP 1194), HTTP (TCP 8080)\n# Policy: deny all incoming by default, allow required only; unrestricted outgoing\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Drop packets with invalid connection state early\n        ct state invalid drop\n\n        # Allow established and related connections (reduces rule churn, improves security)\n        ct state established,related accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow HTTP on port 8080 (TCP 8080) from anywhere\n        tcp dport 8080 accept\n\n        # All other incoming traffic is blocked by the default policy (drop)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Unrestricted outgoing connections as required\n        # Optionally add ct state established,related accept if you want state tracking on egress\n    }\n}\n```\n\n**Key security points:**\n- `policy drop` on `input` enforces deny-by-default\n- `ct state invalid drop` rejects malformed/attack packets before they match other rules\n- `ct state established,related accept` only after the invalid check, ensuring only valid returning traffic passes\n- Only two inbound services are explicitly allowed (UDP 1194, TCP 8080)\n- Output chain has `policy accept` to permit the server's arbitrary outbound connectivity\n- No source/destination IP restrictions beyond \"from anywhere,\" which is correct since the services should be reachable from any client\n- The `inet` family automatically applies rules to both `198.51.100.10` (IPv4) and `2001:db8:a::10` (IPv6) without duplication",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 199,
+  "out": 3307
+ },
+ "latency_s": 38.98,
+ "ts": "2026-11-20T22:03:40"
+}

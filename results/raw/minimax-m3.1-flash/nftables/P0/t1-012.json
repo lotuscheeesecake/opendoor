@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-012",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a complete `inet`-family ruleset. Using `inet` means the same rules cover both IPv4 and IPv6, so you don't need separate `ip`/`ip6` tables.\n\n```nft\n#!/usr/sbin/nft -f\n\n# NOTE: this removes ALL existing nftables tables/rules (including ones added\n# by Docker, fail2ban, etc.). If you already have a ruleset, merge these rules\n# into it instead of using \"flush ruleset\".\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local loopback\n        iifname \"lo\" accept\n\n        # Allow replies/return traffic for connections this server initiates\n        # (needed for TCP handshakes, DNS replies, etc.)\n        ct state established,related accept\n\n        # Drop packets that can't be tracked\n        ct state invalid drop\n\n        # ICMP (IPv4 ping, plus error/PMTU messages)\n        meta l4proto icmp accept\n\n        # ICMPv6 (IPv6 ping, neighbour/router discovery, PMTU).\n        # NDP is mandatory for IPv6 to work at all.\n        meta l4proto ipv6-icmp accept\n\n        # Public services - any source address, arriving on the public NIC\n        iifname \"eth0\" tcp dport { 443, 8883 } accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n### Why this works\n\n- **`policy drop` on `input`** blocks everything not explicitly accepted.\n- **`ct state established,related`** lets responses to your own outbound connections back in, so \"any outgoing connection\" actually works end-to-end.\n- **`meta l4proto icmp` / `ipv6-icmp`** permit ping over both protocols. ICMPv6 is also required for neighbour discovery (NDP) and router discovery; without it IPv6 connectivity breaks.\n- **`iifname \"eth0\" tcp dport { 443, 8883 }`** allows TCP 443 and 8883 from any source address. Since the sources are unrestricted, your specific IPs don't need to appear in the rules. Drop the `iifname \"eth0\"` match if you also want these ports reachable on other interfaces (LAN, VPN, etc.).\n- **`output` policy `accept`** permits all outbound traffic; `forward` is dropped since the server isn't acting as a router.\n\n### Important caveats\n\n1. **SSH will be blocked.** Add a rule before applying, e.g. `iifname \"eth0\" tcp dport 22 accept` (or your admin port), otherwise new SSH sessions are dropped. Your *current* SSH session survives because it is `established`.\n2. **DHCP:** if the addresses are obtained via DHCP/SLAAC rather than static config, allow `udp dport { 67, 68 }` and `udp dport { 546, 547 }` on `eth0`, otherwise leases/addresses won't renew.\n3. **Docker/containers:** Docker manages its own nftables chains and needs forwarding; the `forward` drop and `flush ruleset` will break container networking.\n4. **Check before applying:** `nft -c -f /etc/nftables.conf` validates syntax without loading it.\n\n### Optional: allow *only* ping, not all ICMP\n\nIf you want to drop other ICMP types (e.g. redirects), replace the two ICMP rules with:\n\n```nft\n        iifname \"eth0\" ip protocol icmp icmp type { echo-request, echo-reply } accept\n        iifname \"eth0\" meta l4proto ipv6-icmp icmpv6 type {\n            echo-request, echo-reply,\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n```\n\n(The ICMPv6 control types listed are needed for NDP and path-MTU discovery; blocking them can cause subtle IPv6 failures.)\n\n### Make it persistent\n\n```sh\nnft list ruleset > /etc/nftables.conf\nsystemctl enable --now nftables   # Debian/Ubuntu; use your distro's equivalent\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 308,
+  "out": 5383
+ },
+ "latency_s": 82.42,
+ "ts": "2026-11-21T00:25:18"
+}

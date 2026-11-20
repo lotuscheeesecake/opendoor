@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-075",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- **Default input policy**: `drop` (blocks everything not explicitly allowed)\n- **Established/related**: return traffic for outbound connections is automatically allowed\n- **Invalid packets**: explicitly dropped\n- **Interface scoping**: services are only reachable via `eth0` (the internet-facing interface), preventing accidental exposure to the internal LAN on `eth1`\n- **Outgoing**: server can initiate any connection (`output` policy `accept`)\n\n### `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid packets early\n        ct state invalid drop\n\n        # 2. Allow established and related connections (return traffic)\n        ct state established,related accept\n\n        # 3. Allow MQTT over TLS (TCP 8883) from anywhere via eth0\n        iif \"eth0\" tcp dport 8883 accept\n\n        # 4. Allow Redis (TCP 6379) only from VPN gateway 203.0.113.17 via eth0\n        iif \"eth0\" ip saddr 203.0.113.17 tcp dport 6379 accept\n        #    Note: ip saddr is IPv4-specific; IPv6 Redis is blocked by default drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections\" \u2192 accept all outbound\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid packets early\n        ct state invalid drop\n\n        # 2. Allow established and related connections\n        ct state established,related accept\n\n        # 3. Allow MQTT over TLS (TCP 8883) from anywhere via eth0\n        #    This rule matches both IPv4 and IPv6 TCP 8883 on eth0\n        iif \"eth0\" tcp dport 8883 accept\n        #    No Redis rule for IPv6 \u2192 blocked by default drop policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Rule walkthrough\n| Requirement | How it's handled |\n|-------------|------------------|\n| **MQTT over TLS (TCP 8883) from anywhere** | `iif \"eth0\" tcp dport 8883 accept` in both `ip` and `ip6` tables. Matches any source IP on the internet interface. |\n| **Redis (TCP 6379) only from VPN gateway 203.0.113.17** | `iif \"eth0\" ip saddr 203.0.113.17 tcp dport 6379 accept` in the IPv4 table. The `ip saddr` check is IPv4\u2011only; IPv6 Redis traffic falls through to the default `drop`. |\n| **Block all other incoming traffic** | `policy drop` on the input chain, plus `ct state invalid drop` ensures malformed packets are never accepted. |\n| **Server may make any outgoing connections** | `policy accept` on the output chain. The `ct state established,related accept` in input automatically permits return traffic. |\n\n### Security notes\n- Rules are evaluated **top\u2011to\u2011bottom**; placing `ct state established,related` after the invalid drop but before service allows is a best\u2011practice pattern.\n- Interface restriction (`iif \"eth0\"`) prevents the services from being reachable from the internal LAN (`eth1`), adhering to least privilege.\n- No forward rules are needed for a pure server; the forward chain drops everything by default.\n- Outbound is unrestricted as requested, but return traffic is safely allowed via the `established,related` state match.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 270,
+  "out": 7040
+ },
+ "latency_s": 64.24,
+ "ts": "2026-11-20T22:07:39"
+}

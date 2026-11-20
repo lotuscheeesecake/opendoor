@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-062",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow SSH (TCP 22) only from our monitoring server 10.20.9.4 and our admin network 10.20.5.0/24.\n- Allow PostgreSQL (TCP 5432) only from the office LAN 10.20.0.0/16.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` commands to implement the requested firewall policy. \n\n**Important:** `iptables` handles IPv4, and `ip6tables` handles IPv6. Run both sets on your server.\n\n### \u2705 IPv4 Firewall Rules (`iptables`)\n\n```bash\n# Set default policies: drop all incoming, allow all outgoing\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Redis (TCP 6379) only from the jump host\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 6379 -j ACCEPT\n\n# Allow SSH (TCP 22) only from the monitoring server\niptables -A INPUT -s 10.20.9.4 -p tcp --dport 22 -j ACCEPT\n\n# Allow SSH (TCP 22) only from the admin network\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) only from the office LAN\niptables -A INPUT -s 10.20.0.0/16 -p tcp --dport 5432 -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall Rules (`ip6tables`)\n\n```bash\n# Set default policies: drop all incoming, allow all outgoing\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow return traffic for connections the server initiated outbound\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# No specific incoming allow rules are configured for IPv6.\n# All other incoming IPv6 traffic is blocked by the default DROP policy.\n# Outgoing IPv6 connections are allowed via the OUTPUT ACCEPT policy.\n```\n\n### \ud83d\udcdd Notes\n- The allow rules match **source IP addresses** only. If you need to restrict these services to a specific incoming interface (e.g., Redis only via `eth0`, SSH/PostgreSQL only via `eth1`), add `-i eth0` or `-i eth1` to the respective rules.\n- The `ESTABLISHED,RELATED` state rule is necessary so that responses to the server's outbound connections are allowed back in, matching the requirement \"The server may make any outgoing connections.\"\n- Since no IPv6 service/source allow rules were specified, the IPv6 `INPUT` chain defaults to DROP, blocking all inbound IPv6 traffic except return traffic for outbound connections.\n- These rules **do not** open any ports globally; they only permit the exact source/destination combinations listed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 309,
+  "out": 5777
+ },
+ "latency_s": 44.14,
+ "ts": "2026-11-20T18:40:03"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-063",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from the jump host 192.0.2.200.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Allow Prometheus node exporter (TCP 9100) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`). The specific source\u2011restricted services (NFS, MySQL, Prometheus) use IPv4 addresses, so they belong in the `iptables` ruleset. IPv6 rules mirror the same allow/deny structure but do not include the IPv4\u2011only source restrictions (you would add equivalent IPv6 source ranges if needed).\n\n### IPv4 (iptables)\n```bash\n# Reset existing rules (optional, but recommended for a clean start)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Allow SSH (TCP 22) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Allow NFS (TCP 2049) only from jump host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 2049 -j ACCEPT\n\n# Allow MySQL (TCP 3306) only from office public range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3306 -j ACCEPT\n\n# Allow Prometheus node exporter (TCP 9100) only from partner's network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9100 -j ACCEPT\n\n# Block all other incoming traffic\niptables -A INPUT -i eth0 -j DROP\n\n# Allow all outgoing connections\niptables -P OUTPUT ACCEPT\n```\n\n### IPv6 (ip6tables)\n```bash\n# Reset existing rules (optional)\nip6tables -F\nip6tables -X\nip6tables -t mangle -F\n\n# Allow SSH (TCP 22) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Note: NFS, MySQL, and Prometheus rules with specific IPv4 sources are applied in the IPv4 ruleset.\n# If you need IPv6\u2011specific source restrictions, add `-s <ipv6-range>` rules here.\n\n# Block all other incoming traffic\nip6tables -A INPUT -i eth0 -j DROP\n\n# Allow all outgoing connections\nip6tables -P OUTPUT ACCEPT\n```\n\n### Key points\n- Rules are evaluated in order; `ACCEPT` rules must appear **before** the final `DROP`.\n- `-i eth0` bounds rules to the internet\u2011facing interface.\n- `iptables -P OUTPUT ACCEPT` / `ip6tables -P OUTPUT ACCEPT` ensures the server can initiate any outbound connection.\n- The NFS, MySQL, and Prometheus allowances use the exact IPv4 sources you provided and will **not** match IPv6 traffic. If you later add IPv6 clients for those services, insert equivalent `-s <ipv6-subnet>` rules in the `ip6tables` section.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 269,
+  "out": 5898
+ },
+ "latency_s": 33.16,
+ "ts": "2026-11-20T23:25:51"
+}

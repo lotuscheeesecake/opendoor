@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-015",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules, split into IPv4 (`iptables`) and IPv6 (`ip6tables`) since your server faces both stacks. Run these as `root`. \n\n### \ud83d\udd12 IPv4 Firewall (`iptables`)\n```bash\n# Reset existing rules (optional but recommended)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies\niptables -P INPUT DROP      # block everything by default\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # allow all outbound\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (response to outbound, etc.)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP ping (echo-request) from anywhere\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT\n\n# Allow HTTP on port 8080 from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# Allow HTTP on port 80 from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 5432 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) from partner network 192.0.2.0/25\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 5432 -j ACCEPT\n\n# All other incoming traffic is blocked by the default DROP policy above\n```\n\n### \ud83c\udf10 IPv6 Firewall (`ip6tables`)\n```bash\n# Reset existing rules\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv6 ping (echo-request) from anywhere\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# Allow HTTP 8080 from anywhere\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# Allow HTTP 80 from anywhere\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Note: PostgreSQL rules use the IPv4 sources you provided (192.0.2.200 & 192.0.2.0/25).\n# If you have IPv6 jump host/partner IPs, add similar rules with `-s <ipv6-address/prefix>`.\n# Example: ip6tables -A INPUT -p tcp -s <ipv6-jump> --dport 5432 -j ACCEPT\n\n# All other incoming IPv6 traffic is blocked by the default DROP policy\n```\n\n### \ud83d\udcdd Notes\n- **Rule order matters**: `iptables` processes rules top-to-bottom. The final `DROP` policy ensures everything not explicitly allowed is blocked.\n- **Outgoing connections**: The `-P OUTPUT ACCEPT` policy (and the lack of restrictive outbound rules) allows the server to make any outgoing connections as requested.\n- **Interface specificity**: The rules above apply to the host's input chain. If you want to strictly tie them to `eth0` only, replace `-i lo`/`-p icmp`/`-p tcp` with `-i eth0` (and keep a separate `-i lo` rule). The examples above are interface-agnostic for maximum compatibility.\n- **ICMP replies**: For inbound pings initiated from outside, allowing `--icmp-type 8` (echo-request) is sufficient if your kernel's `nf_conntrack_icmp` is active; otherwise, you can also add `--icmp-type 0` (echo-reply).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 224,
+  "out": 5762
+ },
+ "latency_s": 35.02,
+ "ts": "2026-11-20T22:57:31"
+}

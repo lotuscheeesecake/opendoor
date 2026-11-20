@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-036",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` commands to configure your server as specified. I've separated IPv4 and IPv6, bound the inbound rules to `eth0` (your internet-facing interface), and included the standard stateful rules so returning traffic from your allowed outgoing connections works correctly.\n\n### \u2705 IPv4 (`iptables`)\n```bash\n# Flush existing rules and custom chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies: drop incoming/forwarded, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (return traffic from outgoing connections)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS UDP and TCP 53 from anywhere (on eth0)\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow HTTP on TCP port 8080 from anywhere (on eth0)\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Explicit drop of anything else (redundant since policy is DROP, but clarifies intent)\niptables -A INPUT -j DROP\n```\n\n### \u2705 IPv6 (`ip6tables`)\n```bash\n# Flush existing rules and custom chains\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Default policies: drop incoming/forwarded, allow outgoing\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS UDP and TCP 53 from anywhere (on eth0)\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow HTTP on TCP port 8080 from anywhere (on eth0)\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Explicit drop of anything else\nip6tables -A INPUT -j DROP\n```\n\n### \ud83d\udcdd Notes\n- **Order matters**: Rules are evaluated top-to-bottom. `ESTABLISHED,RELATED` must come before the specific service rules so that return traffic from your outgoing connections isn't blocked.\n- **Interface binding**: Rules are tied to `eth0` as specified. If you later add other internet-facing interfaces, add `-i <interface>` to those rules or adjust the policy.\n- **Outgoing**: `OUTPUT ACCEPT` (or nothing, since it's the default) allows the server to make any outgoing connections as required.\n- **Persistence**: These rules are lost on reboot. Save them with `iptables-save > /etc/iptables/rules.v4` (IPv4) and `ip6tables-save > /etc/iptables/rules.v6` (IPv6), then restore on boot, or use your distro's native firewall manager (e.g., `firewalld`, `ufw`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 2624
+ },
+ "latency_s": 25.56,
+ "ts": "2026-11-20T22:48:58"
+}

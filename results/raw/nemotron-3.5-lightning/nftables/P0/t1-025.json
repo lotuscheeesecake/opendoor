@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-025",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches your requirements. It uses two separate tables (one for IPv4, one for IPv6), binds rules to the `eth0` interface, and enforces a default-deny inbound policy while allowing full outbound connectivity.\n\n```nft\n#!/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow SMTP (TCP 25) from anywhere\n        iif \"eth0\" tcp dport 25 accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        iif \"eth0\" udp dport 1194 accept\n\n        # Allow ping (ICMP echo-request)\n        iif \"eth0\" icmp type echo-request accept\n\n        # Allow return traffic for established outbound connections\n        # (necessary so outbound connections actually work)\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow SMTP (TCP 25) from anywhere\n        iif \"eth0\" tcp dport 25 accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        iif \"eth0\" udp dport 1194 accept\n\n        # Allow ping (ICMPv6 echo-request)\n        iif \"eth0\" icmpv6 type echo-request accept\n\n        # Allow return traffic for established outbound connections\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Key points:\n- **`policy drop`** on the input chain blocks everything not explicitly allowed.\n- **`iif \"eth0\"`** ensures rules only apply to traffic arriving on the internet-facing interface.\n- **`tcp dport 25`** / **`udp dport 1194`** match SMTP and OpenVPN regardless of source.\n- **`icmp type echo-request`** (IPv4) and **`icmpv6 type echo-request`** (IPv6) allow ping.\n- **`ct state established,related accept`** is a standard nftables best practice: it permits return packets for any outbound connection the server initiates, satisfying \"The server may make any outgoing connections.\"\n- **Output chain policy `accept`** lets the server send data out without restriction.\n- The gateway addresses (`198.51.100.1` / `2001:db8:a::1`) and server IPs are not needed in the firewall rules themselves, as `nftables` filters based on protocol/port/type, not next-hop routing.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 4219
+ },
+ "latency_s": 25.99,
+ "ts": "2026-11-21T00:05:29"
+}

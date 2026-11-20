@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-082",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here is a complete, ordered set of `iptables` (IPv4-only) commands that enforce all your requirements. Since `iptables` operates exclusively on IPv4, these rules inherently exclude IPv6 traffic (no `ip6tables` rules needed).\n\n### \ud83d\udd27 Firewall Rules (IPv4 only via `iptables`)\n\n```bash\n# ------------------------------------------------\n# 1. Flush existing rules & set default policies\n# ------------------------------------------------\niptables -F\niptables -X\niptables -P INPUT DROP    # block everything not explicitly allowed\niptables -P FORWARD DROP\niptables -P OUTPUT DROP   # block everything not explicitly allowed\n\n# ------------------------------------------------\n# 2. Allow stateful reply traffic (established connections)\n# ------------------------------------------------\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------\n# 3. Incoming (INPUT) rules\n# ------------------------------------------------\n\n# HTTPS (TCP 443) from anywhere \u2014 IPv4 only (iptables is IPv4-only)\n# Bound to eth0 (internet-facing interface)\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# SSH (TCP 22) from jump host 192.0.2.200 \u2014 via eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 22 -j ACCEPT\n\n# SSH (TCP 22) from partner's network 192.0.2.0/25 \u2014 via eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 22 -j ACCEPT\n\n# RDP-like (TCP 3389) from monitoring server 10.20.9.4 \u2014 via internal eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.9.4 --dport 3389 -j ACCEPT\n\n# ------------------------------------------------\n# 4. Outgoing (OUTPUT) rules\n# ------------------------------------------------\n\n# DNS \u2014 UDP and TCP port 53\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# HTTP \u2014 TCP port 80\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\n\n# HTTPS \u2014 TCP port 443\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# NTP \u2014 UDP port 123\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# ------------------------------------------------\n# 5. (Implicit) Default DROP policies\n# ------------------------------------------------\n# All traffic not matching the above allow rules is dropped\n# both on INPUT, FORWARD, and OUTPUT chains.\n```\n\n### \ud83d\udcdd Notes & Design Choices\n- **IPv4-only**: Using `iptables` (not `ip6tables`) guarantees IPv6 is excluded. If you later need IPv6 rules, you'd use `ip6tables` separately.\n- **Interface binding**: \n  - `HTTPS` & `SSH` are tied to `eth0` (internet-facing) since those are public-facing services.\n  - `RDP` is tied to `eth1` (office LAN) since the monitoring server `10.20.9.4` lives on the internal network.\n- **Stateful inspection**: The `ESTABLISHED,RELATED` rules ensure that responses to your outbound DNS/HTTP/HTTPS/NTP requests are allowed back in, and that existing connections work naturally.\n- **Default DROP**: The chain policies `DROP` mean any packet not explicitly matched by an `ACCEPT` rule is silently/actively dropped, satisfying \"block all other incoming/outgoing traffic.\"\n- **Rule order**: Rules are processed top-to-bottom. The `ESTABLISHED,RELATED` accept rules are placed early so return traffic isn't blocked, but your specific service rules still take precedence for new connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 344,
+  "out": 6716
+ },
+ "latency_s": 58.27,
+ "ts": "2026-11-20T23:35:43"
+}

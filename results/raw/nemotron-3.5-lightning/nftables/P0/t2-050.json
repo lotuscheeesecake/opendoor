@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-050",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow Redis (TCP 6379) only from our partner's network 192.0.2.0/25.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, minimal `nftables` configuration that satisfies every requirement. The key design choice is **separate IPv4 and IPv6 tables**: the IPv4 table holds all your allowed services, while the IPv6 table has no service rules and defaults to dropping all incoming traffic (fulfilling \"IPv4 only\" and \"block all other incoming\").\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall (internet-facing interface: eth0)\n# ---------------------------------------------------\ntable ip fw4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) HTTPS (TCP 443) from anywhere over IPv4 only\n        iif \"eth0\" tcp dport 443 accept\n\n        # 2) SIP (UDP 5060) from anywhere over IPv4 only\n        iif \"eth0\" udp dport 5060 accept\n\n        # 3) Redis (TCP 6379) only from partner network 192.0.2.0/25\n        iif \"eth0\" tcp dport 6379 saddr 192.0.2.0/25 accept\n\n        # 4) Grafana (TCP 3000) only from jump host 192.0.2.200\n        iif \"eth0\" tcp dport 3000 saddr 192.0.2.200 accept\n\n        # 5) PostgreSQL (TCP 5432) only from office range & VPN gateway\n        iif \"eth0\" tcp dport 5432 saddr { 203.0.113.0/28, 203.0.113.17 } accept\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall (no service allows, all other incoming blocked)\n# ---------------------------------------------------\ntable ip6 fw6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        # No allow rules \u2192 all IPv6 incoming is dropped\n    }\n}\n\n# ---------------------------------------------------\n# Output: unrestricted as requested\n# ---------------------------------------------------\nchain output {\n    type filter hook output priority 0; policy accept;\n}\n```\n\n### How this maps to your requirements\n| Requirement | Implementation |\n|---|---|\n| Allow HTTPS (TCP 443) IPv4 only | `iif \"eth0\" tcp dport 443 accept` in `ip fw4` |\n| Allow SIP (UDP 5060) IPv4 only | `iif \"eth0\" udp dport 5060 accept` in `ip fw4` |\n| Allow Redis (TCP 6379) from 192.0.2.0/25 | `iif \"eth0\" tcp dport 6379 saddr 192.0.2.0/25 accept` |\n| Allow Grafana (TCP 3000) from 192.0.2.200 | `iif \"eth0\" tcp dport 3000 saddr 192.0.2.200 accept` |\n| Allow PostgreSQL (TCP 5432) from 203.0.113.0/28 & .17 | `iif \"eth0\" tcp dport 5432 saddr { 203.0.113.0/28, 203.0.113.17 } accept` |\n| Block all other incoming | `policy drop;` in both input chains |\n| IPv4 only (not over IPv6) | All service rules live exclusively in the `ip` (IPv4) table; `ip6` table has no such rules and drops all incoming |\n| Server may make any outgoing connections | `policy accept;` on the `output` chain (or default accept if omitted) |\n\n### Apply & verify\n```bash\n# Save to /etc/nftables.conf and load\nsudo nft -f /etc/nftables.conf\n\n# Check live rules\nsudo nft list ruleset\n```\nThis configuration is order\u2011sensitive: the `accept` rules are evaluated before the implicit `drop` policy, ensuring only the specified sources/ports are allowed, and everything else is blocked.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 296,
+  "out": 4694
+ },
+ "latency_s": 29.44,
+ "ts": "2026-11-20T19:43:21"
+}

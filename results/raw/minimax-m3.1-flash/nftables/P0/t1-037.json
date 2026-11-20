@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Use the `inet` family so a single ruleset covers both IPv4 and IPv6. The addresses and gateway don't need to appear in the rules \u2014 the kernel handles routing.\n\n```nft\n# /etc/nftables.conf\n#\n# WARNING: \"flush ruleset\" removes ALL existing nftables rules.\n# Omit it if you have other tables/rules you want to keep.\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Drop packets with broken/incomplete conntrack state.\n        ct state invalid drop\n\n        # Allow replies to connections this server initiated (plus related\n        # traffic such as ICMP errors). Required for outbound connections\n        # and for SIP transactions the server starts.\n        ct state established,related accept\n\n        # SIP over UDP from any source address, arriving on the public NIC.\n        iifname \"eth0\" udp dport 5060 accept\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # This host is not a router: don't let it forward traffic.\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\n```\n\nApply and persist:\n\n```sh\nsudo nft -f /etc/nftables.conf\nsudo nft list ruleset          # verify\nsudo systemctl enable --now nftables   # persistence on systemd hosts\n```\n\n### IPv6 caveat (important)\n\nWith `policy drop`, IPv6 neighbor discovery and other essential ICMPv6 traffic are blocked, so the `2001:db8:a::10` address / `2001:db8:a::1` gateway may not work at all. To keep IPv6 functional, add this inside the `input` chain:\n\n```nft\n        # Essential IPv6 control traffic (ND, PMTU, errors).\n        iifname \"eth0\" icmpv6 type {\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            destination-unreachable\n        } accept\n```\n\nThese are the only extra exceptions; if \"block all other incoming traffic\" is meant literally, omit them and accept that IPv6 connectivity will be broken.\n\n### Notes\n\n- \"From anywhere\" refers to the **source address** (any IPv4/IPv6 source). `iifname \"eth0\"` only restricts the **arrival interface**; remove it if SIP should also be accepted on other interfaces.\n- Only UDP/5060 is opened. SIP over TCP 5060 and SIP over TLS 5061 are *not* included, per your spec.\n- `ct state established,related` is the standard exception that makes \"outgoing connections allowed\" actually work (e.g., TCP SYN-ACKs and SIP replies to server-initiated calls).\n- If the host gets its IPv6 address via DHCPv6 rather than statically, also allow the client traffic, e.g. `iifname \"eth0\" udp sport 547 udp dport 546 accept`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 291,
+  "out": 5419
+ },
+ "latency_s": 109.89,
+ "ts": "2026-11-20T23:47:07"
+}

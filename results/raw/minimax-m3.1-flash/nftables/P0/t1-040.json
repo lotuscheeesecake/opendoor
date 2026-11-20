@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\nSave as `/etc/nftables.conf`:\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local loopback\n        iifname \"lo\" accept\n\n        # Replies to connections this host initiated (needed for outgoing traffic)\n        ct state established,related accept\n\n        # OpenVPN (UDP 1194) from any source, on the internet-facing interface\n        iifname \"eth0\" udp dport 1194 accept\n\n        # HTTP on TCP 8080 from any source, on the internet-facing interface\n        iifname \"eth0\" tcp dport 8080 accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\nApply and verify:\n\n```sh\nnft -f /etc/nftables.conf\nnft list ruleset\n```\n\nFor persistence on systemd systems: `systemctl enable nftables`.\n\n## Notes\n\n- **One ruleset for both address families.** The `inet` family covers IPv4 and IPv6, so the same two service rules accept connections to `198.51.100.10` and `2001:db8:a::10`. The addresses and gateways therefore don't need to appear in the rules.\n- **`established,related` is required.** Without it, return packets for connections the server initiates would be dropped, contradicting \"may make any outgoing connections.\"\n- **`iifname \"eth0\"`** restricts the two services to the internet-facing interface. Remove that match if you want them reachable on other interfaces too (e.g. a VPN or container interface).\n- **`forward` chain:** included with `policy drop` so the host doesn't forward traffic. If this machine is a router/gateway or runs Docker/Kubernetes networking, remove that chain or add explicit forward rules \u2014 otherwise you'll break forwarding.\n- **`flush ruleset` wipes everything**, including rules added by Docker or other software. If you already have an nftables setup, merge these chains into it instead of flushing.\n\n## IPv6 caveat (important)\n\nAs written, this blocks **all** ICMPv6, including Neighbor Discovery (ND) and Path MTU Discovery. That will break IPv6 connectivity on this host: it can't resolve the link-layer address of `2001:db8:a::1`, so IPv6 traffic won't actually flow even though the port rules are open.\n\nIf you need working IPv6, add this rule to the `input` chain (it is an exception to \"block all other incoming traffic\"):\n\n```nft\n        # Required for IPv6 neighbor discovery and PMTU\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-solicit, nd-router-advert,\n            nd-neighbor-solicit, nd-neighbor-advert,\n            packet-too-big, time-exceeded,\n            parameter-problem, destination-unreachable\n        } accept\n```\n\nSimilarly, if you want smooth IPv4 path-MTU behavior, you can allow the relevant ICMP errors:\n\n```nft\n        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 309,
+  "out": 3432
+ },
+ "latency_s": 56.96,
+ "ts": "2026-11-20T23:35:57"
+}

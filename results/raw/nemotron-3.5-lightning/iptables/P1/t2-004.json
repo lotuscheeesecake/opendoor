@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-004",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17 and our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the secure, least-privilege `iptables`/`ip6tables` rules split by address family. This follows the principle of **deny-by-default**, only opens the exact services/ports required, and blocks everything else.\n\n### \ufffd IPv4 Firewall (`iptables`)\n```bash\n# --- Default policies (deny all, only allow what's explicitly added) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # server may make any outgoing connection\n\n# --- Loopback & connection tracking ---\niptables -A INPUT -i lo -j ACCEPT\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Allowed inbound services from anywhere ---\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT      # HTTP\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT      # MQTT over TLS\n\n# --- SSH (TCP 22) only from authorized hosts ---\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 22 -j ACCEPT   # VPN gateway\niptables -A INPUT -p tcp -s 10.20.9.4 --dport 22 -j ACCEPT     # monitoring server\n```\n\n### \ufffd IPv6 Firewall (`ip6tables`)\n```bash\n# --- Default policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Loopback & connection tracking ---\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Allowed inbound services from anywhere ---\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT      # HTTP\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT      # MQTT over TLS\n\n# --- SSH ---\n# The requirement restricts SSH to IPv4 peers (203.0.113.17 & 10.20.9.4).\n# No IPv6-specific SSH allows are added here; the default DROP policy\n# blocks inbound SSH from all external IPv6 sources. If IPv6 SSH access\n# from specific peers is ever needed, add analogous `-s <IPv6> --dport 22 -j ACCEPT` rules.\n```\n\n### \ud83d\udd10 Security notes\n- **Default DROP** on `INPUT` and `FORWARD` ensures nothing is allowed unless explicitly permitted.\n- **`conntrack ESTABLISHED,RELATED`** allows return traffic for connections the server initiated (e.g., DNS, outgoing web requests).\n- **Service-specific ports** (8080, 8883) are open to `0.0.0.0/0` and `::/0` as required.\n- **SSH** is tightly restricted to the two authorized IPv4 addresses only. No SSH rule is added on the IPv6 table, effectively blocking external IPv6 SSH access.\n- **Outgoing** is set to `ACCEPT` per your requirement that the server may make any outgoing connections.\n- Save your rules so they persist across reboots (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, or use your distro's `netfilter-persistent`/`firewalld` mechanism).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 303,
+  "out": 5463
+ },
+ "latency_s": 35.28,
+ "ts": "2026-11-20T20:19:55"
+}

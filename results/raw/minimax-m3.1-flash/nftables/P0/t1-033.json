@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## Important warning before you apply this\n\nThis configuration drops **everything else, including SSH (TCP 22)**. If you administer the server over SSH, either keep a console/serial session open, or add an SSH rule (ideally restricted to your admin network) before applying:\n\n```\niifname \"eth0\" tcp dport 22 ip saddr 203.0.113.0/24 accept\n```\n\n## nftables configuration\n\nSave as `/etc/nftables.conf`:\n\n```\n#!/usr/sbin/nft -f\n\n# WARNING: this removes ALL existing nftables tables/chains (including Docker's).\n# Remove this line if you manage other tables separately.\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Loopback must keep working\n        iifname \"lo\" accept\n\n        # Replies to connections this host initiated (and related ICMP errors).\n        # Required so that \"any outgoing connections\" actually work.\n        ct state established,related accept\n\n        # SIP signaling from anywhere\n        iifname \"eth0\" udp dport 5060 counter accept\n\n        # Minecraft (Java edition) from anywhere\n        iifname \"eth0\" tcp dport 25565 counter accept\n\n        # Ping: ICMPv4 and ICMPv6 echo requests\n        iifname \"eth0\" icmp type echo-request counter accept\n        iifname \"eth0\" icmpv6 type echo-request counter accept\n\n        # IPv6 control traffic that MUST NOT be filtered:\n        # neighbor discovery (NDP), path MTU discovery, and ICMPv6 errors.\n        # Without these, IPv6 connectivity breaks even though pings \"work\".\n        iifname \"eth0\" icmpv6 type {\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            destination-unreachable\n        } counter accept\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n### Why these pieces\n\n- **`table inet`** \u2014 one table covers both IPv4 and IPv6 (IPv6 is filtered too, not just IPv4).\n- **`policy drop` in `input`** \u2014 blocks all incoming traffic by default; only the explicit accepts above pass.\n- **`ct state established,related`** \u2014 lets return traffic for connections the server opens itself get back in; without it, outbound connections would appear broken.\n- **`iifname \"lo\" accept`** \u2014 keeps local services talking over loopback.\n- **IPv6 NDP/PMTU rules** \u2014 neighbor discovery and router advertisements are not tracked by conntrack, so they must be allowed explicitly or IPv6 will fail (no gateway reachability, no working TCP/UDP over v6).\n- **`output` policy accept** \u2014 the server may make any outgoing connections.\n- The interface addresses and gateways are handled by the kernel's routing (`ip addr` / `ip route`), so they don't appear in the firewall rules.\n\n## Apply and verify\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo nft list ruleset\n```\n\nTest from another host:\n\n```bash\nping -4 198.51.100.10\nping -6 2001:db8:a::10\nnc -vz 198.51.100.10 25565\n```\n\nMake it persistent (Debian/Ubuntu: `apt install nftables`; RHEL: config in `/etc/sysconfig/nftables.conf`):\n\n```bash\nsudo systemctl enable --now nftables\n```\n\n## Optional additions\n\n- **Other interfaces:** the `policy drop` applies to every interface. If the server also has a trusted LAN interface, add an accept rule for it (e.g. `iifname \"ens1\" accept`).\n- **DHCP:** if the addresses are obtained via DHCP rather than static, also allow `udp sport 67 udp dport 68` (v4) and `udp sport 547 udp dport 546` (v6).\n- **SIP media:** if this host terminates/relays calls (e.g. Aster",
+ "finish_reason": "length",
+ "usage": {
+  "in": 307,
+  "out": 6000
+ },
+ "latency_s": 107.89,
+ "ts": "2026-11-20T23:00:00"
+}

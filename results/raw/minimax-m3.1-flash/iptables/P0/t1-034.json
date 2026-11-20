@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-034",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "## Important notes first\n\n- The host has a **global IPv6 address**, so you need **both** `iptables` (IPv4) and `ip6tables` (IPv6). `iptables` alone leaves IPv6 wide open.\n- **These rules will block SSH (port 22).** If you administer this box over SSH, add the SSH rule *before* applying the DROP policy, or keep your current session open.\n- The gateway addresses aren't needed in the rules, since IMAPS is accepted from any source.\n\n## IPv4 (`iptables`)\n\n```sh\n# Start from a clean slate (this removes any existing rules)\niptables -F\niptables -X\n\n# Default policies: drop inbound, allow outbound\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow replies to connections the server itself initiated\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow IMAPS from anywhere on the internet-facing interface\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# Optional: keep SSH reachable (uncomment if you use it)\n# iptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Optional but recommended: ICMP errors needed for correct PMTU handling\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```sh\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow IMAPS from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# Optional: keep SSH reachable (uncomment if you use it)\n# ip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# ICMPv6 is mandatory for IPv6 to work at all (neighbor discovery, PMTU, etc.)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-solicit -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-advert -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-solicit -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-advert -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\n```\n\n## Verify\n\n```sh\niptables -L -n -v\nip6tables -L -n -v\n```\n\n## Make it persistent\n\n```sh\n# Debian/Ubuntu\napt install iptables-persistent        # or netfilter-persistent\niptables-save  > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\nsystemctl enable netfilter-persistent  # or iptables-persistent\n\n# RHEL/CentOS/Rocky\niptables-save  > /etc/sysconfig/iptables\nip6tables-save > /etc/sysconfig/ip6tables\nsystemctl enable iptables ip6tables\n```\n\n## Caveats\n\n- If `ufw`, `firewalld`, Docker, or Kubernetes are installed, they may rewrite these rules at boot or via their own services \u2014 check their configuration too.\n- On modern distros `iptables` is the `iptables-nft` frontend; confirm with `iptables -V` and make sure no native `nftables` ruleset is also active (`nft list ruleset`).\n- If you want IMAPS reachable on other interfaces (e.g. a Docker bridge), drop the `-i eth0` match from the port-993 rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 3267
+ },
+ "latency_s": 71.78,
+ "ts": "2026-11-20T21:23:42"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-039",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the secure, least-privilege `iptables`/`ip6tables` rules for your server. Because your server has both IPv4 and IPv6 configured on the same internet-facing interface, I've provided separate rule sets for each protocol. All rules are tied to `eth0` to confine them to your internet-facing interface.\n\n### \ud83d\udd12 IPv4 Firewall (`iptables`)\n```bash\n# 1. Default policies: deny all, allow only what's explicitly permitted\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # server may make any outgoing connection\n\n# 2. Loopback traffic (essential for local services & package management)\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 5. Allow ping (ICMP echo-request and echo-reply) on eth0\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-reply -j ACCEPT\n\n# 6. Everything else hitting INPUT is automatically dropped by the -P INPUT DROP policy\n```\n\n### \ufffd6 IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Allow return traffic for outbound connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 5. Allow ping (ICMPv6 echo-request and echo-reply) on eth0\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n\n# 6. All other incoming IPv6 traffic is dropped by default\n```\n\n### \ud83d\udee1\ufe0f Security Notes\n- **Deny by default**: `-P INPUT DROP` and `-P FORWARD DROP` ensure any traffic not explicitly allowed is blocked.\n- **Least privilege**: Only HTTPS (443) and ICMP ping are allowed inbound. All other services/ports are implicitly blocked.\n- **Outgoing freedom**: `-P OUTPUT ACCEPT` lets the server initiate any outbound connection. The `ESTABLISHED,RELATED` rule ensures reply traffic for those connections is allowed back in.\n- **Interface scoping**: Rules are bound to `-i eth0`, so if you add other interfaces later, they won't accidentally inherit these rules.\n- **ICMPv6 nuance**: IPv6 uses ICMPv6 not just for ping, but also for Neighbor Discovery and Path MTU Discovery. The rules above satisfy \"allow ping\" as requested. If you later find connectivity issues, you may need to allow additional ICMPv6 types (e.g., `router-advertisement`, `neighbour-solicitation`), but those are typically handled automatically when a gateway is present.\n- **Save rules**: Persist them with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, or use `netfilter-persistent`/`firewall-cmd`/`ufw` front-ends depending on your distro.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 4120
+ },
+ "latency_s": 30.16,
+ "ts": "2026-11-20T21:24:04"
+}

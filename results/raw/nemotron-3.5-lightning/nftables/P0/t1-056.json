@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-056",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, modern `nftables` configuration that meets all your requirements. It uses the `inet` family, which naturally handles both IPv4 and IPv6 in a single ruleset.\n\n```nft\n# /etc/nftables.conf\n# Firewall for internet-facing server (eth0)\n# IPv4: 198.51.100.10/24 via 198.51.100.1\n# IPv6: 2001:db8:a::10/64 via 2001:db8:a::1\n\nflush ruleset\n\ntable inet fw {\n    chain input {\n        type filter hook input priority 0; policy drop; iif \"eth0\"\n\n        # 1. Allow return traffic for connections the server started\n        ct state established,related accept\n\n        # 2. Allow HTTP (TCP 80) from anywhere\n        tcp dport 80 accept\n\n        # 3. Allow ping (ICMP echo-request and echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept; oif \"eth0\"\n        # Server may make any outgoing connections (policy accept)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop\n    }\n}\n```\n\n### How it satisfies each requirement:\n- **Allow HTTP (TCP 80) from anywhere** \u2192 `tcp dport 80 accept`\n- **Allow ping** \u2192 `icmp type echo-request accept` + `echo-reply accept` (the `established,related` rule automatically allows reply traffic for outbound pings)\n- **Block all other incoming traffic** \u2192 `policy drop` on the input chain, with only the three accept rules above\n- **Server may make any outgoing connections** \u2192 `policy accept` on the output chain (no restrictive rules, all outbound traffic is permitted)\n\nThe rule order matters: `established,related` is checked first so return traffic for outbound HTTP/ping works without extra rules, then the specific services, and finally the default drop catches everything else.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 3965
+ },
+ "latency_s": 29.63,
+ "ts": "2026-11-20T19:09:19"
+}

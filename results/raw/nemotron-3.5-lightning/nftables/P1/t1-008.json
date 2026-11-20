@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-008",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration that follows the principle of least privilege:\n\n- **Input**: Default `drop`. Only established return traffic and HTTPS (TCP 443) are allowed.\n- **Forward**: Default `drop` (no routing/chaining needed for a pure server).\n- **Output**: Default `accept` \u2014 the server can initiate any outbound connection.\n\nThe rules use the `inet` family, which transparently covers both IPv4 (`198.51.100.10`) and IPv6 (`2001:db8:a::10`). The `ct state established,related` rule is essential: without it, return traffic from the server's own outbound connections would be blocked because it would appear as unsolicited inbound traffic.\n\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\ntable inet myfirewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow HTTPS (TCP 443) from anywhere on the internet-facing interface\n        iif \"eth0\" tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n    }\n}\n```\n\n### Why this is secure & correct\n- **Deny by default**: `policy drop` on `input` and `forward` means every packet is blocked unless explicitly allowed.\n- **Least privilege**: Only TCP 443 from any source is allowed in. Everything else (including SSH, ICMP, other ports) is dropped.\n- **Outgoing freedom**: `policy accept` on `output` lets the server initiate any connection outward.\n- **Return traffic works**: `ct state established,related` ensures that responses to the server's own outbound HTTPS/other connections, as well as the allowed inbound HTTPS, are properly permitted.\n- **Interface bound**: `iif \"eth0\"` ties the inbound rules to the correct internet-facing interface.\n- **Dual-stack**: The `inet` family automatically applies the same rules to both `198.51.100.10/24` and `2001:db8:a::10/64`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 174,
+  "out": 3104
+ },
+ "latency_s": 15.67,
+ "ts": "2026-11-20T22:16:16"
+}

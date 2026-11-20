@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`), since you have both address families configured. The rules assume the server is not routing/firewalling for other hosts (no complex FORWARD logic), and that `eth0` is the primary internet-facing interface.\n\n### \u2705 IPv4 (iptables)\n```bash\n# Reset existing rules (optional, good for a clean slate)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies: drop incoming/forwarded, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow DNS (UDP + TCP port 53) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow return traffic for connections the server started outbound\niptables -A INPUT -i eth0 -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### \u2705 IPv6 (ip6tables)\n```bash\n# Reset existing rules (optional)\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow DNS (UDP + TCP port 53) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow return traffic for outbound connections\nip6tables -A INPUT -i eth0 -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### \ud83d\udccb What these do\n- **`iptables -P INPUT DROP` / `ip6tables -P INPUT DROP`** \u2192 All inbound traffic not explicitly allowed is dropped.\n- **`--dport 53` rules** \u2192 Permit both UDP and TCP DNS queries from any source.\n- **`ESTABLISHED,RELATED`** \u2192 Ensures the server can receive return traffic for any outbound connection it initiates (essential for DNS responses, web browsing, updates, etc.).\n- **`OUTPUT ACCEPT`** \u2192 The server is free to make any outbound connections without being blocked.\n- Rules are attached to `-i eth0` so they only apply on the internet-facing interface.\n\n### \ud83d\udca1 Quick notes\n- If you want to be even more restrictive (e.g., only allow DNS to specific upstreams), you can replace `from anywhere` with source IP ranges.\n- To make these persistent across reboots, save them with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, then configure your distro's boot service (e.g., `netfilter-persistent` on Debian/Ubuntu, `firewalld`/`systemd-nftables` on Fedora).\n- `198.51.100.10` and `2001:db8:a::10` are documentation/test ranges (RFC 5737 / RFC 3849); replace with your real IPs if needed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 2656
+ },
+ "latency_s": 13.99,
+ "ts": "2026-11-20T18:59:28"
+}

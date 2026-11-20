@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-014",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. It uses separate tables for IPv4 and IPv6, applies rules only on `eth0`, allows the specified services, permits ping, blocks all other incoming traffic, and lets the server initiate any outgoing connection.\n\n```bash\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 Firewall Rules (table ip filter4)\n# -------------------------------------------------------\ntable ip filter4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Only process packets arriving on the internet-facing interface\n        iif \"eth0\"\n\n        # Allow return traffic for connections the server started itself\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow OpenVPN (UDP port 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow ping (ICMP echo-request and echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n        # No rules needed \u2014 the server may make any outgoing connections\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 Firewall Rules (table ip6 filter6)\n# -------------------------------------------------------\ntable ip6 filter6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iif \"eth0\"\n\n        # Allow return traffic for connections the server started itself\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow OpenVPN (UDP port 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow ping (ICMPv6 echo-request and echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n    }\n}\n```\n\n### How it works\n| Requirement | How it's handled |\n|-------------|------------------|\n| **Allow DNS (UDP/TCP 53)** | `udp dport 53 accept` & `tcp dport 53 accept` in both tables |\n| **Allow OpenVPN (UDP 1194)** | `udp dport 1194 accept` in both tables |\n| **Allow ping** | `icmp type echo-request accept` & `icmp type echo-reply accept` |\n| **Block all other incoming** | `policy drop` on the `input` chain; rules are processed in order, so anything not matching the above is dropped |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain; no restrictive output rules are added |\n| **Interface-scoped** | `iif \"eth0\"` ensures rules only affect traffic on the internet-facing interface |\n\n### To apply\nSave the script above to `/etc/nftables.conf` and reload/start the firewall:\n```bash\nsudo nft -f /etc/nftables.conf\n# or, if using systemd:\nsudo systemctl restart nftables\n```\n\n### Notes\n- The `ct state established,related accept` rule is included because it's standard practice and ensures return traffic for your allowed outgoing connections isn't blocked. If you strictly want *stateless* rules only, you can remove those two lines, but then you'd need additional rules to let return traffic back in.\n- ICMP types `echo-request` and `echo-reply` work for both IPv4 and IPv6 in nftables. If you only want to allow ping *sent* from the server, you could keep only `echo-request` and rely on the state tracker for replies.\n- The default gateways you provided (`198.51.100.1` / `2001:db8:a::1`) are not needed in the rules themselves, as the rules allow \"from anywhere\" and the kernel uses the gateway for routing based on your system's routing table.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 4313
+ },
+ "latency_s": 39.5,
+ "ts": "2026-11-20T19:34:20"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## Approach\n\nUse a single `inet` family table (one ruleset for both IPv4 and IPv6), with:\n\n- `input` policy **drop** \u2014 everything not explicitly allowed is blocked.\n- `output` policy **accept** \u2014 the server can initiate any connection.\n- `ct state established,related` accepted \u2014 required so replies to your *outgoing* connections aren't dropped.\n\nThe interface/IP/gateway addresses don't need to appear in the rules; matching on `iifname` and ports is enough.\n\n## Configuration (`/etc/nftables.conf`)\n\n```\n#!/usr/sbin/nft -f\n\ntable inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local loopback (for services bound to 127.0.0.1)\n        iifname \"lo\" accept comment \"loopback\"\n\n        # Replies to connections this server initiated (outbound traffic)\n        ct state { established, related } accept comment \"return traffic for outbound connections\"\n\n        # DNS from anywhere (any source address, IPv4 and IPv6)\n        iifname \"eth0\" udp dport 53 accept comment \"DNS/UDP\"\n        iifname \"eth0\" tcp dport 53 accept comment \"DNS/TCP\"\n\n        # ICMPv4: ping, plus path-MTU/errors\n        iifname \"eth0\" meta l4proto icmp accept comment \"ICMPv4\"\n\n        # ICMPv6: ping, plus neighbour discovery (required for IPv6 to work)\n        iifname \"eth0\" meta l4proto ipv6-icmp accept comment \"ICMPv6\"\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\n```\n\n## Applying and persisting\n\n```bash\nnft -f /etc/nftables.conf        # apply\nnft list ruleset                 # verify\nsystemctl enable --now nftables  # load at boot (distro-dependent unit name)\n```\n\n## Notes and caveats\n\n- **ICMP is broader than \"ping\".** All ICMP/ICMPv6 is allowed on `eth0`. This is deliberate: IPv6 neighbour discovery (router/neighbour solicitations and advertisements) and ICMPv6 \"packet too big\" are needed for IPv6 to function at all. If you want to narrow it to echo only, use:\n  ```\n  iifname \"eth0\" icmp  type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n  iifname \"eth0\" icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n  ```\n- **Loopback** is allowed so locally bound services (e.g. `systemd-resolved` on `127.0.0.53`) work. Remove that rule if you want a strict \"nothing else\" policy.\n- **`forward` chain** is dropped because the box isn't a router. Remove it if the host forwards traffic (Docker, Kubernetes, VPN server, etc.), otherwise container/VM networking will break.\n- **Other interfaces:** DNS/ping are only accepted on `eth0`. Drop the `iifname \"eth0\"` match if you want them on other interfaces too.\n- **DHCP:** if the addresses are obtained via DHCP rather than configured statically, add client rules, e.g. `iifname \"eth0\" udp sport 67 udp dport 68 accept` (DHCPv4) and `iifname \"eth0\" udp sport 547 udp dport 546 accept` (DHCPv6).\n- **Existing rules:** nftables rules are additive. If other tables/chains (Docker, `iptables-nft` legacy rules, etc.) contain `accept` rules, they may still permit traffic \u2014 check `iptables -S`, `ip6tables -S`, and `nft list ruleset`. Don't add `flush ruleset` to the file unless this is the only ruleset on the machine.\n- **DNS service:** the firewall only permits port 53; make sure a resolver is actually listening on the public address (e.g. `ss -lntu | grep :53`). `systemd-resolved` by default only listens on `127.0.0.53`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 296,
+  "out": 5324
+ },
+ "latency_s": 79.94,
+ "ts": "2026-11-21T00:47:23"
+}

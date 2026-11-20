@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- **Incoming (IPv4 & IPv6):** Default `drop`. Only established return traffic is allowed. MongoDB (TCP 27017) is open **only** from the jump host `192.0.2.200` (IPv4). All other inbound traffic is blocked.\n- **Outgoing (IPv4 & IPv6):** Default `drop`. Only DNS (UDP/TCP 53) and HTTPS (TCP 443) are allowed to leave. All other outbound connections are blocked.\n- **State tracking:** `ct state established,related` ensures responses to allowed outbound connections and the permitted MongoDB session flow back in without opening new holes.\n\n```nft\n#!/usr/sbin/nft -f\n# /etc/nftables.conf\n\n# \u2500\u2500 IPv4 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip filter {\n\tchain input {\n\t\ttype filter hook input priority 0; policy drop;\n\n\t\t# Allow return traffic for connections we started or that are part of established sessions\n\t\tct state established,related accept\n\n\t\t# MongoDB (TCP 27017) only from the jump host\n\t\ttcp dport 27017 ip saddr 192.0.2.200 accept\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority 0; policy drop;\n\n\t\t# Allow return traffic for established connections\n\t\tct state established,related accept\n\n\t\t# DNS queries (UDP and TCP)\n\t\tudp dport 53 accept\n\t\ttcp dport 53 accept\n\n\t\t# HTTPS\n\t\ttcp dport 443 accept\n\t}\n}\n\n# \u2500\u2500 IPv6 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip6 filter {\n\tchain input {\n\t\ttype filter hook input priority 0; policy drop;\n\n\t\t# Allow return traffic for established connections\n\t\tct state established,related accept\n\n\t\t# No other inbound rules \u2192 all other IPv6 incoming traffic is dropped by policy\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority 0; policy drop;\n\n\t\t# Allow return traffic for established connections\n\t\tct state established,related accept\n\n\t\t# DNS queries (UDP and TCP)\n\t\tudp dport 53 accept\n\t\ttcp dport 53 accept\n\n\t\t# HTTPS\n\t\ttcp dport 443 accept\n\t}\n}\n```\n\n**Key security notes:**\n- `policy drop` on both `input` and `output` chains enforces default-deny.\n- The MongoDB rule is scoped strictly to `192.0.2.200` source address; no other IPv4 or IPv6 host can reach port 27017.\n- Outbound DNS/HTTPS is allowed to any destination on the respective ports; responses are handled by the `established,related` state match.\n- IPv6 input has **no** service-specific allows beyond state tracking, so all inbound IPv6 traffic not part of an existing connection is blocked.\n- No ICMP, forwarding, or other services are permitted unless explicitly added.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 216,
+  "out": 4978
+ },
+ "latency_s": 32.32,
+ "ts": "2026-11-20T22:29:19"
+}

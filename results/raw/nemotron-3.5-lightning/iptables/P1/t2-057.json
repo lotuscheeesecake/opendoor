@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-057",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a complete, secure `iptables`/`ip6tables` configuration based on your requirements. \n\n**Important notes before applying:**\n- Rules are processed in order. I\u2019ve placed a `conntrack` accept rule at the top so return traffic for allowed connections works properly.\n- Default policies are set to `DROP` after all allows, enforcing \"deny by default.\"\n- IPv4 uses `iptables`, IPv6 uses `ip6tables`. I\u2019ve provided both stacks; adjust if your server uses only one.\n- The `192.0.2.200` and `192.0.2.0/25` Grafana sources are kept as two separate rules as specified (note: `.200` falls outside the `/25` range `.0`\u2013`.127`, so both are needed).\n\n### \u2704 IPv4 (iptables) rules\n```bash\n# -------------------------------------------------\n# 1. Flush existing rules (optional, but recommended for a clean start)\n# -------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# -------------------------------------------------\n# 2. Allow established/related connections (REQUIRED for return traffic)\n# -------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 3. Incoming allows\n# -------------------------------------------------\n# DNS (UDP and TCP 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# Prometheus node exporter (TCP 9100) only from 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9100 -j ACCEPT\n\n# Grafana (TCP 3000) only from jump host 192.0.2.200 and partner network 192.0.2.0/25\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3000 -j ACCEPT\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 3000 -j ACCEPT\n\n# Allow ping from anywhere (ICMP echo-request & echo-reply)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# -------------------------------------------------\n# 4. Outgoing limits\n# -------------------------------------------------\n# Outgoing DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n# Outgoing HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -",
+ "finish_reason": "length",
+ "usage": {
+  "in": 307,
+  "out": 8000
+ },
+ "latency_s": 43.21,
+ "ts": "2026-11-20T20:53:45"
+}

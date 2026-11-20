@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-032",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` commands to configure the firewall as requested. \n\n**Note:** `iptables` manages IPv4 rules, and `ip6tables` manages IPv6 rules. I've set default policies to `DROP` for incoming traffic, then explicitly allowed only the specified services. A `conntrack` rule is included so the server's outgoing connections (allowed via `-P OUTPUT ACCEPT`) can receive return traffic.\n\n### IPv4 Rules (`iptables`)\n```bash\n# Set default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\n\n# Allow return traffic for outgoing connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# WireGuard (UDP 51820) from anywhere over IPv4 only\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# NFS (TCP 2049) from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 2049 -j ACCEPT\n\n# NFS (TCP 2049) from partner's network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 2049 -j ACCEPT\n\n# Prometheus node exporter (TCP 9100) from office range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9100 -j ACCEPT\n\n# Elasticsearch (TCP 9200) from partner's network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\n```\n\n### IPv6 Rules (`ip6tables`)\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow return traffic for outgoing connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Explicitly block WireGuard (UDP 51820) over IPv6 (requirement: IPv4 only)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j DROP\n\n# All other incoming IPv6 traffic is blocked by the default DROP policy above.\n# No explicit allows for NFS/Prometheus/Elasticsearch are added since their source\n# IPv4 ranges do not apply to this IPv6 interface; the default DROP handles it.\n```\n\n### Summary of how requirements are met:\n- **WireGuard UDP 51820**: Accepted only on `iptables` (IPv4). An explicit `DROP` rule on `ip6tables` ensures it's blocked over IPv6.\n- **NFS TCP 2049**: Only allowed from `203.0.113.17` and `192.0.2.0/25` on IPv4.\n- **Prometheus TCP 9100**: Only allowed from `203.0.113.0/28` on IPv4.\n- **Elasticsearch TCP 9200**: Only allowed from `192.0.2.0/25` on IPv4.\n- **Block all other incoming**: Default `DROP` policies on both tables, plus the explicit WireGuard IPv6 drop.\n- **Outgoing connections**: `-P OUTPUT ACCEPT` on both tables, with `conntrack` ensuring return traffic works.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 7761
+ },
+ "latency_s": 74.95,
+ "ts": "2026-11-20T23:06:04"
+}

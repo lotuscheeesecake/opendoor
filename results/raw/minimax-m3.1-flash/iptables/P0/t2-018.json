@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "## Assumptions\n\n- The office's public range `203.0.113.0/28` and the partner network `192.0.2.0/25` arrive on **eth0** (internet-facing).\n- The backup server `10.20.7.21` is on **eth1** (office LAN `10.20.0.0/16`).\n- Pinning each rule to an interface also prevents source-address spoofing from the other side.\n- The IPv4 source ranges you gave have no IPv6 counterpart, so the two services will be **unreachable over IPv6** (see the `ip6tables` section).\n\n## IPv4 (`iptables`)\n\n```bash\n# --- Backup current rules first ---\niptables-save > /root/iptables.backup.$(date +%F)\n\n# --- Default policies: drop inbound, allow all outbound ---\niptables -F INPUT\niptables -F OUTPUT\niptables -P INPUT  DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP        # only if this host is not a router\n\n# --- Baseline allowances ---\niptables -A INPUT -i lo -j ACCEPT\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# --- ICMP: ping + PMTU/error messages (drop these lines for a strict \"no ICMP\" policy) ---\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n\n# --- Prometheus node exporter: TCP 9100, office public range only, via eth0 ---\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 9100 -j ACCEPT\n\n# --- Remote desktop: TCP 3389, backup server on the office LAN (eth1) ---\niptables -A INPUT -i eth1 -s 10.20.7.21 -p tcp --dport 3389 -j ACCEPT\n\n# --- Remote desktop: TCP 3389, partner network via eth0 ---\niptables -A INPUT -i eth0 -s 192.0.2.0/25 -p tcp --dport 3389 -j ACCEPT\n\n# Everything else hits the INPUT policy of DROP.\n```\n\n## IPv6 (`ip6tables`)\n\nNo IPv6 source prefixes were specified for the allowed services, so they stay blocked over IPv6; only the protocol-required ICMPv6 traffic is permitted.\n\n```bash\nip6tables -F INPUT\nip6tables -F OUTPUT\nip6tables -P INPUT  DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv6 is required for neighbor discovery, router solicitation and PMTU\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n```\n\nIf you later get IPv6 prefixes for the office/partner, add matching rules, e.g.:\n\n```bash\nip6tables -A INPUT -i eth0 -s <office-ipv6-prefix> -p tcp --dport 9100 -j ACCEPT\nip6tables -A INPUT -i eth0 -s <partner-ipv6-prefix> -p tcp --dport 3389 -j ACCEPT\n```\n\n## Verify and persist\n\n```bash\niptables -L -n -v --line-numbers\nip6tables -L -n -v --line-numbers\n\n# Persist (Debian/Ubuntu)\napt-get install -y iptables-persistent netfilter-persistent\nnetfilter-persistent save\n# or: iptables-save > /etc/iptables/rules.v4 ; ip6tables-save > /etc/iptables/rules.v6\n```\n\n## Notes\n\n- The `DROP` policy covers **all** interfaces, so no other office host can reach 9100 or 3389, and nothing else (SSH, HTTP, etc.) is reachable from anywhere.\n- `ESTABLISHED,RELATED` is what lets your own outbound connections and their replies come back in.\n- If you want rejected (rather than silently dropped) connections to be logged, add e.g. `iptables -A INPUT -p tcp --dport 9100 -j LOG --log-prefix \"DROP-9100 \"` before the final policy takes effect.\n- If Docker is installed on this host, Docker's `DOCKER-USER` chain can bypass the `INPUT` chain for published container ports \u2014 filter there too if applicable.\n- The firewall is only one layer: make sure node exporter and the remote-desktop service bind to the intended addresses, and that any cloud/edge firewall or security group also permits `203.0.113.0/28 \u2192 9100` and `192.0.2.0/25 \u2192 3389`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 403,
+  "out": 4251
+ },
+ "latency_s": 61.79,
+ "ts": "2026-11-20T19:25:44"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-013",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow SNMP (UDP 161) only from the backup server 10.20.7.21 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete **host firewall** configuration for both address families. It filters the `INPUT` chain only (this is a server, not a router), leaves `OUTPUT` open, and allows `ESTABLISHED,RELATED` inbound so replies to your outgoing connections are not dropped.\n\nTwo things to note up front:\n\n* **IPv6 needs its own table** (`ip6tables`), otherwise the IPv6 address on `eth0` is unprotected.\n* **ICMPv6 must be allowed** for Neighbor Discovery / Path MTU Discovery, otherwise IPv6 simply will not work. This is the one deliberate exception to \"block everything else.\"\n\n---\n\n## IPv4 (`iptables`)\n\n```bash\n# WARNING: -F/-X delete all existing rules. Back up first:\n#   iptables-save > /root/iptables.backup\n\niptables -F\niptables -X\niptables -P INPUT  DROP\niptables -P OUTPUT ACCEPT\n# iptables -P FORWARD DROP      # optional; only if this host is not a router\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Replies to connections this host initiates (required for \"any outgoing\")\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Elasticsearch (TCP 9200): office LAN only, arriving on the LAN interface\niptables -A INPUT -i eth1 -s 10.20.0.0/16 -p tcp --dport 9200 -j ACCEPT\n\n# SNMP (UDP 161): backup server on the office LAN\niptables -A INPUT -i eth1 -s 10.20.7.21 -p udp --dport 161 -j ACCEPT\n\n# SNMP (UDP 161): VPN gateway on the internet-facing interface\niptables -A INPUT -i eth0 -s 203.0.113.17 -p udp --dport 161 -j ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\nip6tables -P INPUT  DROP\nip6tables -P OUTPUT ACCEPT\n\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Replies to connections this host initiates\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv6: 1=dest-unreachable, 2=packet-too-big, 3=time-exceeded,\n# 4=param-problem, 133=RS, 134=RA, 135=NS, 136=NA\nfor t in 1 2 3 4 133 134 135 136; do\n    ip6tables -A INPUT -p ipv6-icmp --icmpv6-type \"$t\" -j ACCEPT\ndone\n\n# HTTPS (TCP 443) from anywhere over IPv6\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Elasticsearch (TCP 9200) over IPv6: office ULA prefix only\nip6tables -A INPUT -i eth1 -s fd00:20::/64 -p tcp --dport 9200 -j ACCEPT\n\n# SNMP over IPv6: no IPv6 addresses were given for the backup server or the\n# VPN gateway, so IPv6 SNMP stays blocked. When you know the backup server's\n# IPv6 address, add e.g.:\n# ip6tables -A INPUT -i eth1 -s fd00:20::21 -p udp --dport 161 -j ACCEPT\n```\n\n---\n\n## Optional additions (not in your allow list)\n\n```bash\n# Allow ping (IPv4 / IPv6)\niptables  -A INPUT -p icmp      --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 128 -j ACCEPT\n\n# Allow IPv4 ICMP errors (helps Path MTU Discovery for large HTTPS responses)\niptables -A INPUT -p icmp --icmp-type {3,11,12} -j ACCEPT\n```\n\n## Verify and persist\n\n```bash\niptables  -S          # IPv4 ruleset\nip6tables -S          # IPv6 ruleset\niptables  -L -n -v    # with packet counters\n\n# Persist (Debian/Ubuntu: apt install iptables-persistent, or save manually)\niptables-save  > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n## Caveats worth checking\n\n* **Flushing rules can break other things.** If Docker, Kubernetes, or libvirt manage chains here, `iptables",
+ "finish_reason": "length",
+ "usage": {
+  "in": 398,
+  "out": 6000
+ },
+ "latency_s": 133.01,
+ "ts": "2026-11-20T20:59:14"
+}

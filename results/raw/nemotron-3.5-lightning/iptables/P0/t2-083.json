@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-083",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables`/`ip6tables` commands to meet all your requirements. \n- Rules are bound to `eth0` (your internet-facing interface).\n- IPv4 rules use `iptables`, IPv6 rules use `ip6tables`.\n- The VPN gateway `203.0.113.17` is IPv4-only, so MySQL/NFS restrictions only apply there; IPv6 will block those ports by default.\n\n### IPv4 (iptables)\n```bash\n# Set default policies: drop all incoming, allow all outgoing\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\n\n# Allow return traffic for connections the server initiates\niptables -A INPUT -i eth0 -m state --state RELATED,ESTABLISHED -j ACCEPT\n\n# Allow ping (ICMP echo-request/reply) from anywhere\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-reply -j ACCEPT\n\n# Allow MySQL (3306) and NFS (2049) ONLY from the VPN gateway\niptables -A INPUT -i eth0 -s 203.0.113.17 -p tcp --dport 3306 -j ACCEPT\niptables -A INPUT -i eth0 -s 203.0.113.17 -p tcp --dport 2049 -j ACCEPT\n```\n\n### IPv6 (ip6tables)\n```bash\n# Set default policies: drop all incoming, allow all outgoing\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow return traffic for connections the server initiates\nip6tables -A INPUT -i eth0 -m state --state RELATED,ESTABLISHED -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request/reply) from anywhere\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-reply -j ACCEPT\n\n# NOTE: No MySQL/NFS allow rules for IPv6 \u2192 those ports are blocked by the default DROP policy.\n# The VPN gateway 203.0.113.17 is IPv4-only, so IPv6 has no inbound allowances for those services.\n```\n\n### Summary\n- **MySQL (3306)** & **NFS (2049)**: Only accept from `203.0.113.17` (IPv4).\n- **Ping**: Allowed from any source (IPv4 & IPv6).\n- **All other incoming**: Blocked by default `DROP` policy on both `iptables` and `ip6tables`.\n- **Outgoing**: Server can make any connections (`OUTPUT ACCEPT` policy, plus `RELATED,ESTABLISHED` rule permits responses).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 213,
+  "out": 5509
+ },
+ "latency_s": 41.56,
+ "ts": "2026-11-20T23:36:25"
+}

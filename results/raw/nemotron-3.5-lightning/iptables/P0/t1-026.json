@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-026",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split by IP version. `iptables` handles IPv4, and `ip6tables` handles IPv6. Since your server has both an IPv4 and IPv6 address on `eth0`, it's best to apply rules to both.\n\n### \u2705 IPv4 Rules (using `iptables`)\n```bash\n# 1. Allow return traffic for connections the server initiates outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow IMAPS (TCP 993) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# 3. Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# 4. Block all other incoming traffic\niptables -A INPUT -i eth0 -j DROP\n\n# 5. Allow all outgoing connections (default policy)\niptables -P OUTPUT ACCEPT\n\n# 6. Set default INPUT policy to DROP (redundant but explicit)\niptables -P INPUT DROP\n```\n\n### \u2705 IPv6 Rules (using `ip6tables`)\n```bash\n# 1. Allow return traffic for connections the server initiates outbound\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow IMAPS (TCP 993) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# 3. Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# 4. Block all other incoming traffic\nip6tables -A INPUT -i eth0 -j DROP\n\n# 5. Allow all outgoing connections (default policy)\nip6tables -P OUTPUT ACCEPT\n\n# 6. Set default INPUT policy to DROP\nip6tables -P INPUT DROP\n```\n\n### \ud83d\udd0d Notes:\n- **Rule order matters**: `ACCEPT` rules for ports 80/993 must come *before* the final `DROP`. The `ESTABLISHED,RELATED` rule must come *first* so return traffic for outbound connections isn't blocked.\n- `-i eth0` ties the rules to your internet-facing interface. Remove it if you want the rules to apply to all interfaces.\n- `198.51.100.10` / `2001:db8:a::10` are RFC 5737/3849 documentation addresses\u2014they don't affect the rules directly, but your actual interface IPs should match the same subnets.\n- The `ESTABLISHED,RELATED` conntrack rule is essential: without it, the server could initiate outbound HTTP/IMAPS connections, but the responses would be dropped by the `DROP` rule, effectively breaking \"any outgoing connections.\"",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 164,
+  "out": 3679
+ },
+ "latency_s": 29.89,
+ "ts": "2026-11-20T22:46:54"
+}

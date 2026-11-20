@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, minimal `nftables` configuration that follows the principle of least privilege: **deny by default**, allow only the required services, and let the server initiate any outbound connection.\n\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 firewall (table for family ip)\n# -------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow DNS queries (UDP & TCP port 53) from anywhere\n        iif \"eth0\" udp dport 53 accept\n        iif \"eth0\" tcp dport 53 accept\n\n        # 3\ufe0f\u20e3 Allow ping (IPv4 ICMP echo-request)\n        iif \"eth0\" icmp type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n\n# -------------------------------------------------\n# IPv6 firewall (table for family ip6)\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow DNS queries (UDP & TCP port 53) from anywhere\n        iif \"eth0\" udp dport 53 accept\n        iif \"eth0\" tcp dport 53 accept\n\n        # 3\ufe0f\u20e3 Allow ping (IPv6 ICMPv6 echo-request)\n        iif \"eth0\" icmpv6 type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n```\n\n### Why this is secure & compliant\n- **Default deny**: Both input chains have `policy drop`, so any packet not explicitly matched is dropped.\n- **Least privilege**: Only DNS (UDP/TCP 53) and ping (ICMPv4/ICMPv6 echo-request) are allowed inbound. Everything else is blocked.\n- **Stateful return traffic**: `ct state established,related accept` ensures that return packets for the server's own outbound connections (and DNS responses) are allowed without opening extra ports.\n- **Interface-bound**: Rules are tied to `eth0`, the internet-facing interface with the assigned IPv4/IPv6 addresses.\n- **Outgoing freedom**: Output chain is set to `accept`, satisfying \"the server may make any outgoing connections.\"\n- **IPv4 & IPv6 dual-stack**: Separate tables keep IPv4 and IPv6 rules clean and correctly typed (`icmp` vs `icmpv6`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 180,
+  "out": 4703
+ },
+ "latency_s": 28.87,
+ "ts": "2026-11-20T22:28:46"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-003",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24 and our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from the jump host 192.0.2.200.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables`/`ip6tables` script that enforces all of your requirements. The rules are ordered so that specific allows come before the default-deny policy.\n\n### \u2704 Prerequisites\n- Run these as `root` (or via `sudo`).\n- `iptables` handles IPv4; `ip6tables` handles IPv6.\n- Rules are **not persistent** across reboots by default. Save them with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, or use your distro's firewall manager (e.g., `ufw`, `firewalld`, `nftables`).\n\n---\n\n### \ufffd IPv4 Firewall (`iptables`)\n```bash\n# 1. Flush existing rules & set default policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# 2. Allow established/related traffic (return packets for outbound connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Allow HTTP on port 8080 (TCP 8080) from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 5. Allow PostgreSQL (TCP 5432) only from admin network + office public range\niptables -A INPUT -p tcp -s 10.20.5.0/24 --dport 5432 -j ACCEPT\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 5432 -j ACCEPT\n\n# 6. Allow Elasticsearch (TCP 9200) only from jump host\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 9200 -j ACCEPT\n\n# 7. (Everything else is blocked by the INPUT DROP policy at the top)\n```\n\n---\n\n### \ufffd IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Flush existing rules & set default policies\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow established/related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTPS (TCP 443) from anywhere (over IPv6)\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Allow HTTP on port 8080 (TCP 8080) from anywhere (over IPv6)\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 5. PostgreSQL (TCP 5432) & Elasticsearch (TCP 9200)\n#    No IPv6 source ranges were specified for these services.\n#    Since the default INPUT policy is DROP, they are implicitly blocked\n#    for all IPv6 sources not explicitly allowed above.\n\n# 6. (All other incoming IPv6 traffic is blocked by the DROP policy)\n```\n\n---\n\n### \ud83d\udcdd Notes\n- **Interface binding**: The rules above apply to *all* interfaces. Since your restricted services (PostgreSQL, Elasticsearch) are source\u2011IP limited, there's no need to bind them to `eth0` or `eth1`. If you later want to restrict a service to only arrive via the internet interface, you can add `-i eth0` (or `-i eth1`) to the rule.\n- **Outgoing connections**: `-P OUTPUT ACCEPT` ensures the server can initiate any outbound connection. No outbound rules are needed.\n- **IPv6 `2001:db8:a::/64`**: The HTTPS/HTTP rules above will also match IPv6 traffic arriving on `eth0` (`2001:db8:a::10`), because `ip6tables` processes them globally.\n- **Persistence**: On most distros, you can make rules survive a reboot with:\n  ```bash\n  # Debian/Ubuntu\n  apt-get install iptables-persistent\n  netfilter-persistent save\n\n  # RHEL/CentOS/Fedora\n  service iptables save\n  # or\n  ip6tables-save > /etc/sysconfig/ip6tables\n  ```\n- If you use `nftables` instead, the same logic applies but with `nft` syntax. Let me know if you prefer that.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 323,
+  "out": 5269
+ },
+ "latency_s": 31.55,
+ "ts": "2026-11-20T22:53:52"
+}

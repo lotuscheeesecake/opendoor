@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-076",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow Redis (TCP 6379) only from our partner's network 192.0.2.0/25 and our VPN gateway 203.0.113.17.\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) and `ip6tables` (IPv6) rule sets tailored to your server's layout. The specific source\u2011based allow rules (Redis, Samba) use IPv4 addresses as given; those go into the `iptables` chain. The IPv6 chain gets a matching lockdown structure, but those particular source filters are IPv4\u2011only.\n\n### IPv4 Firewall (`iptables`)\n```bash\n# -------------------------------------------------\n# Flush existing rules & set default policies to DROP\n# -------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# -------------------------------------------------\n# Allow existing/established connections in both directions\n# -------------------------------------------------\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# WireGuard (UDP 51820) from anywhere\n# -------------------------------------------------\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# -------------------------------------------------\n# Redis (TCP 6379) only from partner network & VPN gateway\n# -------------------------------------------------\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 6379 -j ACCEPT\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 6379 -j ACCEPT\n\n# -------------------------------------------------\n# Samba (TCP 445) only from VPN gateway\n# -------------------------------------------------\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 445 -j ACCEPT\n\n# -------------------------------------------------\n# Outgoing: DNS (UDP/TCP 53) and HTTPS (TCP 443) only\n# -------------------------------------------------\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# -------------------------------------------------\n# Default DROP policies (above) block everything else\n# -------------------------------------------------\n```\n*Notes:*\n- `-P OUTPUT DROP` combined with the three OUTPUT rules above ensures **only** DNS and HTTPS are allowed out; everything else is dropped.\n- The `ESTABLISHED,RELATED` rules",
+ "finish_reason": "length",
+ "usage": {
+  "in": 255,
+  "out": 8000
+ },
+ "latency_s": 71.75,
+ "ts": "2026-11-20T23:31:12"
+}

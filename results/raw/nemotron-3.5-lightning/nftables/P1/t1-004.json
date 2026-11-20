@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-004",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- Default input policy: `drop` (blocks everything not explicitly allowed)\n- Only three rules in the input chain: return\u2011traffic state, ICMP ping, and HTTPS\n- Output chain: `accept` (server may initiate any outbound connection)\n- Separate tables for IPv4 and IPv6, each independent and equally locked down\n\n```nft\n#!/sbin/nft -f\nflush ruleset\n\n# \u2500\u2500 IPv4 Firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip firewall4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections initiated by this server\n        #    or received from outside (required so outgoing connections work)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow ICMP ping (echo request & reply)\n        icmp type { echo-request, echo-reply } accept\n\n        # 3\ufe0f\u20e3 Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# \u2500\u2500 IPv6 Firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip6 firewall6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections initiated by this server\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow ICMPv6 ping (echo request & reply)\n        icmpv6 type { echo-request, echo-reply } accept\n\n        # 3\ufe0f\u20e3 Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Why this is secure & meets all requirements\n| Requirement | How it's handled |\n|---|---|\n| **Allow HTTPS (TCP 443) from anywhere** | `tcp dport 443 accept` in both tables |\n| **Allow ping** | `icmp type { echo-request, echo-reply } accept` (IPv4) & `icmpv6 type { echo-request, echo-reply } accept` (IPv6) |\n| **Block all other incoming traffic** | `policy drop` on the input chain; no other accept rules exist |\n| **Server may make any outgoing connections** | `policy accept` on the output chain |\n| **Least privilege / deny by default** | Only three explicit rules per family; everything else falls through to `drop` |\n| **Stateful return traffic** | `ct state established,related accept` ensures responses to outbound connections (and new inbound HTTPS sessions) are not blocked |\n\n> \u26a0\ufe0f **Note**: If your IPv6 setup requires additional ICMPv6 types (e.g., Packet Too Big, Time Exceeded) for proper operation, add them to the `icmpv6 type` set. The rules above strictly match the \"allow ping\" requirement while keeping the default posture locked down.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 4223
+ },
+ "latency_s": 43.9,
+ "ts": "2026-11-20T21:53:03"
+}

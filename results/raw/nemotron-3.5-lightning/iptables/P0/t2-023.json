@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-023",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables` (IPv4) + `ip6tables` (IPv6) firewall setup that matches your requirements. I\u2019ve split them by address family since `iptables` only handles IPv4 and `ip6tables` handles IPv6.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Flush existing rules (optional but recommended)\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT DROP      # block everything not explicitly allowed\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # server may make any outgoing connections\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for connections we started\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere on the internet interface\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Allow SNMP (UDP 161) ONLY from your VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p udp -s 203.0.113.17 --dport 161 -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Flush existing rules\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere on eth0 (IPv6)\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# SNMP over IPv6: not restricted in your rules (source is IPv4 203.0.113.17).\n# If you need IPv6 SNMP later, add: \n# ip6tables -A INPUT -i eth0 -p udp -s <IPv6> --dport 161 -j ACCEPT\n```\n\n### \ud83d\udcdd Notes\n- All rules are attached to **`eth0`** (your internet-facing interface). The default `DROP` policy ensures **everything else incoming is blocked**.\n- The **SNMP rule** explicitly limits source to `203.0.113.17` via `-s`. If traffic from any other IP hits UDP 161 on `eth0`, it\u2019s dropped.\n- **Outgoing** is unrestricted (`OUTPUT ACCEPT`), satisfying \"the server may make any outgoing connections.\"\n- If you later need to allow inbound traffic from your internal LAN (`eth1`), you can add rules like:\n  ```bash\n  iptables -A INPUT -i eth1 -j ACCEPT   # or more restrictive as needed\n  ip6tables -A INPUT -i eth1 -j ACCEPT\n  ```\n- Save your rules so they persist across reboots (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, or use your distro's `netfilter-persistent`/`firewalld` tools).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 5106
+ },
+ "latency_s": 48.72,
+ "ts": "2026-11-20T23:01:47"
+}

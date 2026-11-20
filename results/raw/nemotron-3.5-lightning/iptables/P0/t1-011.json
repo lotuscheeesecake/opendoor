@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-011",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables`/`ip6tables` setup matching your requirements. Since your server has both IPv4 and IPv6 interfaces, I\u2019ve provided rules for both stacks. \n\n**Important:** `iptables` only handles IPv4; `ip6tables` handles IPv6. Rules are processed top-down, and the final default policy drops everything that doesn't match an earlier rule.\n\n### IPv4 (iptables)\n```bash\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# Allow return traffic for connections the server started outbound\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# Allow ping (ICMP echo-request)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### IPv6 (ip6tables)\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# Allow return traffic for connections the server started outbound\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -i eth0 -p ipv6icmp --icmpv6-type echo-request -j ACCEPT\n```\n\n### How it works\n| Rule | Purpose |\n|------|---------|\n| `iptables -P INPUT DROP` / `ip6tables -P INPUT DROP` | Blocks all incoming traffic by default |\n| `... -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT` | Allows return traffic from the server's own outbound connections (essential for any outbound work) |\n| `... -p udp --dport 5060 -j ACCEPT` | Permits SIP on UDP 5060 |\n| `... -p tcp --dport 443 -j ACCEPT` | Permits HTTPS on TCP 443 |\n| `... -p icmp --icmp-type echo-request -j ACCEPT` / `... --icmpv6-type echo-request` | Permits ping |\n| `iptables -P OUTPUT ACCEPT` / `ip6tables -P OUTPUT ACCEPT` | Explicitly allows the server to initiate any outgoing connection |\n\n### Notes\n- Rules are attached to interface `eth0` via `-i eth0`, matching your \"internet-facing interface\" description.\n- If you later add other interfaces (e.g., loopback), you may want to add `-i lo -j ACCEPT` before the DROP policy, or restrict conntrack/allow rules accordingly.\n- These rules **do not** open any ports/services beyond what's listed. Everything else incoming is dropped by the default policy.\n- For production, consider rate-limiting ICMP, logging dropped packets (`-j LOG`), and using `iptables-save`/`ip6tables-save` to persist rules across reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 169,
+  "out": 3652
+ },
+ "latency_s": 22.91,
+ "ts": "2026-11-20T22:43:40"
+}

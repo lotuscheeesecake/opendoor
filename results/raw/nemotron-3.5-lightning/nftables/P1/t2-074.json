@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-074",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from the backup server 10.20.7.21 and our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege. It uses a single `inet` table to handle both IPv4 and IPv6 with one cohesive rule set.\n\n### nftables configuration (`/etc/nftables.conf`)\n\n```nft\n#!/sbin/nft -f\n# -------------------------------------------------\n# Dual-stack firewall for Linux server\n# eth0: internet-facing (198.51.100.10/24, 2001:db8:a::10/64)\n# eth1: internal LAN (10.20.0.10/16, fd00:20::10/64)\n# -------------------------------------------------\n\ntable inet firewall {\n    # -----------------------------------------------------------------\n    # Output chain: allow all outgoing connections (as required)\n    # -----------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # -----------------------------------------------------------------\n    # Forward chain: pass traffic (harmless on a single-homed server;\n    # adjust to `drop` if you do not want forwarding)\n    # -----------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy accept;\n    }\n\n    # -----------------------------------------------------------------\n    # Input chain: deny by default, allow only required services\n    # Rules are evaluated top-to-bottom; first match wins.\n    # -----------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow HTTP (TCP 80) from anywhere (IPv4 + IPv6)\n        tcp dport 80 accept\n\n        # 2. Allow OpenVPN (UDP 1194) from anywhere (IPv4 + IPv6)\n        udp dport 1194 accept\n\n        # 3. Allow Redis (TCP 6379) only from jump host 192.0.2.200\n        #    (rule only matches IPv4 source; IPv6 sources naturally skip)\n        ip saddr 192.0.2.200 tcp dport 6379 accept\n\n        # 4. Allow PostgreSQL (TCP 5432) only from backup server 10.20.7.21\n        ip saddr 10.20.7.21 tcp dport 5432 accept\n\n        # 5. Allow PostgreSQL (TCP 5432) only from admin network 10.20.5.0/24\n        ip saddr 10.20.5.0/24 tcp dport 5432 accept\n    }\n}\n```\n\n### How it works & security considerations\n- **Policy drop**",
+ "finish_reason": "length",
+ "usage": {
+  "in": 327,
+  "out": 8000
+ },
+ "latency_s": 53.91,
+ "ts": "2026-11-20T21:38:14"
+}

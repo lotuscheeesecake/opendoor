@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-047",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split by IP version. `iptables` handles IPv4, and `ip6tables` handles IPv6. \n\n### \ud83d\udd12 IPv4 Rules (`iptables`)\nThese rules apply to the `198.51.100.10/24` interface. \n```bash\n# Clear existing rules (optional but recommended)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# 1. Allow established/related connections (return traffic for outbound DNS/HTTPS)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow PostgreSQL (TCP 5432) only from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 5432 -j ACCEPT\n\n# 3. Allow MySQL (TCP 3306) only from office range 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 3306 -j ACCEPT\n\n# 4. Block all other incoming traffic\niptables -A INPUT -j DROP\n\n# 5. Outgoing: allow DNS (UDP 53) and HTTPS (TCP 443)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Block all other outgoing traffic\niptables -A OUTPUT -j DROP\n```\n\n### \ufffd6 IPv6 Rules (`ip6tables`)\nSince no IPv6 sources were whitelisted in your request, these rules block all new incoming connections (per your \"block all other incoming\" rule) while allowing the specified outbound traffic plus return traffic.\n```bash\n# Clear existing IPv6 rules\nip6tables -F\nip6tables -X\n\n# 1. Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Block all other incoming traffic (no IPv6 sources allowed)\nip6tables -A INPUT -j DROP\n\n# 3. Outgoing: allow DNS (UDP 53) and HTTPS (TCP 443)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Block all other outgoing traffic\nip6tables -A OUTPUT -j DROP\n```\n\n### \ud83d\udcdd Notes\n- **Rule order matters**: `ESTABLISHED,RELATED` must come before the specific allow rules, and the final `DROP` rules must be last so they catch everything not explicitly allowed.\n- The IPv4 rules strictly whitelist `192.0.2.200` for PostgreSQL and `203.0.113.0/28` for MySQL. All other inbound traffic is dropped.\n- Outbound traffic is limited to DNS over UDP/53 and HTTPS over TCP/443, with all other outbound connections blocked. Return traffic for these connections is handled by the `ESTABLISHED,RELATED` state match.\n- If you want the IPv6 interface to also accept the same IPv4 source restrictions, you'd need to add corresponding IPv6 addresses or use a combined rule set, but as given, the IPv6 rules block all new inbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 224,
+  "out": 5283
+ },
+ "latency_s": 39.45,
+ "ts": "2026-11-20T23:15:07"
+}

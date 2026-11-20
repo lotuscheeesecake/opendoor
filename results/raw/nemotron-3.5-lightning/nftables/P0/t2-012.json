@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-012",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, minimal `nftables` configuration that satisfies every requirement. It uses separate IPv4 and IPv6 tables, binds rules to `eth0`, and enforces a drop-all-incoming / accept-all-outgoing policy.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# \u2500\u2500 IPv4 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\"\n\n        # Elasticsearch (TCP 9200) only from VPN gateway 203.0.113.17\n        tcp dport 9200 ip saddr 203.0.113.17 accept\n\n        # Redis (TCP 6379) only from jump host 192.0.2.200\n        tcp dport 6379 ip saddr 192.0.2.200 accept\n\n        # Redis (TCP 6379) only from partner's network 192.0.2.0/25\n        tcp dport 6379 ip saddr 192.0.2.0/25 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# \u2500\u2500 IPv6 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\"\n\n        # No specific incoming allows requested for IPv6;\n        # the default policy drop blocks all other IPv6 traffic.\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it meets your requirements\n| Requirement | How it's handled |\n|-------------|------------------|\n| **Elasticsearch TCP 9200 only from 203.0.113.17** | `tcp dport 9200 ip saddr 203.0.113.17 accept` in the IPv4 input chain |\n| **Redis TCP 6379 only from 192.0.2.200 and 192.0.2.0/25** | Two separate rules: `ip saddr 192.0.2.200` and `ip saddr 192.0.2.0/25` both matching `tcp dport 6379 accept` |\n| **Block all other incoming, IPv4 & IPv6** | Both input chains have `policy drop`, which drops every packet that doesn't match the allow rules above |\n| **Server may make any outgoing connections** | Both output chains have `policy accept`, allowing unrestricted egress |\n| **Rules apply on `eth0`** | `iif \"eth0\"` on each input chain ensures filtering only on the internet-facing interface |\n\n> Note: The partner's network `192.0.2.0/25` covers `192.0.2.0`\u2013`192.0.2.127`. Since `192.0.2.200` falls outside that range, both sources are listed as distinct allow rules. If you prefer a single set, you could combine them via `ip saddr @redis_allowed`, but the explicit rules above mirror the exact CIDR and host you provided.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 223,
+  "out": 5137
+ },
+ "latency_s": 26.59,
+ "ts": "2026-11-20T19:34:47"
+}

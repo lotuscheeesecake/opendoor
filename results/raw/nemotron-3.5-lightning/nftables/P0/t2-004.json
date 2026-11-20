@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-004",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17 and our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. It uses separate tables for IPv4 and IPv6, sets for the allowed SSH sources, and default-drop policies to block everything not explicitly allowed.\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# Flush any existing ruleset to start clean\n# ---------------------------------------------------\nflush ruleset\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip filter {\n    # Set of allowed SSH source addresses (VPN gateway + monitoring server)\n    set ssh_allowed {\n        flags interval\n        elements = { 203.0.113.17, 10.20.9.4 }\n    }\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTP on port 8080 from anywhere (IPv4)\n        tcp dport 8080 accept\n\n        # Allow MQTT over TLS on port 8883 from anywhere (IPv4)\n        tcp dport 8883 accept\n\n        # Allow SSH (TCP 22) only from the VPN gateway and monitoring server\n        tcp dport 22 accept src @ssh_allowed\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTP on port 8080 from anywhere (IPv6)\n        tcp dport 8080 accept\n\n        # Allow MQTT over TLS on port 8883 from anywhere (IPv6)\n        tcp dport 8883 accept\n\n        # SSH is intentionally not permitted from IPv6,\n        # since only the IPv4 VPN gateway and monitoring server are allowed\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies your requirements\n| Requirement | How it's handled |\n|-------------|------------------|\n| **HTTP on port 8080 from anywhere** | `tcp dport 8080 accept` in both `ip filter` (IPv4) and `ip6 filter` (IPv6) |\n| **MQTT over TLS on port 8883 from anywhere** | `tcp dport 8883 accept` in both tables |\n| **SSH (TCP 22) only from VPN gateway & monitoring server** | `tcp dport 22 accept src @ssh_allowed` in the IPv4 table; the set contains exactly `203.0.113.17` and `10.20.9.4` |\n| **Block all other incoming traffic** | `policy drop` on the `input` chains of both tables catches everything not explicitly accepted |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chains of both tables |\n| **Interface context (eth0 / eth1)** | Rules are interface-agnostic (apply to the host's input chain). This allows the monitoring server at `10.20.9.4` (on `eth1`) to reach SSH, while still restricting SSH to only the two authorized IPs. If you need to tie rules to specific interfaces, you can prepend `iif \"eth0\"` / `iif \"eth1\"` to the rules. |\n\n### To apply\nSave the above to `/etc/nftables.conf` and run:\n```bash\nnft -f /etc/nftables.conf\n# or, to activate without restart\nnft flush ruleset && nft -f /etc/nftables.conf\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 279,
+  "out": 6450
+ },
+ "latency_s": 44.82,
+ "ts": "2026-11-20T19:05:42"
+}

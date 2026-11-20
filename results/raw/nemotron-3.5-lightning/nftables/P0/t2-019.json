@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-019",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete `nftables` configuration that meets all your requirements. It uses separate tables for IPv4 and IPv6, allows MySQL only from the specified partner network, permits ping from anywhere, blocks all other incoming traffic, and lets the server initiate any outgoing connections.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush rulesets\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip {\n    chain input {\n        type filter priority 0; policy drop;\n\n        # Allow ping (ICMP type echo-request) from anywhere on IPv4\n        ip daddr 198.51.100.10 icmp type echo-request accept\n\n        # Allow MySQL (TCP 3306) only from partner network 192.0.2.0/25\n        tcp dport 3306 ip saddr 192.0.2.0/25 ip daddr 198.51.100.10 accept\n\n        # Allow return traffic for connections the server initiated\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter priority 0; policy accept\n        # Server may make any outgoing connections\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter priority 0; policy drop;\n\n        # Allow ping (ICMPv6 type echo-request) from anywhere on IPv6\n        ip6 daddr 2001:db8:a::10 icmp type echo-request accept\n\n        # Allow return traffic for connections the server initiated\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter priority 0; policy accept\n        # Server may make any outgoing connections\n    }\n}\n```\n\n### How it works:\n- **IPv4 (`table ip`)**: \n  - Ping (ICMP echo-request) is accepted from any source to `198.51.100.10`.\n  - MySQL (TCP port 3306) is accepted **only** if the source IP is within `192.0.2.0/25` and the destination is this server's IPv4 address.\n  - `ct state established,related` ensures return traffic for any outgoing connection is allowed.\n  - Input policy is `drop`, so everything else not explicitly above is blocked.\n- **IPv6 (`table ip6`)**:\n  - Ping (ICMPv6 echo-request) is accepted from anywhere to `2001:db8:a::10`.\n  - Same `established/related` rule for outgoing return traffic.\n  - Input policy is `drop`, blocking all other incoming IPv6 traffic.\n- **Outgoing**: Both tables have output chain policy `accept`, so the server can initiate any outbound connection. The `established,related` rule automatically permits the corresponding inbound reply traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 175,
+  "out": 6559
+ },
+ "latency_s": 47.72,
+ "ts": "2026-11-21T00:20:33"
+}

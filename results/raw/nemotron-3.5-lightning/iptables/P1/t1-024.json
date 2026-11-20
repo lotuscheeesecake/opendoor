@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-024",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` and `ip6tables` rules that follow the principle of least privilege, deny-by-default, and match your exact requirements.\n\n### \u26a0\ufe0f IPv4 (`iptables`)\n```bash\n# Reset existing rules (optional but recommended for a clean slate)\niptables -F\niptables -X\n\n# Default policies: deny incoming/forwarded, allow outgoing\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# 1\ufe0f\u20e3 Allow return traffic for connections the server initiated\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 2\ufe0f\u20e3 Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# 3\ufe0f\u20e3 Allow DNS (UDP + TCP 53) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 4\ufe0f\u20e3 Explicit drop of anything not matched above (redundant with default DROP, but clarifies intent)\niptables -A INPUT -j DROP\n```\n\n### \ud83c\udf10 IPv6 (`ip6tables`)\n```bash\n# Reset existing rules\nip6tables -F\nip6tables -X\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# 1\ufe0f\u20e3 Allow return traffic\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 2\ufe0f\u20e3 Allow OpenVPN (UDP 1194) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# 3\ufe0f\u20e3 Allow DNS (UDP + TCP 53) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 4\ufe0f\u20e3 Explicit drop\nip6tables -A INPUT -j DROP\n```\n\n### \ud83d\udd12 Security Notes\n- **Deny by default**: Both `INPUT` chains default to `DROP`. Only the explicitly listed rules are accepted.\n- **Stateful tracking**: The `ESTABLISHED,RELATED` rule ensures that responses to your server's outgoing connections (and any legitimate prior traffic) are allowed back in.\n- **Interface scoping**: Rules are bound to `eth0`, the internet-facing interface.\n- **Outgoing freedom**: `OUTPUT ACCEPT` lets the server initiate any connection outward.\n- **IPv6 caveat**: IPv6 typically requires ICMPv6 types (router solicitation/advertisement, neighbor solicitation/advertisement, echo reply) for basic connectivity (MTU discovery, DAD, etc.). If you experience IPv6 issues, add a targeted ICMPv6 allow rule, e.g.:\n  ```bash\n  ip6tables -A INPUT -i eth0 -p icmpv6 \\\n    --icmpv6-type {128,129,133,134,135,136,137} -j ACCEPT\n  ```\n  (Types: echo-reply, router-adv, router-solicit, neigh-solicit, neigh-adv, redirect)\n\nSave the rules with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` (or use your distro's persistent firewall manager) to survive reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 193,
+  "out": 4110
+ },
+ "latency_s": 19.45,
+ "ts": "2026-11-20T20:21:05"
+}

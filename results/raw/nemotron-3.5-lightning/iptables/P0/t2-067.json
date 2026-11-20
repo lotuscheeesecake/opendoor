@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-067",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure the firewall as requested. These rules assume a fresh/clean system; if you have existing rules, flush them first with `iptables -F` and `iptables -X`.\n\n### IPv4 Firewall Rules (iptables)\n```bash\n# 1. Set default policies to DROP (blocks everything not explicitly allowed)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Allow established/related connections (return traffic for outbound DNS/HTTPS)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTP (TCP 80) from anywhere \u2014 IPv4 only (iptables is inherently IPv4)\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 4. Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 3000 -j ACCEPT\n\n# 5. Allow RDP-like (TCP 3389) only from office public range 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 3389 -j ACCEPT\n\n# 6. Allow ping from anywhere (ICMP echo-request & echo-reply)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# 7. Allow outgoing DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# 8. Allow outgoing HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Notes\n- **IPv4 only**: These rules apply via `iptables` (IPv4). Since your server also has IPv6 configured (`2001:db8:a::10`), these rules will **not** affect IPv6 traffic. If you want to prevent HTTP/Grafana/RDP over IPv6, you'll need corresponding `ip6tables` rules, or disable IPv6 filtering/addresses on the interface if not needed.\n- **Rule order**: The `ESTABLISHED,RELATED` rules are placed early so return traffic for outbound DNS/HTTPS works, while the specific allow rules only open new inbound connections. The default `DROP` policies at the top ensure everything else is blocked.\n- **Ping**: Only echo-request and echo-reply are allowed. If you need other ICMP types (e.g., destination unreachable), add them accordingly.\n- **Save rules**: To make them persistent across reboots, save them with `iptables-save > /etc/iptables/rules.v4` (or use your distro's `netfilter-persistent`/`firewalld` tool).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 262,
+  "out": 5323
+ },
+ "latency_s": 25.78,
+ "ts": "2026-11-20T23:28:03"
+}

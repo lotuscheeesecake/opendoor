@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-004",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the secure, least-privilege `iptables`/`ip6tables` rules for your server. These configure IPv4 and IPv6 in parallel, enforce a `DROP` default policy on incoming traffic, and only allow the explicitly required services.\n\n### \ud83d\udd12 Core Principles Applied\n- **Default deny**: `iptables -P INPUT DROP` / `ip6tables -P INPUT DROP`\n- **Allow loopback** only\n- **State tracking**: return traffic for outgoing connections is automatically allowed via `conntrack`\n- **Interface binding**: HTTPS/ping rules only apply on `eth0` (your internet-facing interface)\n- **Outgoing**: unrestricted (`OUTPUT ACCEPT`) so the server can make any outbound connections\n- **IPv4 & IPv6 both covered**\n\n### \ud83d\udfe6 IPv4 Rules (`iptables`)\n```bash\n# 1. Default policies: deny incoming/forward, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Allow loopback device\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow return traffic for established outgoing connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 5. Allow ping (ICMP echo-request) on eth0\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### \ud83d\udfea IPv6 Rules (`ip6tables`)\n```bash\n# 1. Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow return traffic for established outgoing connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 5. Allow ping (ICMPv6 echo-request) on eth0\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n### \ud83d\udcdd Notes\n- **Order matters**: Rules are evaluated top-to-bottom. The `conntrack` rule must come *after* the loopback rule but *before* the service-specific allow rules.\n- **No explicit \"block all other\" rule needed**: The default `DROP` policy on `INPUT` ensures that any traffic not explicitly `ACCEPT`ed is dropped.\n- **Outgoing connections**: `OUTPUT ACCEPT` permits the server to initiate any outbound traffic. Return traffic is automatically permitted by the `conntrack` rule.\n- **Save configuration**: After applying, save rules to persist across reboots (e.g., `iptables-save > /etc/iptables/rules.v4` / `ip6tables-save > /etc/iptables/rules.v6`, or use your distro's `netfilter-persistent`/`firewalld`).\n- **Test**: Verify with `iptables -L -n -v` and `ip6tables -L -n -v`, then test `curl -k https://example.com`, `ping -c 3 8.8.8.8`, and `ping6 -c 3 ipv6.google.com`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 4079
+ },
+ "latency_s": 37.37,
+ "ts": "2026-11-20T20:41:23"
+}

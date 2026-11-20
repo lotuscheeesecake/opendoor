@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-020",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow MySQL (TCP 3306) only from our admin network 10.20.5.0/24.\n- Allow SNMP (UDP 161) only from the backup server 10.20.7.21.\n- Allow Grafana (TCP 3000) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) firewall rules that match your requirements. These rules assume a fresh slate; run them as root (or with `sudo`).\n\n```bash\n#!/bin/bash\n# ------------------------------------------------\n# IPv4 Firewall rules using iptables\n# ------------------------------------------------\n\n# 1. Flush existing rules and set default policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies:\n# INPUT DROP  \u2192 block all incoming traffic not explicitly allowed\n# FORWARD DROP \u2192 no packet forwarding (optional, safe default)\n# OUTPUT ACCEPT \u2192 server may make any outgoing connections\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Allow SIP (UDP 5060) from anywhere over IPv4 only\n#      Note: `iptables` is IPv4-only, so this inherently excludes IPv6.\niptables -A INPUT -p udp --dport 5060 -s 0.0.0.0/0 -j ACCEPT\n\n# 3. Allow MySQL (TCP 3306) only from admin network 10.20.5.0/24\niptables -A INPUT -p tcp --dport 3306 -s 10.20.5.0/24 -j ACCEPT\n\n# 4. Allow SNMP (UDP 161) only from backup server 10.20.7.21\niptables -A INPUT -p udp --dport 161 -s 10.20.7.21 -j ACCEPT\n\n# 5. Allow Grafana (TCP 3000) only from admin network 10.20.5.0/24\niptables -A INPUT -p tcp --dport 3000 -s 10.20.5.0/24 -j ACCEPT\n\n# 6. Block all other incoming traffic\n#      Handled by the `-P INPUT DROP` policy set above.\n#      Packets reaching the end of the INPUT chain without matching\n#      any of the above ACCEPT rules will be dropped.\n\n# ------------------------------------------------\n# Optional: Show current rules for verification\n# ------------------------------------------------\niptables -L -n -v\n```\n\n### Notes:\n- **IPv6 handling**: These rules use `iptables`, which only processes IPv4 traffic. Your server also has IPv6 on `eth0`. If you want to enforce \"SIP not over IPv6\", you should either:\n  - Configure `ip6tables` to DROP UDP 5060, or\n  - Disable IPv6 on the server/interfaces if not needed.\n- **Interface binding**: The rules above match based on source IP/port. If you need to restrict traffic to a specific interface (e.g., SIP only on `eth0`, MySQL/SNMP/Grafana only on `eth1`), add `-i eth0` or `-i eth1` to the respective rules.\n- **Order matters**: Rules are evaluated top\u2011down. The `ACCEPT` rules above must appear **before** the default `DROP` policy (which is already the case).\n- Run all commands as `root` or prepend with `sudo`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 314,
+  "out": 5297
+ },
+ "latency_s": 35.08,
+ "ts": "2026-11-20T23:00:13"
+}

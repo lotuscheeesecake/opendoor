@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-007",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17 and our office's public range 203.0.113.0/28.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) commands to implement the requested firewall policy. \n**Note:** Rule order is critical in `iptables` \u2014 `ACCEPT` rules must be added *before* the default `DROP` policies. The commands below flush existing rules, set strict defaults, then insert your specific allows in the correct order.\n\n```bash\n# 1\ufe0f\u20e3 Flush existing rules & set strict default policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2\ufe0f\u20e3 Allow incoming SNMP (UDP 161) from VPN gateway + office public range\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.0/28 -j ACCEPT\n\n# 3\ufe0f\u20e3 Allow incoming MySQL (TCP 3306) from office public range only\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 203.0.113.0/28 -j ACCEPT\n\n# 4\ufe0f\u20e3 Allow incoming Elasticsearch (TCP 9200) from partner network only\niptables -A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.0/25 -j ACCEPT\n\n# 5\ufe0f\u20e3 Allow outgoing DNS (UDP 53) and HTTPS (TCP 443)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# \u2705 Everything else is blocked by the default DROP policies above.\n```\n\n### \ud83d\udd0d Notes:\n- **Interface:** Rules are bound to `eth0` (your internet-facing interface). If your services listen on all interfaces, remove `-i eth0` / `-o eth0` and use the default chains.\n- **IPv6:** The rules above only cover IPv4. For IPv6 equivalent rules, use `ip6tables` with your `2001:db8:a::10/64` address and `2001:db8:a::1` gateway.\n- **Loopback:** If you need local service access, add `iptables -A INPUT -i lo -j ACCEPT` and `iptables -A OUTPUT -o lo -j ACCEPT` before the default DROP rules.\n- **Rule order:** `iptables` processes chains top-to-bottom. The `ACCEPT` lines above must come *before* the `iptables -P INPUT/OUPUT DROP` lines (which we set first, then appended allows, so the policy drop only catches what wasn't matched). The sequence above is correct because we flush \u2192 set policy DROP \u2192 append allows. The allows effectively override the drop for matched traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 278,
+  "out": 4122
+ },
+ "latency_s": 23.73,
+ "ts": "2026-11-20T22:54:59"
+}

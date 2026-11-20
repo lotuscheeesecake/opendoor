@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`). Since your server has both address families, you'll need both sets. Rules are ordered so that specific allows come before the default DROP policies.\n\n### IPv4 (iptables)\n```bash\n# ---------------------------------------------------\n# Flush existing rules and chains\n# ---------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# ---------------------------------------------------\n# Default policies: block everything by default\n# ---------------------------------------------------\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# ---------------------------------------------------\n# Allow loopback\n# ---------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ---------------------------------------------------\n# Allow established/related connections (return traffic)\n# ---------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ---------------------------------------------------\n# Allow MongoDB (TCP 27017) ONLY from jump host 192.0.2.200\n# ---------------------------------------------------\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 27017 -j ACCEPT\n\n# ---------------------------------------------------\n# Allow outgoing DNS (UDP/TCP 53) and HTTPS (TCP 443)\n# ---------------------------------------------------\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n# Everything else outgoing is blocked by the OUTPUT DROP policy\n```\n\n### IPv6 (ip6tables)\n```bash\n# ---------------------------------------------------\n# Flush existing rules and chains\n# ---------------------------------------------------\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# ---------------------------------------------------\n# Default policies: block everything by default\n# ---------------------------------------------------\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n\n# ---------------------------------------------------\n# Allow loopback\n# ---------------------------------------------------\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# ---------------------------------------------------\n# Allow established/related connections\n# ---------------------------------------------------\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ---------------------------------------------------\n# Outgoing DNS (UDP/TCP 53) and HTTPS (TCP 443) over IPv6\n# ---------------------------------------------------\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n# Note: No IPv6 MongoDB allow rule was specified (no IPv6 jump host given).\n# To allow from an IPv6 jump host, add:\n#   ip6tables -A INPUT -s <ipv6-jump-host> -p tcp --dport 27017 -j ACCEPT\n# Everything else outgoing is blocked by the OUTPUT DROP policy\n```\n\n### Key notes:\n- **Order matters**: Rules are evaluated top-to-bottom. The `ESTABLISHED,RELATED` rules must come *before* the specific service allows so return traffic works. The specific allows (MongoDB, DNS, HTTPS) come before the default DROP policies.\n- **Jump host**: `192.0.2.200` is treated as an IPv4 source. If you later get an IPv6 jump host, add a matching rule in the `ip6tables` section.\n- **No IPv6 MongoDB rule** is included because only an IPv4 jump host was provided. Add it explicitly if needed.\n- All other incoming and outgoing traffic is silently dropped due to the `DROP` default policies.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 192,
+  "out": 4291
+ },
+ "latency_s": 24.3,
+ "ts": "2026-11-20T18:53:44"
+}

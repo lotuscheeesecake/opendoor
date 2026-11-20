@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\nUse the `inet` family so one rule set covers both IPv4 and IPv6. The interface name (`eth0`) is what matters here \u2014 the source addresses are unrestricted because both services must be reachable \"from anywhere\".\n\n```nft\n#!/usr/sbin/nft -f\n\n# DESTRUCTIVE: removes any existing ruleset. Omit if you want to keep\n# other rules and merge with them instead.\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Loopback (local services talking to themselves)\n        iifname \"lo\" accept\n\n        # Return traffic for connections this server initiates\n        # (needed for \"any outgoing connections\" to actually work)\n        ct state established,related accept\n        ct state invalid drop\n\n        # SIP over UDP, any source, IPv4 + IPv6\n        iifname \"eth0\" udp dport 5060 accept\n\n        # IMAPS over TCP, any source, IPv4 + IPv6\n        iifname \"eth0\" tcp dport 993 accept\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\n```\n\nApply and persist:\n\n```sh\nnft -f /etc/nftables.conf          # apply\nnft list ruleset                   # verify\nsystemctl enable --now nftables    # load at boot (Debian/Ubuntu/RHEL)\n```\n\n## Notes\n\n- **`ct state established,related accept`** is required: without it, replies to the server's own outgoing connections (DNS, HTTP, etc.) would be dropped by the default-drop policy.\n- **`iifname \"lo\" accept`** keeps local loopback services working; it doesn't expose anything to the network.\n- **`forward` chain**: harmless on a pure host, but it blocks transit traffic. Remove or change it if this box routes traffic (e.g. Docker/bridge networks or a real router role).\n- **IPv6 caveat:** a literal \"drop everything else\" also drops ICMPv6, including Neighbor Discovery (router/neighbor solicitations and advertisements). If the host has not already cached its gateway's MAC address, IPv6 connectivity can fail or stall. Most deployments add these exceptions \u2014 insert them in the `input` chain before the drop policy:\n\n  ```nft\n        iifname \"eth0\" icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            echo-request,\n            echo-reply,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n  ```\n\n  IPv4 ICMP errors are already covered by `ct state related`; IPv4 ping is blocked unless you add `iifname \"eth0\" icmp type echo-request accept`.\n- Only UDP 5060 is opened for SIP, as specified. If you also need SIP over TCP (or SIP over TLS on 5061), add matching `tcp dport` rules.\n- If other software on the server manages firewall rules (e.g. Docker, ufw, firewalld), make sure it doesn't overwrite or bypass this table.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 303,
+  "out": 4413
+ },
+ "latency_s": 85.97,
+ "ts": "2026-11-20T22:24:49"
+}

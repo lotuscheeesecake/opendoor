@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-026",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` commands to implement your requirements. I've split them into IPv4 and IPv6 sections since your server has both address families. The MongoDB allow rule only applies to IPv4 (as your VPN gateway is IPv4), while WireGuard is allowed on both.\n\n### \u2705 IPv4 Firewall (`iptables`)\n\n```bash\n# 1. Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# 2. Set default policies (block incoming/forward, allow outgoing)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow established/related connections (crucial for return traffic)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow WireGuard (UDP 51820) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 5. Allow MongoDB (TCP 27017) ONLY from your VPN gateway (IPv4)\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\n\n# 6. (Optional) Log everything that gets dropped for auditing\n# iptables -A INPUT -i eth0 -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n\n```bash\n# 1. Flush existing rules and chains\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# 2. Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow established/related connections\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow WireGuard (UDP 51820) from anywhere (IPv6)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 5. MongoDB rule is IPv4-only (VPN gateway 203.0.113.17). \n#    No ip6tables rule added for TCP 27017 from that address.\n#    If you later get an IPv6 VPN gateway, add:\n#    ip6tables -A INPUT -i eth0 -p tcp -s <IPv6_gateway> --dport 27017 -j ACCEPT\n\n# 6. (Optional) Log dropped IPv6 traffic\n# ip6tables -A INPUT -i eth0 -j LOG --log-prefix \"IPv6-Iptables-Dropped: \" --log-level 4\n```\n\n### \ud83d\udcdd Notes & Verification\n- **Interface**: All rules are tied to `eth0` as specified. If WireGuard or MongoDB traffic arrives on a different interface, adjust `-i eth0` accordingly.\n- **Outgoing**: `OUTPUT ACCEPT` policy ensures the server can make any outbound connections without restriction.\n- **Blocking**: The default `DROP` policy on `INPUT` blocks everything not explicitly allowed above.\n- **Persistence**: These rules are volatile. To make them survive a reboot, save them e.g.: `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, then configure your distro to restore them on boot.\n- **Test**: Verify with `iptables -L -n -v` and `ip6tables -L -n -v`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 5260
+ },
+ "latency_s": 43.26,
+ "ts": "2026-11-20T23:04:17"
+}

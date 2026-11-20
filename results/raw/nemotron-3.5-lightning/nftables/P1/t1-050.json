@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege. It denies all inbound traffic by default, only allows the specified services, and permits the server to initiate any outbound connection.\n\n### `/etc/nftables.conf`\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\ntable inet filter {\n    # ---------- INPUT CHAIN ----------\n    # Default policy: drop everything not explicitly allowed\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow established/related connections (stateful filtering)\n        # This permits return traffic for outbound connections initiated by the server\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # 3\ufe0f\u20e3 Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # 4\ufe0f\u20e3 Allow ping (ICMPv4 & ICMPv6 echo-request/reply)\n        ip icmp type echo-request accept\n        ip icmp type echo-reply accept\n        ip6 icmp type echo-request accept\n        ip6 icmp type echo-reply accept\n    }\n\n    # ---------- FORWARD CHAIN ----------\n    # Drop all forwarded packets (this server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- OUTPUT CHAIN ----------\n    # Allow the server to make any outgoing connections\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Key security points\n- **Default deny**: `policy drop` on the input chain means any traffic not explicitly matched is blocked.\n- **Stateful**: `ct state established,related accept` ensures return traffic for your outbound connections is allowed without opening extra holes.\n- **Least privilege**: Only 4 specific rules allow inbound traffic (IMAPS, SIP, ping IPv4 + IPv6). Everything else is dropped.\n- **Outbound freedom**: `policy accept` on the output chain lets the server initiate connections to the internet as needed.\n- **IPv4 & IPv6**: Both address families are covered for ICMP ping and the TCP/UDP service rules (nftables `inet` table rules apply to both `ip` and `ip6` traffic).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 195,
+  "out": 3455
+ },
+ "latency_s": 17.82,
+ "ts": "2026-11-20T21:37:21"
+}

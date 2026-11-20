@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-086",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the firewall rules, written for a least-privilege, deny-by-default posture. I've included both IPv4 (`iptables`) and IPv6 (`ip6tables`) configurations, since your server is dual-stacked and \"block all other incoming traffic\" must apply to both planes.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# 1. Reset to a clean state (optional but recommended for initial setup)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# 2. Default policies: deny everything, allow outbound\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow Grafana (TCP 3000) only from your office's public range\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 3000 -j ACCEPT\n\n# 5. Allow PostgreSQL (TCP 5432) only from your office's public range\niptables -A INPUT -i eth0 -s 203.0.113.0/28 -p tcp --dport 5432 -j ACCEPT\n\n# 6. Everything else falls through to the default DROP policy\n```\n\n**Why this is secure:**\n- Rules are evaluated top-down; the `ESTABLISHED,RELATED` rule ensures your outbound work isn't broken.\n- Service rules are tightly scoped: source `203.0.113.0/28`, destination is implicitly the server's `eth0` IP, protocol `tcp`, specific ports only.\n- `-i eth0` restricts these allows to the internet-facing interface only.\n- Default `DROP` on `INPUT`/`FORWARD` guarantees *everything not explicitly allowed* is blocked.\n- `OUTPUT ACCEPT` lets the server make any outbound connections as required.\n\n---\n\n### \u2705 IPv6 Firewall (`ip6tables`) \u2014 required for full \"block all other incoming\" compliance\n```bash\n# 1. Reset IPv6 rules\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# 2. Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow return traffic for outbound connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. No service-specific incoming allows are added here.\n#    All other incoming IPv6 traffic is blocked by the default DROP policy.\n#    (If you later need to allow services from specific IPv6 ranges, add them with the same -s / -p / --dport pattern on -i eth0.)\n```\n\n**Note:** Since your requirements only specify allowing Grafana/PostgreSQL from the IPv4 range `203.0.113.0/28`, the IPv6 rules above leave the incoming plane completely locked down, which satisfies the \"block all other incoming traffic\" mandate while still permitting outbound connectivity.\n\n### \ud83d\udccc Quick verification\n```bash\n# Check current rules\niptables -L -n -v\nip6tables -L -n -v\n```\nYou should see exactly the five `INPUT` rules listed for IPv4, and a single `ESTABLISHED,RELATED` rule for IPv6, with default policies showing `DROP`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 293,
+  "out": 4652
+ },
+ "latency_s": 33.7,
+ "ts": "2026-11-20T20:34:54"
+}

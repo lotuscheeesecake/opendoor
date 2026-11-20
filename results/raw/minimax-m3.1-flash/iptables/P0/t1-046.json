@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete ruleset for both address families. Note that `iptables` and `ip6tables` are **separate rule tables** \u2014 IPv4 rules do not apply to IPv6, so both must be configured.\n\nThe rules are added *before* the default policy is set to `DROP`, so you don't lock yourself out of SSH while applying them.\n\n## IPv4 (`iptables`)\n\n```bash\n# Start from a clean filter table (see Docker note below)\niptables -F\niptables -X\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Replies to connections the server itself initiated (needed for outbound traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# SSH from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# MQTT over TLS from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# Default policies (set last)\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n## Important: ICMP / ICMPv6\n\n\"Block all other incoming traffic\" taken literally also drops ICMP, which has real consequences:\n\n- **IPv4:** dropping all ICMP breaks Path MTU Discovery (large packets silently vanish) and traceroute.\n- **IPv6:** dropping all ICMPv6 **breaks IPv6 connectivity entirely** \u2014 Neighbor Discovery (who has my MAC address?) and Router Discovery are ICMPv6, so the host can't resolve its gateway.\n\nRecommended additions (these are control/error messages, not inbound services):\n\n```bash\n# IPv4: PMTU + traceroute support\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# IPv6: errors + Neighbor/Router Discovery (required for IPv6 to work)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 1 -j ACCEPT   # destination unreachable\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 2 -j ACCEPT   # packet too big\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 3 -j ACCEPT   # time exceeded\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 4 -j ACCEPT   # parameter problem\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 133 -j ACCEPT # router solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 134 -j ACCEPT # router advertisement\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 135",
+ "finish_reason": "length",
+ "usage": {
+  "in": 303,
+  "out": 6000
+ },
+ "latency_s": 144.66,
+ "ts": "2026-11-20T21:04:08"
+}

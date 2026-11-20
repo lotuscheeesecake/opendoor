@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- Default input policy: **drop** (block all incoming)\n- Default forward policy: **drop**\n- Default output policy: **accept** (server may make any outgoing connections)\n- Only two inbound services are allowed, each from a specific source\n- Established/related connections are allowed so outbound traffic receives responses\n- Rules are split into separate IPv4 and IPv6 tables for clarity and correctness\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 firewall table (family inet)\n# -------------------------------------------------------\ntable ip4 {\n  chain input {\n    type filter hook input priority 0; policy drop;\n\n    # 1. Allow return traffic for connections the server started outbound\n    ct state established,related accept\n\n    # 2. Allow SSH (TCP 22) only from the jump host\n    tcp dport 22 ip saddr 192.0.2.200 accept\n\n    # 3. Allow MongoDB (TCP 27017) only from the VPN gateway\n    tcp dport 27017 ip saddr 203.0.113.17 accept\n    # (Everything else falls through to the default drop policy)\n  }\n\n  chain forward {\n    type filter hook forward priority 0; policy drop;\n  }\n\n  chain output {\n    type filter hook output priority 0; policy accept;\n  }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall table (family inet6)\n# -------------------------------------------------------\ntable ip6 {\n  chain input {\n    type filter hook input priority 0; policy drop;\n\n    # Allow return traffic for outbound connections\n    ct state established,related accept\n    # No other inbound services are permitted; all other traffic drops\n  }\n\n  chain forward {\n    type filter hook forward priority 0; policy drop;\n  }\n\n  chain output {\n    type filter hook output priority 0; policy accept;\n  }\n}\n```\n\n### How to apply\nSave the above to `/etc/nftables.conf` and load it:\n\n```bash\nsudo nft -f /etc/nftables.conf\n# or, to apply immediately without reboot:\nsudo nft load /etc/nftables.conf\n```\n\n### Security notes\n- **Deny by default**: The `policy drop` on the input chains ensures any traffic not explicitly matched is dropped.\n- **Least privilege**: Only SSH (port 22) from `192.0.2.200` and MongoDB (port 27017) from `203.0.113.17` are allowed in. All other inbound traffic\u2014including scans, probes, and unauthorized services\u2014is blocked.\n- **Stateful outbound**: The `ct state established,related accept` rule permits the server to receive responses to its own outbound connections, which is necessary for normal operation while still blocking unsolicited inbound traffic.\n- **IPv4/IPv6 separation**: Rules for the IPv4 VPN/jump hosts only exist in the `ip4` table; the `ip6` table has no inbound allows beyond return traffic, so all other IPv6 inbound is dropped.\n- **Interface scoping**: Since both IPs reside on `eth0`, the input chains automatically apply to traffic arriving on that interface. If you later add other interfaces, you can add `iif \"eth0\"` to the chains to restrict rules further.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 4687
+ },
+ "latency_s": 29.9,
+ "ts": "2026-11-20T22:18:20"
+}

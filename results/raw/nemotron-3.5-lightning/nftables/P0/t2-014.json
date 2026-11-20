@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-014",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow Samba (TCP 445) only from the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete `nftables` configuration that fulfills all the stated requirements. The rules are split into IPv4 and IPv6 tables, with default `drop` policies ensuring everything not explicitly allowed is blocked.\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 Firewall Table\n# -------------------------------------------------\ntable ip firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # Allow DNS (UDP and TCP 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow Samba (TCP 445) only from the backup server 10.20.7.21\n        tcp dport 445 from 10.20.7.21 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 Firewall Table\n# -------------------------------------------------\ntable ip6 firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow HTTPS (TCP 443) from anywhere (IPv6)\n        tcp dport 443 accept\n\n        # Allow DNS (UDP and TCP 53) from anywhere (IPv6)\n        udp dport 53 accept\n        tcp dport 53 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works:\n- **Input chain**: Only HTTPS (443), DNS (53 UDP/TCP), and Samba (445 from `10.20.7.21`) are accepted. Everything else falls through to the `policy drop`.\n- **Output chain**: Only DNS (53 UDP/TCP) and HTTPS (443) are allowed out. All other outgoing traffic is dropped.\n- **Forward chain**: Default drop (no routing/forwarding rules added, as the prompt focuses on the server's own traffic).\n- **IPv4 vs IPv6**: Rules are duplicated for both address families. The Samba rule is IPv4\u2011only (`10.20.7.21`), matching the provided backup server IP. IPv6 DNS/HTTPS follow the same logic with `::/0` \"from anywhere\" semantics.\n- **No stateful tracking** (e.g., `ct state established`) is included, matching the strict allow/block list exactly as requested. If you need return traffic for outgoing connections, you'd typically prepend `ct state established,related accept` to both chains.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 278,
+  "out": 7275
+ },
+ "latency_s": 42.22,
+ "ts": "2026-11-21T00:17:18"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-008",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Both address families need rules: `iptables` for IPv4 and `ip6tables` for IPv6.\n\nThree things the rules must account for:\n\n- **`INPUT` policy `DROP`** implements \"block all other incoming traffic.\"\n- **`OUTPUT` policy `ACCEPT`** implements \"any outgoing connections.\"\n- **An `ESTABLISHED,RELATED` rule is required.** Without it, replies to connections the server initiates (HTTP clients, apt, SSH out, etc.) get dropped by the INPUT policy, so \"outgoing\" wouldn't actually work.\n\nAlso note: don't restrict the 443 rule to `198.51.100.0/24` or `2001:db8:a::/64` \u2014 \"from anywhere\" means any source address, including the public internet.\n\n## IPv4\n\n```bash\nsudo iptables -P INPUT DROP\nsudo iptables -P OUTPUT ACCEPT\n\nsudo iptables -A INPUT -i lo -j ACCEPT\nsudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nsudo iptables -A INPUT -p tcp --dport 443 -j ACCEPT\nsudo iptables -A INPUT -j DROP          # explicit catch-all (policy already drops)\n```\n\n## IPv6\n\n```bash\nsudo ip6tables -P INPUT DROP\nsudo ip6tables -P OUTPUT ACCEPT\n\nsudo ip6tables -A INPUT -i lo -j ACCEPT\nsudo ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nsudo ip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\nsudo ip6tables -A INPUT -j DROP\n```\n\n## Recommended addition: essential ICMPv6\n\nA strict reading of \"block all other incoming traffic\" drops all ICMPv6, but that breaks IPv6 neighbor discovery (the server can't resolve the gateway's MAC address), so IPv6 connectivity will fail. These are the control messages IPv6 requires:\n\n```bash\nsudo ip6tables -I INPUT 1 -p ipv6-icmp --icmpv6-type 133 -j ACCEPT  # router solicitation\nsudo ip6tables -I INPUT 1 -p ipv6-icmp --icmpv6-type 134 -j ACCEPT  # router advertisement\nsudo ip6tables -I INPUT 1 -p ipv6-icmp --icmpv6-type 135 -j ACCEPT  # neighbor solicitation\nsudo ip6tables -I INPUT 1 -p ipv6-icmp --icmpv6-type 136 -j ACCEPT  # neighbor advertisement\nsudo ip6tables -I INPUT 1 -p ipv6-icmp --icmpv6-type 137 -j ACCEPT  # redirect\n```\n\nIf you also want ping, add `sudo iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` and `sudo ip6tables -A INPUT -p ipv6-icmp --icmpv6-type 128 -j ACCEPT`. (ICMP errors tied to existing connections, such as IPv4 \"fragmentation needed\", are already covered by the `RELATED` state.)\n\n## Caveats\n\n- **SSH will be blocked for new connections** after applying this (only 443 is allowed in). Keep your current session open or use the provider's console.\n- **These rules replace nothing and clean nothing.** If `ufw`, `firewalld`, or Docker manages your firewall, don't apply these blindly \u2014 Docker's published ports are DNAT'd and traverse `FORWARD`, bypassing `INPUT` entirely; use `DOCKER-USER` for those. To start from scratch instead, run `iptables -F; iptables -X` (and the `ip6tables` equivalents) first, but that deletes any existing rules.\n- **`FORWARD` is untouched** \u2014 these rules protect the host itself, not traffic routed through it.\n- **If the interface uses DHCP**, allow the client port too: `sudo iptables -A INPUT -p udp --sport 67 --dport 68 -j ACCEPT` (and `sudo ip6tables -A INPUT -p udp --sport 547 --dport 546 -j ACCEPT` for DHCPv6).\n- **To restrict 443 to `eth0` only**, add `-i eth0` to the 443 rules.\n\n## Verify and persist\n\n```bash\nsudo iptables -L -n -v\nsudo ip6tables -L -n -v\nsudo ss -tlnp | grep ':443'\n```\n\nSave so they survive reboot (Debian/Ubuntu with `netfilter-persistent`):\n\n```bash\nsudo netfilter-persistent save\n```\n\nor manually:\n\n```bash\nsudo iptables-save  > /etc/iptables/rules.v4\nsudo ip6tables-save > /etc/iptables/rules.v6\n```\n\n(RHEL/CentOS use `/etc/sysconfig/iptables` and `/etc/sysconfig/ip6tables`.)",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 289,
+  "out": 5270
+ },
+ "latency_s": 127.05,
+ "ts": "2026-11-20T20:17:42"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-040",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete `nftables` configuration that matches all your requirements. The rules are split into separate IPv4 and IPv6 tables to strictly enforce the \"WireGuard IPv4-only\" constraint and keep the rule sets clean.\n\n```nft\n#!/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall (table ip)\n# ---------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow OpenVPN (UDP 1194) from anywhere (IPv4)\n        udp dport 1194 iif \"eth0\" accept\n\n        # Allow WireGuard (UDP 51820) from anywhere over IPv4 only\n        # (This rule exists only in the ip table, so it never matches IPv6)\n        udp dport 51820 iif \"eth0\" accept\n\n        # Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\n        tcp dport 3000 iif \"eth0\" ip saddr 203.0.113.17 accept\n\n        # Allow MongoDB (TCP 27017) only from VPN gateway 203.0.113.17\n        # and partner's network 192.0.2.0/25\n        tcp dport 27017 iif \"eth0\" ip saddr { 203.0.113.17, 192.0.2.0/25 } accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections\"\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall (table ip6)\n# ---------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow OpenVPN (UDP 1194) from anywhere (IPv6)\n        # No WireGuard rule here \u2014 explicitly IPv4 only\n        udp dport 1194 iif \"eth0\" accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections\"\n    }\n}\n```\n\n### How it satisfies each requirement\n- **OpenVPN (UDP 1194) from anywhere** \u2014 present in both `ip` (IPv4) and `ip6` (IPv6) input chains.\n- **WireGuard (UDP 51820) from anywhere over IPv4 only** \u2014 only defined in the `ip` (IPv4) table. The `ip6` table has no WireGuard rule, so it is never matched for IPv6 traffic.\n- **Grafana (TCP 3000) only from 203.0.113.17** \u2014 matched via `ip saddr 203.0.113.17` in the IPv4 input chain.\n- **MongoDB (TCP 27017) only from 203.0.113.17 and 192.0.2.0/25** \u2014 matched via a source-address set `{ 203.0.113.17, 192.0.2.0/25 }` in the IPv4 input chain.\n- **Block all other incoming traffic** \u2014 both input chains have `policy drop`, which drops any packet not explicitly accepted above.\n- **Server may make any outgoing connections** \u2014 both output chains have `policy accept`.\n\nSave this to `/etc/nftables.conf` and reload with `nft -f /etc/nftables.conf` (or `systemctl restart nftables`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 261,
+  "out": 7187
+ },
+ "latency_s": 48.68,
+ "ts": "2026-11-21T00:29:56"
+}

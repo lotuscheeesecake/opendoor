@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-078",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`). Both follow the principle of least privilege: default policy is `DROP` on incoming, `ACCEPT` on outgoing, with an explicit `ESTABLISHED,RELATED` allow rule so outbound connections can receive responses.\n\n### \ud83d\udd12 IPv4 (iptables)\n```bash\n# 1. Default policies (deny incoming, allow outgoing/forward)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Allow return traffic for connections the server initiated\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTP on port 8080 from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# 4. Allow WireGuard (UDP 51820) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 5. Allow SNMP (UDP 161) only from partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p udp --dport 161 -s 192.0.2.0/25 -j ACCEPT\n\n# 6. Allow SNMP (UDP 161) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n```\n*All other incoming IPv4 traffic is silently dropped by the `-P INPUT DROP` policy.*\n\n### \ud83c\udf10 IPv6 (ip6tables)\n```bash\n# 1. Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow return traffic for connections the server initiated\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTP on port 8080 from anywhere (IPv6)\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# 4. Allow WireGuard (UDP 51820) from anywhere (IPv6)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 5. SNMP rules are IPv4-specific per your requirements \n#    (192.0.2.0/25 and 203.0.113.17). If you need IPv6 SNMP access,\n#    add corresponding -s rules here with your IPv6 subnets/hosts.\n```\n*All other incoming IPv6 traffic is dropped by the `-P INPUT DROP` policy.*\n\n### \ud83d\udcdd Notes & Security Checklist\n- **Rule order matters**: `ESTABLISHED,RELATED` must come before service-specific allows so return traffic works. Service allows are placed after, which is fine since they're specific port/source combinations.\n- **Outgoing freedom**: `-P OUTPUT ACCEPT` matches your requirement that the server may make any outgoing connections.\n- **No unnecessary exposure**: Only the exact ports/sources you listed are accepted. Everything else hits the `DROP` policy.\n- **IPv4 vs IPv6**: `iptables` only sees IPv4; `ip6tables` only sees IPv6. Run both sets if your server is dual-stacked (as indicated by your addresses).\n- **Persist rules**: Save with `iptables-save > /etc/iptables/rules.v4` / `ip6tables-save > /etc/iptables/rules.v6` or use your distro's persistence tool (e.g., `netfilter-persistent`, `firewalld`, `ufw` backend).\n- **Optional hardening**: Consider rate-limiting SNMP/HTTP if exposed to the public internet, and logging dropped packets: `iptables -A INPUT -j LOG --log-prefix \"iptables dropped: \"`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 248,
+  "out": 5333
+ },
+ "latency_s": 170.37,
+ "ts": "2026-11-20T20:46:38"
+}

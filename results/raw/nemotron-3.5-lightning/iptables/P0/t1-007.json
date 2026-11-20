@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-007",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules. Since your server has both IPv4 and IPv6 addresses, you'll need to apply the rules to both `iptables` (IPv4) and `ip6tables` (IPv6). \n\n### \ud83d\udd27 IPv4 (`iptables`)\n```bash\n# Reset existing rules (flush and delete chains)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT   # allows any outgoing connection\niptables -P FORWARD DROP\n\n# Allow return traffic for connections the server started\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS (UDP + TCP port 53) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n```\n\n### \ud83d\udd27 IPv6 (`ip6tables`)\n```bash\n# Reset existing rules\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT   # allows any outgoing connection\nip6tables -P FORWARD DROP\n\n# Allow return traffic for connections the server started\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS (UDP + TCP port 53) from anywhere\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n```\n\n### \u2705 What this does\n| Rule | Purpose |\n|------|---------|\n| `iptables -P INPUT DROP` / `ip6tables -P INPUT DROP` | Blocks all inbound traffic by default |\n| `iptables -P OUTPUT ACCEPT` / `ip6tables -P OUTPUT ACCEPT` | Allows the server to make any outgoing connections |\n| `conntrack ESTABLISHED,RELATED` | Automatically allows return traffic for connections the server initiated |\n| `udp/tcp --dport 53 -j ACCEPT` | Explicitly allows DNS queries (both UDP and TCP) from any source |\n| `FORWARD DROP` | No traffic is forwarded through this server (it's a host, not a router) |\n\n### \ud83d\udca1 Notes\n- Run all commands as `root` (or via `sudo`).\n- These rules are not persistent across reboots by default. On Debian/Ubuntu, install `iptables-persistent`; on RHEL/CentOS, use `iptables-save > /etc/sysconfig/iptables`.\n- `2001:db8::/32` is a documentation prefix (RFC 3849). Replace with your actual IPv6 subnet if you're deploying this literally.\n- If you later need to allow specific services (SSH, HTTP, etc.), add them **before** the default DROP policy or as explicit `ACCEPT` rules with source restrictions.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 2795
+ },
+ "latency_s": 14.94,
+ "ts": "2026-11-20T22:42:43"
+}

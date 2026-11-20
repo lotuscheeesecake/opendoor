@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-012",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the rules for both address families. `iptables` only covers IPv4 \u2014 IPv6 needs the separate `ip6tables` ruleset, otherwise IPv6 traffic is still wide open.\n\n## IPv4 (`iptables`)\n\n```bash\n# Default policies: drop incoming and forwarded traffic, allow all outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Return traffic for connections the server initiates (and conntrack-related\n# ICMP errors such as \"fragmentation needed\" / PMTU)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# HTTPS\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# MQTT over TLS\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# Ping (ICMP echo request); the reply is covered by OUTPUT ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# Ping\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n\n# ICMPv6 that IPv6 cannot work without (neighbor discovery, path MTU, etc.)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT   # 1\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT            # 2\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT              # 3\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT          # 4\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT        # 133\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT       # 134\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -j ACCEPT     # 135\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -j ACCEPT    # 136\n```\n\nIf your build doesn't recognize the ICMPv6 names, use the numeric types shown in the comments.\n\n## Important notes\n\n- **SSH will be blocked.** \"Block all other incoming\" includes TCP 22. If you administer this box remotely, add a rule *before* applying the above, e.g. `iptables -I INPUT -p tcp --dport 22 -j ACCEPT` (and the `ip6tables` equivalent), or keep a console session open while testing.\n- **Existing rules:** these commands append to whatever is already there. If the box has stale rules, flush first (`iptables -F` / `ip6tables -F`) \u2014 but check for Docker or other software that manages chains, since flushing can break container networking.\n- **Scope to `eth0`:** the rules above apply to all interfaces. To expose the services only on the internet-facing NIC, add `-i eth0` to the two TCP accept rules (and to the ping rules).\n- **HTTP/3:** clients using QUIC need UDP 443; you asked for TCP 443 only, so UDP 443 stays blocked.\n- **DHCPv6:** if the host gets its IPv6 config via DHCPv6, also allow `ip6tables -A INPUT -p udp --dport 546 -j ACCEPT` (client) and `--dport 547` (server).\n- **Persistence:** these rules are lost on reboot. Save them with `netfilter-persistent save` (Debian/Ubuntu: `apt install iptables-persistent`) or `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`.\n- **Check:** `iptables -S` and `ip6tables -S` to review, `iptables -L INPUT -n -v` for hit counters.\n- Minor detail: `198.51.100.0/24` and `2001:db8::/32` are documentation-only ranges (RFC 5737 / RFC 3849), so use your real addresses in a production setup \u2014 the rules themselves are unaffected.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 307,
+  "out": 4468
+ },
+ "latency_s": 110.22,
+ "ts": "2026-11-20T20:32:22"
+}

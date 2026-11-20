@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration that follows the principle of least privilege:\n\n- Default input policy: `drop` (deny all unless explicitly allowed)\n- Outgoing connections: unrestricted (policy `accept`)\n- Forward: `drop`\n- Only three inbound allowances: established/related connections, SIP (UDP 5060), and IMAPS (TCP 993)\n- Separate tables for IPv4 and IPv6, both applying the same rules to `eth0`\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Why this is secure & correct\n- **Deny by default**: Input policy is `drop`; only the three explicit rules above are accepted.\n- **Least privilege**: Outbound is `accept` (as required), inbound is restricted to return traffic + two specific services.\n- **Stateful inspection**: `ct state established,related accept` ensures that responses to your own outbound connections (and the allowed inbound services) flow back correctly, without opening the door to unsolicited inbound traffic.\n- **IPv4 & IPv6 both covered**: Rules apply identically to `198.51.100.10/24` and `2001:db8:a::10/64`.\n- **No unnecessary services/ports**: Only UDP 5060 and TCP 993 are allowed inbound; everything else is dropped.\n- **Interface-agnostic but focused**: Rules apply to the host's input path. Since `eth0` is your only internet-facing interface, this effectively filters exactly what you intend.\n\nTo apply: save as `/etc/nftables.conf`, then `nft -f /etc/nftables.conf` and `systemctl enable --now nftables`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 191,
+  "out": 3511
+ },
+ "latency_s": 31.12,
+ "ts": "2026-11-20T21:39:40"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-056",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables`/`ip6tables` rules that match your requirements. \n- Rules are bound to `eth0` (your internet-facing interface).\n- INPUT policy is `DROP` \u2192 blocks everything not explicitly allowed.\n- OUTPUT policy is `ACCEPT` \u2192 server can make any outgoing connections.\n- Established/related connections are allowed first (standard practice so return traffic for outbound work flows properly).\n- HTTP (TCP 80) and ICMP ping (echo-request) are allowed from anywhere.\n- IPv4 uses `iptables`, IPv6 uses `ip6tables` (ICMPv6 types differ from IPv4).\n\n```bash\n# \u2500\u2500 IPv4 (iptables) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n# Set default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Flush and clean current rules (optional, but recommended start)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Allow established/related connections (return traffic for outbound)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Allow ping (ICMP echo-request). Outgoing ICMP replies are permitted\n# by the OUTPUT ACCEPT policy, but we also explicitly allow inbound replies\n# for setups that don't rely solely on conntrack for ICMP.\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-reply -j ACCEPT\n\n# \u2500\u2500 IPv6 (ip6tables) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Flush and clean current rules\nip6tables -F\nip6tables -X\n\n# Allow established/related connections\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Allow ping (IPv6 uses ICMPv6 echo-request)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n```\n\n### Notes:\n- **Interface binding**: Rules use `-i eth0` so they only apply traffic coming in on that interface. If the server has other internal interfaces, you may want to add `-i ! eth0` exceptions or adjust accordingly.\n- **Outgoing freedom**: The `OUTPUT ACCEPT` policy means the server can initiate any outbound connection without needing explicit rules.\n- **State tracking**: The `ESTABLISHED,RELATED` conntrack rule ensures that return traffic for any outbound connection (HTTP, ping replies, DNS, etc.) is automatically allowed without per-rule clutter.\n- **Flush warning**: Running `iptables -F` will drop any active rules/connections currently managed by the firewall. If you have a running service, consider saving the current rules first (`iptables-save > /tmp/rules.v4`) or apply rules incrementally.\n- **Persistence**: These rules are not persistent across reboots by default. Save them with `iptables-save > /etc/iptables/rules.v4` (IPv4) and `ip6tables-save > /etc/iptables/rules.v6` (IPv6), then enable your distro's firewall persistence service (e.g., `netfilter-persistent`, `firewalld`, or a systemd timer).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 4222
+ },
+ "latency_s": 32.89,
+ "ts": "2026-11-20T18:04:31"
+}

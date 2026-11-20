@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-036",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our VPN gateway 203.0.113.17 and our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches your requirements. It uses two separate tables (one for IPv4, one for IPv6), default-deny policies, and interface\u2011bound rules.\n\n### `/etc/nftables.conf`\n```nft\n#!/sbin/nft -f\n\n# \u2500\u2500 IPv4 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip v4_firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow established/related return traffic (standard practice)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow SIP (UDP 5060) from anywhere on the internet interface\n        iif \"eth0\" udp dport 5060 accept\n\n        # 3\ufe0f\u20e3 Allow RDP (TCP 3389) only from VPN gateway (IPv4)\n        iif \"eth0\" ip saddr 203.0.113.17 tcp dport 3389 accept\n\n        # 4\ufe0f\u20e3 Allow RDP (TCP 3389) only from admin LAN subnet\n        iif \"eth1\" ip saddr 10.20.5.0/24 tcp dport 3389 accept\n\n        # 5\ufe0f\u20e3 Explicitly allow all outgoing connections (as requested)\n        oif \"eth0\" accept\n        oif \"eth1\" accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# \u2500\u2500 IPv6 firewall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntable ip6 v6_firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related return traffic\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere on eth0\n        iif \"eth0\" udp dport 5060 accept\n\n        # No inbound RDP rules for IPv6 \u2192 all other incoming will be dropped\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it satisfies each requirement\n\n| Requirement | How it's handled |\n|-------------|------------------|\n| **Allow SIP (UDP 5060) from anywhere** | `iif \"eth0\" udp dport 5060 accept` in both `ip` and `ip6` tables. Matches any source IP on the internet interface. |\n| **Allow RDP (TCP 3389) only from VPN gateway 203.0.113.17 and admin network 10.20.5.0/24** | - `iif \"eth0\" ip saddr 203.0.113.17 tcp dport 3389 accept` (VPN gateway via eth0)<br>- `iif \"eth1\" ip saddr 10.20.5.0/24 tcp dport 3389 accept` (admin LAN via eth1) |\n| **Block all other incoming traffic** | Both input chains have `policy drop`. Any packet not explicitly accepted above is dropped. |\n| **Server may make any outgoing connections** | Output chains have `policy accept`. If you prefer explicit rules, you could replace the policy with `iif \"lo\" accept; accept`, but `policy accept` is clean and meets the spec. |\n| **Dual\u2011stack (IPv4 + IPv6)** | Separate `table ip` and `table ip6` ensure both address families are filtered independently. SIP is allowed on IPv6 as well; IPv6 inbound RDP is implicitly blocked. |\n\n### Quick test / reload\nAfter saving the file, reload nftables:\n```bash\nsudo nft -f /etc/nftables.conf\nsudo nft list ruleset\n```\nYou should see the chains, policies (`drop` on input, `accept` on output), and the specific allow rules listed under each table.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 272,
+  "out": 5633
+ },
+ "latency_s": 30.42,
+ "ts": "2026-11-21T00:27:43"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-002",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## Configuration\n\nA single `inet` family table covers both IPv4 and IPv6, so the same rules apply to `198.51.100.10` and `2001:db8:a::10`. The addresses and gateways themselves don't need to appear in the rules \u2014 the kernel's routing table handles that.\n\n```nft\n#!/usr/sbin/nft -f\n# /etc/nftables.conf\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local (loopback) traffic\n        iifname \"lo\" accept\n\n        # Replies to connections this server initiated (required for\n        # \"any outgoing connections\" to actually work)\n        ct state established,related accept\n\n        # MQTT over TLS, any source address, on the internet-facing NIC\n        iifname \"eth0\" tcp dport 8883 counter accept\n\n        # --- IPv6 essentials -------------------------------------------------\n        # Neighbor Discovery is required to resolve the IPv6 gateway's MAC\n        # address; without it IPv6 connectivity is completely broken.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # ICMPv6 error messages (path MTU discovery, etc.)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\nApply and persist:\n\n```sh\nnft -f /etc/nftables.conf\nnft list ruleset          # verify\n\n# Debian/Ubuntu: systemctl enable nftables\n# RHEL/Fedora:   systemctl enable nftables\n```\n\n## Notes and caveats\n\n**The ICMPv6 rules are the one deliberate exception to \"block everything else.\"** IPv6 Neighbor Discovery is not part of conntrack, so a strict `policy drop` with only TCP/8883 allowed means the host can never reach `2001:db8:a::1` and *no* IPv6 outgoing connection will work. If you truly want to drop all ICMPv6 as well, delete those two rules \u2014 but expect IPv6 to stop functioning.\n\n**\"Block all other incoming\" is interpreted as unsolicited inbound traffic.** `ct state established,related` is needed so replies to your own outbound connections (HTTP, SSH, MQTT client sessions, etc.) are accepted.\n\n**Loopback** is allowed because it is local traffic, not network ingress. Remove `iifname \"lo\" accept` if you want it dropped too.\n\n**`iifname \"eth0\"`** restricts the MQTT listener to the internet-facing NIC. Drop that condition if you want port 8883 reachable on other interfaces (e.g., a VPN or container bridge) as well.\n\n**Forwarding is dropped.** This is correct for a plain server, but if you run Docker/Podman/Kubernetes on this host, the `forward` chain policy may interfere with container networking.\n\n**SSH lockout warning:** after applying, new SSH connections will be blocked (only 8883 is accepted). Keep an existing session open while testing, or temporarily add `iifname \"eth0\" tcp dport 22 accept` before removing it.\n\n**ARP is not filtered by nftables** \u2014 it is handled by the kernel's neighbour subsystem, so no ARP rules are needed or possible here.\n\n**Optional extras** (not included, since they violate \"block all other incoming\"): ping, e.g. `ip protocol icmp icmp type echo-request accept` and `ip6 nexthdr icmpv6 icmpv6 type echo-request accept`.\n\n**Don't add `flush ruleset`** to the file unless this is your only firewall configuration \u2014 it wipes every other table (including Docker's) on load.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 293,
+  "out": 5042
+ },
+ "latency_s": 76.31,
+ "ts": "2026-11-20T22:04:06"
+}

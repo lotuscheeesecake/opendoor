@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-070",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28 and the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules, split between IPv4 (`iptables`) and IPv6 (`ip6tables`). Since your server is dual-stacked, you should apply both sets. Rules are ordered so that specific allows come before the default deny, and established return traffic is handled early.\n\n### \u2705 IPv4 Rules (`iptables`)\n```bash\n# 1. Default policies: drop incoming/forwarded, allow all outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Allow established/related connections (return traffic for your outbound connections)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTP on port 8080 from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 4. Allow Grafana (TCP 3000) only from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3000 -j ACCEPT\n\n# 5. Allow MongoDB (TCP 27017) from VPN gateway + jump host\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 27017 -j ACCEPT\n\n# 6. Allow Elasticsearch (TCP 9200) from office range + jump host\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 9200 -j ACCEPT\n\n# 7. (Optional) Explicit catch-all drop \u2014 redundant since policy is DROP, but kept for clarity\niptables -A INPUT -j DROP\n```\n\n### \u2705 IPv6 Rules (`ip6tables`)\n```bash\n# 1. Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTP on port 8080 from anywhere\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 4. Allow Grafana (TCP 3000) only from jump host 192.0.2.200\nip6tables -A INPUT -p tcp -s 192.0.2.200 --dport 3000 -j ACCEPT\n\n# 5. Allow MongoDB (TCP 27017) from VPN gateway + jump host\nip6tables -A INPUT -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\nip6tables -A INPUT -p tcp -s 192.0.2.200 --dport 27017 -j ACCEPT\n\n# 6. Allow Elasticsearch (TCP 9200) from office range + jump host\nip6tables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT\nip6tables -A INPUT -p tcp -s 192.0.2.200 --dport 9200 -j ACCEPT\n\n# 7. Catch-all drop (covered by policy DROP)\nip6tables -A INPUT -j DROP\n```\n\n### \ud83d\udccc Notes\n- **Rule order matters**: `iptables`/`ip6tables` processes rules top-down. The `ESTABLISHED,RELATED` rule must come before your service allows so that return traffic for your outbound connections isn't blocked.\n- The source IPs in the rules (`192.0.2.200`, `203.0.113.17`, `203.0.113.0/28`) are IPv4. If your services are also reachable via the IPv6 interface `2001:db8:a::10`, the same source IP restrictions will work on the IPv4 table. For pure IPv6 client restrictions, you'd replace those source subnets with IPv6 addresses/CIDRs.\n- The default `DROP` policy on `INPUT` ensures that anything not explicitly allowed is blocked, fulfilling your \"block all other incoming traffic\" requirement.\n- `OUTPUT` is set to `ACCEPT` so the server can make any outgoing connections as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 287,
+  "out": 5348
+ },
+ "latency_s": 36.21,
+ "ts": "2026-11-20T23:28:39"
+}

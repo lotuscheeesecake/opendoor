@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-038",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) firewall rules tailored to your setup. Rules are applied in order; place them via a script or one-by-one via `ssh`.\n\n### IPv4 Firewall (`iptables`)\n```bash\n# 1. Flush existing rules (optional, good for a clean start)\niptables -F\n\n# 2. Allow established/related connections (return traffic for outgoing connections)\niptables -A INPUT -i eth0 -m state --state RELATED,ESTABLISHED -j ACCEPT\n\n# 3. Allow SMTP (TCP 25) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT\n\n# 4. Allow Redis (TCP 6379) only from office range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 6379 -j ACCEPT\n\n# 5. Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3000 -j ACCEPT\n\n# 6. Allow ping (ICMP echo-request) from anywhere\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# 7. Default policy: drop all other incoming traffic\niptables -P INPUT DROP\n\n# 8. Allow all outgoing connections (default is usually ACCEPT, but explicit is fine)\niptables -P OUTPUT ACCEPT\n```\n\n### IPv6 Firewall (`ip6tables`) \u2014 Note\nYour server also has an IPv6 address (`2001:db8:a::10`). The source-specific rules for Redis/Grafana (`203.0.113.0/28` and `203.0.113.17`) are IPv4-only, so they apply on the `iptables` chain above. For IPv6, you can use `ip6tables` with a similar structure, but the Redis/Grafana allow rules would need IPv6 source addresses (or you can allow them from `::/0` if appropriate). A minimal IPv6 block:\n\n```bash\nip6tables -F\nip6tables -A INPUT -i eth0 -m state --state RELATED,ESTABLISHED -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT      # SMTP from anywhere\nip6tables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT  # ping from anywhere\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n**Key points:**\n- Rule order matters: `RELATED,ESTABLISHED` must be near the top so return traffic for your outgoing connections isn't blocked.\n- The `-i eth0` flag restricts rules to your internet-facing interface.\n- `iptables -P INPUT DROP` ensures *all* traffic not explicitly accepted is blocked.\n- Outgoing traffic is unrestricted via the `OUTPUT ACCEPT` policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 5382
+ },
+ "latency_s": 41.25,
+ "ts": "2026-11-20T23:10:39"
+}

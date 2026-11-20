@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-057",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below are two rule sets: `iptables` for IPv4 and `ip6tables` for IPv6 (your host has a global IPv6 address, so IPv6 needs its own policy \u2014 otherwise the IPv4 rules leave IPv6 wide open).\n\nKey design points:\n- Default policy `DROP` on `INPUT`/`OUTPUT`/`FORWARD`, with explicit allows.\n- `ESTABLISHED,RELATED` is allowed **in both directions**. This is required: without it on `OUTPUT`, replies to inbound MQTT/Prometheus/Grafana connections would be dropped and those services would appear to accept but never respond.\n- Public allows are scoped to `-i eth0`; add equivalent rules for other interfaces if you also serve them internally.\n\n## IPv4 (`iptables`)\n\n```bash\n# ---- Default policies ----\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# ---- Loopback ----\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ---- Connection tracking (return traffic for inbound connections) ----\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ---- DNS from anywhere (UDP + TCP) ----\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# ---- MQTT over TLS from anywhere ----\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# ---- Prometheus node exporter: office range only (203.0.113.0 - 203.0.113.15) ----\niptables -A INPUT -i eth0 -p tcp --dport 9100 -s 203.0.113.0/28 -j ACCEPT\n\n# ---- Grafana: jump host + partner network ----\n# (192.0.2.200 is NOT inside 192.0.2.0/25, which covers .0-.127, so it needs its own rule)\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.200/32 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.0/25  -j ACCEPT\n\n# ---- Ping from anywhere (",
+ "finish_reason": "length",
+ "usage": {
+  "in": 397,
+  "out": 6000
+ },
+ "latency_s": 147.51,
+ "ts": "2026-11-20T19:32:08"
+}

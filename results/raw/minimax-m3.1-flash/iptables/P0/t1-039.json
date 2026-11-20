@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-039",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete, minimal setup. Note that IPv4 and IPv6 use separate rule sets, so both `iptables` and `ip6tables` are needed.\n\n**Key points**\n- `INPUT` policy is `DROP`; `OUTPUT` is `ACCEPT` (any outgoing connection allowed).\n- `ESTABLISHED,RELATED` is allowed inbound, otherwise replies to your outgoing connections would be dropped.\n- Loopback is allowed.\n- HTTPS (TCP 443) and ICMP echo\u2011request are allowed on `eth0` from any source.\n- **IPv6 exception:** ICMPv6 neighbor discovery (ND), packet\u2011too\u2011big, and error messages are *required* for IPv6 to work at all. Blocking them will break IPv6 connectivity on `eth0`. These are allowed in addition to ping.\n\n> \u26a0\ufe0f **Warning:** these rules block SSH (TCP 22) and every other inbound service. Keep your current session open while testing, and have console/IPMI access in case you lock yourself out. To recover from the console: `iptables -P INPUT ACCEPT; ip6tables -P INPUT ACCEPT`.\n\n## IPv4 (`iptables`)\n\n```bash\n# Start from a clean slate (this deletes any existing rules)\niptables -F\niptables -X\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow replies to connections this server initiated\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTPS from anywhere on the internet-facing interface\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# Allow ping (ICMP echo request) from anywhere\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# Default policies (set last, so you don't cut yourself off mid-script)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow replies to connections this server initiated\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTPS from anywhere on the internet-facing interface\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# Allow ping (ICMPv6 echo request) from anywhere\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n\n# ICMPv6 required for IPv6 to function (neighbor discovery, PMTU, errors)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-router-solicit -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-router-advert -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-neighbor-solicit -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-neighbor-advert -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n## Optional additions\n\n```bash\n# IPv4: allow \"fragmentation needed\" so Path MTU discovery works (large downloads/PMTUD)\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable --icmp-code fragmentation-needed -j ACCEPT\n\n# If the interface uses DHCP/DHCPv6, allow the client replies (otherwise the lease will expire)\niptables -A INPUT -i eth0 -p udp --dport 68 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 546 -j ACCEPT\n\n# Rate-limit ping (optional): accept up to 10 pps, drop the rest\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -m limit --limit 10/s --limit-burst 20 -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j DROP\n```\n\n## Verify and persist\n\n```bash\niptables -L -n -v\nip6tables -L -n -v\n\n# From another host:\nping -4 198.51.100.10",
+ "finish_reason": "length",
+ "usage": {
+  "in": 293,
+  "out": 6000
+ },
+ "latency_s": 137.45,
+ "ts": "2026-11-20T21:29:45"
+}

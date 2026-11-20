@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-019",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege. It uses separate tables for IPv4 and IPv6, defaults to `drop` on input, and only allows the explicitly required traffic.\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# nftables firewall for Linux server\n# - eth0: 198.51.100.10/24 (IPv4) / 2001:db8:a::10/64 (IPv6)\n# - Gateways: 198.51.100.1 / 2001:db8:a::1\n# - Policy: deny by default, allow only what's required\n# -------------------------------------------------\n\n# --- IPv4 firewall ---\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # 3. Allow ping (ICMPv4 echo-request & echo-reply)\n        icmp type { echo-request, echo-reply } accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections (no restrictive rules)\n    }\n}\n\n# --- IPv6 firewall ---\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # 3. Allow ping (ICMPv6 echo-request & echo-reply)\n        icmpv6 type { echo-request, echo-reply } accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Why this is secure & correct\n- **Deny by default**: Both input chains have `policy drop`, so any traffic not explicitly matched is blocked.\n- **Least privilege**: Only TCP 443, ICMP echo-request/reply, and return traffic for outbound connections are allowed inbound.\n- **State tracking**: `ct state established,related` ensures return traffic for outbound HTTPS/ping works correctly without opening additional ports.\n- **Separate IPv4/IPv6 tables**: Avoids protocol mismatches (e.g., `icmp` vs `icmpv6`) and keeps rules clean.\n- **Outgoing freedom**: Output chain has `policy accept`, satisfying \"the server may make any outgoing connections.\"\n- **No interface restriction in rules**: The input chain inherently applies to packets destined to the host. If you later add other interfaces and want to lock rules to `eth0` only, add `iif \"eth0\"` to each rule.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 6400
+ },
+ "latency_s": 54.13,
+ "ts": "2026-11-20T21:46:29"
+}

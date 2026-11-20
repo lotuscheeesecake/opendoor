@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-004",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17 and our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a secure, least-privilege `nftables` configuration dual\u2011stack (IPv4 + IPv6) that meets all of your requirements.\n\n### Configuration Overview\n- **Two separate tables** (`ip` for IPv4, `ip6` for IPv6) keep address families clean and explicit.\n- **Input chain** defaults to `drop` (deny by default).\n- **Output chain** defaults to `accept` (server may make any outgoing connections).\n- **Stateful tracking** (`ct state established,related`) automatically allows return traffic for any outbound connection.\n- Services (HTTP, MQTT) are restricted to the internet\u2011facing interface `eth0`.\n- **SSH** is allowed only from the two specified sources, each on the appropriate interface.\n- All other inbound traffic falls through to the default drop policy.\n\n### nftables Configuration\n```nft\n#!/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for established outbound connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow HTTP (TCP 8080) from anywhere on eth0\n        tcp dport 8080 iif \"eth0\" accept\n\n        # 3\ufe0f\u20e3 Allow MQTT over TLS (TCP 8883) from anywhere on eth0\n        tcp dport 8883 iif \"eth0\" accept\n\n        # 4\ufe0f\u20e3 Allow SSH (TCP 22) from VPN gateway (public interface eth0)\n        tcp dport 22 iif \"eth0\" ip saddr ",
+ "finish_reason": "length",
+ "usage": {
+  "in": 303,
+  "out": 8000
+ },
+ "latency_s": 46.1,
+ "ts": "2026-11-20T21:32:38"
+}

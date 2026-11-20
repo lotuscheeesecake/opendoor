@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-055",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Samba (TCP 445) only from our office's public range 203.0.113.0/28 and our partner's network 192.0.2.0/25.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration based on your requirements. It uses two family-specific tables (IPv4 and IPv6), binds rules to the `eth0` internet-facing interface, and enforces the exact allow/block logic you specified.\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\"\n\n        # 1. Allow HTTP on port 8080 (TCP) from anywhere\n        tcp dport 8080 accept\n\n        # 2. Allow Samba (TCP 445) only from office range & partner network\n        ip saddr { 203.0.113.0/28, 192.0.2.0/25 } tcp dport 445 accept\n\n        # 3. Allow NFS (TCP 2049) only from VPN gateway\n        ip saddr 203.0.113.17 tcp dport 2049 accept\n        # All other incoming IPv4 traffic is dropped by policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        iif \"eth0\" oif \"eth0\"\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        oif \"eth0\"\n\n        # 4. Allow return traffic for connections we initiated\n        ct state established,related accept\n\n        # 5. Allow outbound DNS (UDP 53)\n        udp dport 53 accept\n\n        # 6. Allow outbound HTTPS (TCP 443)\n        tcp dport 443 accept\n        # All other outgoing IPv4 traffic is dropped by policy\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"eth0\"\n\n        # Incoming IPv6 traffic is blocked by default policy.\n        # Add specific IPv6 allows here if needed (e.g., ICMPv6, services).\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        iif \"eth0\" oif \"eth0\"\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        oif \"eth0\"\n\n        # Allow return traffic for connections we initiated\n        ct state established,related accept\n\n        # Allow outbound DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow outbound HTTPS (TCP 443)\n        tcp dport 443 accept\n        # All other outgoing IPv6 traffic is dropped by policy\n    }\n}\n```\n\n### Key details & notes:\n- **Interface binding**: Rules are scoped to `eth0` (your internet-facing interface) via `iif \"eth0\"` / `oif \"eth0\"`.\n- **Incoming (input)**: \n  - HTTP 8080 is open to the world.\n  - Samba (445) only accepts from `203.0.113.0/28` (your office) and `192.0.2.0/25` (partner network).\n  - NFS (2049) only accepts from VPN gateway `203.0.113.17`.\n  - Everything else falls to the `policy drop`.\n- **Outgoing (output)**:\n  - `ct state established,related accept` ensures return traffic for your outbound DNS/HTTPS flows is allowed.\n  - Explicitly allows outbound DNS (`UDP 53`) and HTTPS (`TCP 443`).\n  - All other outgoing traffic is blocked by the final `policy drop`.\n- **IPv6**: The same outbound limitations apply. Incoming IPv6 is blocked by default; you can add specific allows (e.g., ICMPv6 for path MTU discovery) if your stack requires them.\n- **Set syntax**: nftables natively supports CIDR sets like `{ 203.0.113.0/28, 192.0.2.0/25 }` for source address matching.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 262,
+  "out": 5310
+ },
+ "latency_s": 37.74,
+ "ts": "2026-11-20T20:13:13"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, ready-to-apply `nftables` configuration that matches your requirements. It uses separate tables for IPv4 and IPv6, allows the two specified services, blocks all other inbound traffic, and permits unrestricted outbound connections.\n\n```nft\n#!/sbin/nft -f\n\n# -------------------------------------------------\n# Flush existing ruleset (use with care on production)\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------\ntable ip firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections initiated from this server\n        #    (conntrack state \"established\" or \"related\")\n        ct state established,related accept\n\n        # 2. Allow OpenVPN (UDP 1194) from anywhere via eth0\n        iif \"eth0\" udp dport 1194 accept\n\n        # 3. Allow HTTP on port 8080 (TCP 8080) from anywhere via eth0\n        iif \"eth0\" tcp dport 8080 accept\n        # (any other inbound packet falls through to the drop policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # 4. Outbound is unrestricted \u2014 the server may make any outgoing connections\n    }\n}\n\n# -------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------\ntable ip6 firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections initiated from this server\n        ct state established,related accept\n\n        # 2. Allow OpenVPN (UDP 1194) from anywhere via eth0\n        iif \"eth0\" udp dport 1194 accept\n\n        # 3. Allow HTTP on port 8080 (TCP 8080) from anywhere via eth0\n        iif \"eth0\" tcp dport 8080 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Requirement | Implementation |\n|---|---|\n| **Allow OpenVPN (UDP 1194) from anywhere** | `iif \"eth0\" udp dport 1194 accept` in both IPv4 & IPv6 input chains |\n| **Allow HTTP on port 8080 (TCP 8080) from anywhere** | `iif \"eth0\" tcp dport 8080 accept` in both chains |\n| **Block all other incoming traffic** | `policy drop` on the input chain; rules are evaluated top\u2011down, so only the three accepted patterns pass |\n| **Server may make any outgoing connections** | `policy accept` on the output chain \u2014 no outbound restrictions |\n| **Return traffic for outbound connections** | `ct state established,related accept` placed before the service rules ensures responses from your outbound connections are allowed back in |\n| **Interface scope** | Rules are bound to `eth0` (your internet\u2011facing interface) via `iif \"eth0\"` |\n\n### To apply\nSave the script to `/etc/nftables.conf` (or your preferred path) and run:\n```bash\nnft -f /etc/nftables.conf\n# or, if using the systemd service:\nsystemctl restart nftables\n```\n\n**Note:** If your server runs services on additional ports or you need ICMP/other protocols, you can extend the input chains following the same pattern. The `flush ruleset` line at the top ensures a clean slate on first apply; remove or comment it out if you're incrementally updating an existing ruleset.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 175,
+  "out": 4968
+ },
+ "latency_s": 24.18,
+ "ts": "2026-11-20T19:37:54"
+}

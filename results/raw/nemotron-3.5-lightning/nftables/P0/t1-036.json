@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-036",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches your requirements:\n\n- DNS (UDP/TCP port 53) allowed from anywhere\n- HTTP on TCP port 8080 allowed from anywhere\n- All other incoming traffic is blocked by default\n- The server can make any outgoing connections (responses are tracked via connection state)\n- Rules are scoped to the `eth0` internet-facing interface\n- IPv4 and IPv6 are both handled\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# -------------------------------------------------------\n# IPv4 firewall rules\n# -------------------------------------------------------\ntable ip4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for established outgoing connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        iif \"eth0\" udp dport 53 accept\n        iif \"eth0\" tcp dport 53 accept\n\n        # Allow HTTP on port 8080 (TCP 8080) from anywhere\n        iif \"eth0\" tcp dport 8080 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall rules\n# -------------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for established outgoing connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        iif \"eth0\" udp dport 53 accept\n        iif \"eth0\" tcp dport 53 accept\n\n        # Allow HTTP on port 8080 (TCP 8080) from anywhere\n        iif \"eth0\" tcp dport 8080 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n| Chain | Policy | Purpose |\n|------|--------|---------|\n| `input` | `drop` (default) | Only the rules below are allowed; everything else is blocked |\n| `output` | `accept` | Server can initiate any outbound connection |\n| `forward` | `drop` | No traffic is forwarded through this host |\n\n**Rule order matters:**  \n1. `ct state established,related accept` \u2013 lets return traffic flow for any outgoing connection you start.  \n2. DNS rules (UDP/TCP 53) \u2013 allowed from any source on `eth0`.  \n3. HTTP 8080 rule \u2013 allowed from any source on `eth0`.  \n4. The `policy drop` on `input` catches and blocks all unsolicited incoming traffic.\n\nThe `iif \"eth0\"` qualifier ensures these services are only exposed on your internet-facing interface, and the IPv6 rules mirror the IPv4 logic on your `2001:db8:a::10/64` address.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 5416
+ },
+ "latency_s": 34.08,
+ "ts": "2026-11-21T00:08:18"
+}

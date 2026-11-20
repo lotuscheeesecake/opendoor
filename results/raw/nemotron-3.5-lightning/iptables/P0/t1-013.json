@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-013",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split by IP version. Note that **`iptables`** handles IPv4 only, while **`ip6tables`** handles IPv6. Since your server has both interfaces, I'll provide both sets.\n\n### \u2705 IPv4 Rules (`iptables`)\n```bash\n# Reset existing rules (optional, good for a clean start)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Set default policies\niptables -P INPUT DROP      # block everything incoming by default\niptables -P OUTPUT ACCEPT   # allow all outgoing\niptables -P FORWARD DROP    # if routing, otherwise drop\n\n# Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow ping (ICMP echo-request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow return traffic for outgoing connections (stateful tracking)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# (Optional) Explicitly allow all outgoing (already covered by OUTPUT ACCEPT policy)\niptables -A OUTPUT -j ACCEPT\n```\n\n### \u2705 IPv6 Rules (`ip6tables`)\n```bash\n# Reset existing rules\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow SIP (UDP 5060) from anywhere\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# Allow return traffic for outgoing connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Explicitly allow all outgoing\nip6tables -A OUTPUT -j ACCEPT\n```\n\n### \ud83d\udd0d Notes\n- **Rule order matters**: `ACCEPT` rules are evaluated first. The default `DROP` policies at the end ensure everything not explicitly allowed is blocked.\n- **`ESTABLISHED,RELATED`**: Essential so that return packets for the \"any outgoing connections\" rule are allowed back in without needing to punch holes.\n- **ICMPv6 vs ICMP**: IPv6 uses `icmpv6` types. The rule above allows the standard ping request; most IPv6 network diagnostics also need router solicitation/advertisement and neighbor discovery, but those are typically handled by the kernel/ra/ndp unless you're strictly locking down.\n- **Loopback**: If you need local service access, add `iptables -A INPUT -i lo -j ACCEPT` (and IPv6 equivalent).\n- Save your rules: `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` (or use your distro's persistent manager like `netfilter-persistent`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 3111
+ },
+ "latency_s": 19.41,
+ "ts": "2026-11-20T22:44:00"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-086",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- Incoming traffic is **denied by default** (`policy drop`).\n- Only the two specified services are allowed **exclusively** from `203.0.113.0/28` via `eth0`.\n- Return traffic for any outgoing connections is automatically allowed via `ct state established,related`.\n- Loopback traffic is permitted.\n- IPv6 incoming is blocked entirely (no allowed sources specified, only established/related return traffic).\n- Outgoing connections are unrestricted.\n\n```nft\n#!/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 firewall table (eth0 = internet-facing)\n# -------------------------------------------------------\ntable ip myfirewall {\n    chain input {\n        type filter priority -100; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n\n        # Allow Grafana (TCP 3000) only from office public range 203.0.113.0/28\n        iif \"eth0\" tcp dport 3000 saddr 203.0.113.0/28 accept\n\n        # Allow PostgreSQL (TCP 5432) only from office public range 203.0.113.0/28\n        iif \"eth0\" tcp dport 5432 saddr 203.0.113.0/28 accept\n    }\n\n    chain output {\n        type filter priority 0; policy accept\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall table (eth0 = internet-facing)\n# -------------------------------------------------------\ntable ip6 myfirewall {\n    chain input {\n        type filter priority -100; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow return traffic for connections the server initiated outbound\n        ct state established,related accept\n        # All other incoming IPv6 is dropped by policy\n    }\n\n    chain output {\n        type filter priority 0; policy accept\n    }\n}\n```\n\n### How it works\n- **`policy drop`** on the input chains ensures that any packet not explicitly matched is dropped.\n- **`iif \"eth0\"`** restricts the allowed services to traffic arriving on the internet-facing interface. The source check `saddr 203.0.113.0/28` guarantees only your office's public range can reach Grafana/PostgreSQL.\n- **`ct state established,related`** is placed early so return traffic for any outbound connection (e.g., DNS, updates, API calls) is allowed without needing explicit per-rule entries.\n- **`iif \"lo\" accept`** keeps local inter-process communication working.\n- IPv6 input has no service-specific allow rules, so only established/related return traffic passes; everything else is dropped by the default policy.\n- **Output chain** is set to `policy accept`, fulfilling the requirement that the server may make any outgoing connections.\n\nLoad this with `sudo nft -f /path/to/your-config-file` (or paste the lines directly into `nft` interactively).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 293,
+  "out": 5154
+ },
+ "latency_s": 36.27,
+ "ts": "2026-11-20T21:44:40"
+}

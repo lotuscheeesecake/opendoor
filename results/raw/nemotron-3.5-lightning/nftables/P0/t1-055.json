@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-055",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a minimal, correct `nftables` configuration that matches all your requirements:\n\n- Accepts **TCP port 8080** from **anywhere** (HTTP)\n- **Drops** every other incoming packet\n- Allows the server to make **any outgoing connections** (and their return traffic via conntrack)\n\n```nft\n#!/sbin/nft -f\n# -------------------------------------------------\n# nftables firewall for Linux server (IPv4 + IPv6)\n# Interface: eth0 (implicit via input hook)\n# -------------------------------------------------\n\n# ---- IPv4 firewall table ----\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for connections the server initiated\n        ct state established,related accept\n\n        # Allow HTTP on port 8080 from anywhere\n        tcp dport 8080 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n\n# ---- IPv6 firewall table ----\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        ct state established,related accept\n        tcp dport 8080 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it satisfies your rules:\n| Requirement | How it's handled |\n|-------------|------------------|\n| Allow HTTP on port 8080 (TCP 8080) from anywhere | `tcp dport 8080 accept` in both `ip` and `ip6` input chains |\n| Block all other incoming traffic | `policy drop` on the `input` chain; only the two accept rules above will pass |\n| Server may make any outgoing connections | `policy accept` on the `output` chain; `ct state established,related accept` in `input` ensures return packets for outbound connections are allowed back in |\n\nThe `ct state established,related` rule is standard and necessary\u2014without it, the server could initiate outbound connections but never receive responses, effectively breaking \"any outgoing connections.\" It does not conflict with \"block all other incoming traffic\" because it only matches packets belonging to connections the server already started.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 3687
+ },
+ "latency_s": 17.8,
+ "ts": "2026-11-21T00:11:06"
+}

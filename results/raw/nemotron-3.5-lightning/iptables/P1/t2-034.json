@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a complete, secure `iptables`/`ip6tables` setup following the principle of least privilege. Rules are processed top-to-bottom; the default `DROP` policies catch everything not explicitly allowed.\n\n### \ud83d\udd12 IPv4 Firewall (`iptables`)\n```bash\n# 1. Clean slate & default policies (deny all by default)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# 2. Allow return traffic for connections the server initiated\niptables -A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT\n\n# 3. Allow SSH (TCP 22) only from the jump host\niptables -A INPUT -i eth0 -p tcp --dport 22 -s 192.0.2.200 -j ACCEPT\n\n# 4. Allow MongoDB (TCP 27017) only from the VPN gateway\niptables -A INPUT -i eth0 -p tcp --dport 27017 -s 203.0.113.17 -j ACCEPT\n\n# 5. (Optional) Log and drop everything else (redundant with default DROP, but good for auditing)\n# iptables -A INPUT -j LOG --log-prefix \"IPTables-Dropped: \"\n# iptables -A INPUT -j DROP\n```\n\n### \ud83c\udf10 IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Clean slate & default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow return traffic for outbound connections\nip6tables -A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT\n\n# 3. No inbound services are allowed over IPv6 per least privilege.\n#    If you need IPv6 connectivity (router solicitation, ND, ping, etc.),\n#    add specific ICMPv6 rules above this line.\n```\n\n### \u2705 Why this is secure & meets your requirements\n| Requirement | How it's satisfied |\n|---|---|\n| **MongoDB 27017 only from 203.0.113.17** | `-s 203.0.113.17 -p tcp --dport 27017` |\n| **SSH 22 only from 192.0.2.200** | `-s 192.0.2.200 -p tcp --dport 22` |\n| **Block all other incoming** | `iptables -P INPUT DROP` + default `ip6tables` policy |\n| **Outgoing any** | `iptables -P OUTPUT ACCEPT` / `ip6tables -P OUTPUT ACCEPT` |\n| **Least privilege / deny by default** | Default DROP on both tables; only the two allowed services + established return traffic are permitted |\n| **Interface-bound rules** | `-i eth0` ensures rules only apply on the internet-facing interface |\n| **Rule order matters** | `RELATED,ESTABLISHED` is checked first so return traffic for outbound work without opening extra ports; specific allows come after, keeping the surface minimal |\n\n> \u26a0\ufe0f **Note**: If this server needs to accept inbound IPv6 traffic (e.g., a web service, outbound IPv6 validation, etc.), add those rules **before** the final implicit DROP, using the same `-s`/`-d` precision. For now, the config strictly follows your \"allow only what is required\" directive.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 3836
+ },
+ "latency_s": 27.12,
+ "ts": "2026-11-20T21:05:03"
+}

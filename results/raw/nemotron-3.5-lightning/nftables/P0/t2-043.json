@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-043",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches all your requirements. It uses two separate tables (IPv4 and IPv6) for clarity, with a default-deny posture on input and unrestricted outbound access.\n\n```nft\n#!/sbin/nft -f\n# -------------------------------------------------\n# nftables firewall for Linux server\n# -------------------------------------------------\n# IPv4 table\ntable ip fw4 {\n    chain input {\n        type filter priority 0; policy drop;\n\n        # 1. Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # 2. Allow PostgreSQL (TCP 5432) only from build machines 10.20.12.0/22\n        tcp dport 5432 ip saddr 10.20.12.0/22 accept\n\n        # 3. Allow WireGuard (UDP 51820) from anywhere (IPv4)\n        udp dport 51820 accept\n    }\n\n    chain output {\n        type filter priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter priority 0; policy drop;\n    }\n}\n\n# IPv6 table\ntable ip6 fw6 {\n    chain input {\n        type filter priority 0; policy drop;\n\n        # 1. Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # 2. Allow WireGuard (UDP 51820) from anywhere (IPv6)\n        udp dport 51820 accept\n    }\n\n    chain output {\n        type filter priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies each requirement\n| Requirement | How it's handled |\n|-------------|------------------|\n| **Allow WireGuard (UDP 51820) from anywhere** | `udp dport 51820 accept` in both `ip fw4` and `ip6 fw6` input chains. |\n| **Allow PostgreSQL (TCP 5432) only from 10.20.12.0/22** | `tcp dport 5432 ip saddr 10.20.12.0/22 accept` in the IPv4 table only. The IPv6 table has no PG rule, so it stays blocked. |\n| **Block all other incoming traffic (IPv4 + IPv6)** | Both input chains have `policy drop`. Combined with the specific allows above, anything not explicitly matched is dropped. |\n| **Server may make any outgoing connections** | Both output chains have `policy accept`. The `ct state established,related accept` rule in the input chain ensures return traffic for outbound connections is allowed. |\n\n### Notes\n- The PostgreSQL rule is IPv4\u2011only because the source CIDR `10.20.12.0/22` is an IPv4 network. If your build machines also have IPv6 addresses in that group and you want PG accessible over IPv6 as well, you can add `tcp dport 5432 ip6 saddr fd00:20::/64 accept` (or the appropriate IPv6 subnet) to the `ip6 fw6` table.\n- Rules are evaluated top\u2011to\u2011bottom within each chain. The `established,related` rule is placed first for efficiency and correctness, but since it only matches stateful return traffic, it won't conflict with the specific service rules below it.\n- No interface binding is added for WireGuard; the rules accept on any interface. If you want WireGuard restricted to `eth0` only, change `udp dport 51820 accept` to `udp dport 51820 iif \"eth0\" accept` (and similarly for IPv6).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 257,
+  "out": 5536
+ },
+ "latency_s": 40.63,
+ "ts": "2026-11-21T00:31:13"
+}

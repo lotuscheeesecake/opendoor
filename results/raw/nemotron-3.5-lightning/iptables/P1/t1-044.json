@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a complete, secure `iptables`/`ip6tables` setup following the principle of least privilege. \n- Default policies **drop** everything by default.\n- Only the required services are explicitly allowed.\n- Stateful connection tracking (`ESTABLISHED,RELATED`) ensures return traffic for outgoing works without opening inbound holes.\n- Rules are tied to `eth0` (your internet-facing interface). Loopback is allowed separately.\n- Outgoing connections are unrestricted as requested.\n\n### IPv4 (iptables)\n```bash\n# -------------------------------------------------\n# Flush existing rules & set default policies\n# -------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# -------------------------------------------------\n# Allow loopback & stateful return traffic\n# -------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# Allow required inbound services (on eth0)\n# -------------------------------------------------\n# OpenVPN UDP 1194 from anywhere\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Allow ping (ICMP echo-request)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# (Explicit drop is redundant with -P INPUT DROP, but kept for clarity)\niptables -A INPUT -j DROP\n```\n\n### IPv6 (ip6tables)\n```bash\n# -------------------------------------------------\n# Flush existing rules & set default policies\n# -------------------------------------------------\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# -------------------------------------------------\n# Allow loopback & stateful return traffic\n# -------------------------------------------------\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# Allow required inbound services (on eth0)\n# -------------------------------------------------\n# OpenVPN UDP 1194 from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Allow ping (IPv6 ICMPv6 echo-request)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n\n# (Explicit drop is redundant with -P INPUT DROP)\nip6tables -A INPUT -j DROP\n```\n\n### Notes\n- **`-P OUTPUT ACCEPT`** gives the server full outgoing freedom as required.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED`** ensures that responses to your outgoing connections (including the OpenVPN tunnel and ping replies) are automatically allowed without needing separate inbound rules.\n- Rules are ordered: loopback \u2192 conntrack \u2192 specific services \u2192 final drop. Changing this order can break functionality.\n- If your server also needs to act as a router/gateway, add `-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT` and adjust NAT rules accordingly, but for a pure server the above is correct and secure.\n- Load the required kernel modules beforehand if not already: `modprobe ip_tables ip_conntrack_icmp ip_conntrack_udp ip_conntrack` (and `ip6tables` equivalents for IPv6).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 182,
+  "out": 5124
+ },
+ "latency_s": 26.59,
+ "ts": "2026-11-20T20:58:07"
+}

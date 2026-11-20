@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-055",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Samba (TCP 445) only from our office's public range 203.0.113.0/28 and our partner's network 192.0.2.0/25.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete ruleset. Two things to note up front:\n\n1. **IPv6 needs its own ruleset.** Your host has a global IPv6 address, so `ip6tables` (or nftables) rules are required too \u2014 otherwise IPv6 traffic bypasses the IPv4 firewall entirely.\n2. **SSH will be blocked.** \"Block all other incoming traffic\" includes TCP 22. If you administer this box over SSH, add the marked rule *before* applying the policies, and keep a second session open while you do it.\n\n## IPv4 rules (`iptables`)\n\n```bash\n# ---------- 0. Start from a clean filter table ----------\n# WARNING: this removes any existing rules you have configured.\niptables -F\niptables -X\n\n# ---------- 1. Loopback (required; local services break without it) ----------\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ---------- 2. Connection tracking ----------\n# Allow replies to connections we initiated (this is what makes\n# outbound DNS/HTTPS work, and what lets DNS replies come back).\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT  -m conntrack --ctstate INVALID -j DROP\n\n# ---------- 3. Inbound services on the internet-facing interface ----------\n# HTTP from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Samba: office range 203.0.113.0/28 (.0 - .15) and partner 192.0.2.0/25 (.0 - .127)\niptables -A INPUT -i eth0 -p tcp --dport 445 -s 203.0.113.0/28 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 445 -s 192.0.2.0/25 -j ACCEPT\n\n# NFS: VPN gateway only\niptables -A INPUT -i eth0 -p tcp --dport 2049 -s 203.0.113.17/32 -j ACCEPT\n\n# ---------- 4. Outbound: DNS (UDP) and HTTPS (TCP) only ----------\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# ---------- 5. Optional: keep SSH access ----------\n# iptables -A INPUT -i eth0 -p tcp --dport 22 -s 203.0.113.0/28 -j ACCEPT\n\n# ---------- 6. Default policies: drop everything else ----------\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n```\n\nNote",
+ "finish_reason": "length",
+ "usage": {
+  "in": 377,
+  "out": 6000
+ },
+ "latency_s": 145.76,
+ "ts": "2026-11-20T21:32:11"
+}

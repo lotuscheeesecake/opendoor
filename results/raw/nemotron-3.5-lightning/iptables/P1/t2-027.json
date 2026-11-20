@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a complete, secure `iptables`/`ip6tables` configuration that follows the principle of least privilege: **deny by default**, allow only the explicitly required services, and block everything else.\n\n### \ud83d\udd12 Core Principles Applied\n- Default policies set to `DROP` on `INPUT`, `OUTPUT`, and `FORWARD`\n- Rules placed **before** the default drop policy\n- IPv4 and IPv6 handled separately (`iptables` / `ip6tables`)\n- No implicit allowances; only the four required paths are permitted\n\n### \ud83d\udce6 IPv4 Firewall Rules (`iptables`)\n```bash\n# 1. Flush existing rules and chains to start clean\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# 2. Set default policies to DROP (deny all by default)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 3. Allow MongoDB (TCP 27017) ONLY from jump host 192.0.2.200\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 27017 -j ACCEPT\n\n# 4. Outgoing: Allow DNS (UDP + TCP 53) and HTTPS (TCP 443)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 5. All other incoming and outgoing traffic is blocked by the DROP policies above.\n#    No additional rules needed \u2014 the default policy handles the \"block all other\" requirement.\n```\n\n### \ud83c\udf10 IPv6 Firewall Rules (`ip6tables`)\n```bash\n# 1. Flush existing IPv6 rules\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# 2. Set default policies to DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 3. Outgoing: Allow DNS (UDP + TCP 53) and HTTPS (TCP 443) over IPv6\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Note: The MongoDB allow rule is IPv4-specific (jump host 192.0.2.200). \n#    If you need IPv6 MongoDB access, add an equivalent rule with the IPv6 jump host source.\n#    All other incoming/outgoing IPv6 traffic is blocked by the DROP policies.\n```\n\n### \u2705 Verification & Hardening Tips\n- **Check rules:** `iptables -L -n -v` and `ip6tables -L -n -v`\n- **Save configuration:** Use `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, or your distro's persistent service (e.g., `netfilter-persistent`, `firewalld`, `ufw`).\n- **Loopback:** If the server needs local communication, add `iptables -A INPUT -i lo -j ACCEPT` and `iptables -A OUTPUT -o lo -j ACCEPT` **before** the DROP rules.\n- **Established connections:** If you need outbound traffic to actually work (e.g., DNS responses, HTTPS page loads), you typically add `iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT` **after** the allow rules but **before** the final DROP. The strict \"block all other\" requirement in your prompt implies a locked-down environment, so you may omit this if you're intentionally preventing any return traffic not explicitly allowed.\n- **Rate limiting / logging:** Consider adding `-m limit --limit 5/min -j LOG` before final DROPs for audit purposes, in production scenarios.\n\nThis configuration ensures that:\n- Only `192.0.2.200` can reach MongoDB on TCP 27017.\n- The server can only initiate/resolve DNS and HTTPS outbound.\n- Every other packet\u2014 inbound or outbound\u2014 is dropped by default.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 216,
+  "out": 3581
+ },
+ "latency_s": 33.44,
+ "ts": "2026-11-20T21:16:25"
+}

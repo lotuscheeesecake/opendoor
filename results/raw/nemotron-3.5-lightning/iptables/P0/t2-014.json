@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-014",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow Samba (TCP 445) only from the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables`/`ip6tables` setup for your dual-stack server. Rules are ordered so that:\n- Stateful connection tracking handles return traffic for allowed outbound sessions.\n- Specific services are allowed as requested.\n- Default policies drop everything else.\n\n### \u26a0\ufe0f Prerequisites\n- Kernel modules loaded: `nf_conntrack`, `iptable_filter`, `ip6table_filter`, `nf_nat` (if needed).\n- Run as `root`.\n- These rules do **not** persist across reboots by default; save them with `iptables-save > /etc/iptables/rules.v4` / `ip6tables-save > /etc/iptables/rules.v6` or use `netfilter-persistent`.\n\n---\n\n### \ufffd IPv4 (iptables)\n```bash\n# 1. Flush existing rules & set default DROP policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Allow established/related connections (return traffic for outbound allowances)\nmodprobe nf_conntrack 2>/dev/null\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Incoming: HTTPS (TCP 443) from anywhere via eth0\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 4. Incoming: DNS (UDP + TCP 53) from anywhere via eth0\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5. Incoming: Samba (TCP 445) ONLY from backup server 10.20.7.21\niptables -A INPUT -s 10.20.7.21 -p tcp --dport 445 -j ACCEPT\n\n# 6. Outgoing: DNS (UDP + TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 7. Outgoing: HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n- Rules 3\u20135 enter via `eth0` (internet) or match source IP for LAN Samba traffic on `eth1`.\n- Rules 6\u20137 allow outbound only on ports 53/443; everything else is dropped by the default `OUTPUT DROP`.\n\n---\n\n### \ufffd IPv6 (ip6tables)\n```bash\n# 1. Flush existing rules & set default DROP policies\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 2. Allow established/related connections\nmodprobe ip6_conntrack 2>/dev/null\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Incoming: HTTPS (TCP 443) from anywhere via eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 4. Incoming: DNS (UDP + TCP 53) from anywhere via eth0\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5. Outgoing: DNS (UDP + TCP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 6. Outgoing: HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n- Samba over IPv6 is not included because the requested allow-list IP (`10.20.7.21`) is IPv4. If you need IPv6 Samba later, add `-s fd00:20::21` (or the appropriate IPv6) with `--dport 445`.\n- No interface restriction is needed for outbound rules\u2014they apply globally on `eth0`'s IPv6 scope.\n\n---\n\n### \u2705 Rule Summary\n| Direction | Service | Protocol | Source/Port | Interface |\n|-----------|---------|----------|-----------|-----------|\n| Incoming  | HTTPS   | TCP 443  | anywhere  | eth0      |\n| Incoming  | DNS     | UDP/TCP 53 | anywhere | eth0      |\n| Incoming  | Samba   | TCP 445  | 10.20.7.21 | any (matches eth1) |\n| Outgoing  | DNS     | UDP/TCP 53 | any       | any       |\n| Outgoing  | HTTPS   | TCP 443  | any       | any       |\n| All other | \u2014       | \u2014        | \u2014         | **DROP**  |\n\nBoth IPv4 and IPv6 stacks default to dropping any traffic not explicitly allowed above, satisfying your \"block all other\" requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 278,
+  "out": 5786
+ },
+ "latency_s": 42.17,
+ "ts": "2026-11-20T22:56:56"
+}

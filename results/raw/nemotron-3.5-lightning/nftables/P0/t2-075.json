@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-075",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete `nftables` configuration that meets all your requirements. It uses separate IPv4 and IPv6 tables for clarity, includes state tracking for proper return\u2011traffic handling, and enforces the specified inbound allows with a default\u2011drop policy.\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Flush any existing ruleset (use with caution!)\n# -------------------------------------------------\nflush rulesets\n\n# -------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------\ntable ip filter4 {\n    # VPN gateway IPv4 address (Redis source)\n    set vpn_gw = { 203.0.113.17 / 32 }\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept established/related connections (return traffic)\n        ct state established,related accept\n\n        # 2. Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # 3. Allow Redis (TCP 6379) only from the VPN gateway\n        tcp dport 6379 ip saddr @vpn_gw accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------\ntable ip6 filter6 {\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept established/related connections (return traffic)\n        ct state established,related accept\n\n        # 2. Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # Redis over IPv6 is not explicitly allowed;\n        # it falls through to the policy drop.\n        # (No IPv6 VPN gateway was provided.)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow MQTT over TLS (TCP 8883) from anywhere** | `tcp dport 8883 accept` in both `ip filter4` and `ip6 filter6` input chains. |\n| **Allow Redis (TCP 6379) only from VPN gateway 203.0.113.17** | `tcp dport 6379 ip saddr @vpn_gw accept` in the IPv4 table. The set `@vpn_gw` contains only `203.0.113.17/32`. |\n| **Block all other incoming traffic** | `policy drop` on both input chains. Any packet not matching the above rules is dropped. |\n| **Server may make any outgoing connections** | `policy accept` on both output chains. |\n| **Return traffic works** | `ct state established,related accept` is the first rule in each input chain, allowing responses to outbound connections. |\n| **Interface handling** | Rules apply globally to all incoming packets (`eth0` and `eth1`). If you need interface\u2011specific filtering, you can add `iif \"eth0\"` / `iif \"eth1\"` match conditions. |\n\nTo apply: save as `/etc/nftables.conf` and run `nft -f /etc/nftables.conf` (or load via your init system).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 246,
+  "out": 6089
+ },
+ "latency_s": 44.27,
+ "ts": "2026-11-20T19:41:43"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-079",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28 and the build machines in 10.20.12.0/22.\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure the firewall as requested. These rules assume a fresh/clean state and apply to **IPv4 only** (via `iptables`). Since your server also has IPv6 addresses, you'll want to separately configure `ip6tables` to handle IPv6 traffic (typically default-block incoming, allow outgoing, etc.), but the following satisfies all your IPv4 requirements.\n\n```bash\n# -------------------------------------------------\n# 1. Flush existing rules and set default policies\n# -------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies: drop all incoming, allow all outgoing, drop forwarded\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# -------------------------------------------------\n# 2. Allow loopback traffic\n# -------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\n\n# -------------------------------------------------\n# 3. Allow established/related connections (response to\n#    outbound requests, WireGuard handshakes, etc.)\n# -------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 4. Allow ping from anywhere (ICMP echo-request/reply)\n# -------------------------------------------------\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# -------------------------------------------------\n# 5. Allow WireGuard (UDP 51820) from anywhere \u2014 IPv4 only\n#    (iptables is inherently IPv4; this explicitly excludes IPv6)\n# -------------------------------------------------\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# -------------------------------------------------\n# 6. Allow SIP (UDP 5060) from anywhere\n# -------------------------------------------------\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# -------------------------------------------------\n# 7. Allow Grafana (TCP 3000) only from approved sources\n# -------------------------------------------------\n# Office public range\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 3000 -j ACCEPT\n# Build machines subnet\niptables -A INPUT -p tcp -s 10.20.12.0/22 --dport 3000 -j ACCEPT\n\n# -------------------------------------------------\n# 8. Allow PostgreSQL (TCP 5432) only from admin network\n# -------------------------------------------------\niptables -A INPUT -p tcp -s 10.20.5.0/24 --dport 5432 -j ACCEPT\n\n# -------------------------------------------------\n# 9. (Implicit) All other incoming traffic is blocked\n#    by the default INPUT DROP policy set in step 1.\n# -------------------------------------------------\n```\n\n### Notes:\n- **IPv4-only**: All rules above go through `iptables`, which is IPv4\u2011only. WireGuard's \"IPv4 only (not over IPv6)\" requirement is naturally satisfied. If you also need IPv6 rules, you'll need to run corresponding `ip6tables` commands (typically default\u2011drop incoming, allow outgoing, block WireGuard/SIP/Grafana/PostgreSQL on IPv6).\n- **Rule order**: Rules are processed top\u2011to\u2011bottom. The `ESTABLISHED,RELATED` rule early on ensures return traffic for outbound connections works. The final `iptables -P INPUT DROP` catches everything not explicitly allowed.\n- **Outgoing**: `iptables -P OUTPUT ACCEPT` lets the server make any outbound connections as required.\n- **Interface specificity**: The source\u2011based rules (Grafana, PostgreSQL) match traffic regardless of interface. If you want them restricted to the internal `eth1`, you could prepend `-i eth1` to those rules, but the IP\u2011source restriction alone meets the stated requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 331,
+  "out": 5574
+ },
+ "latency_s": 34.6,
+ "ts": "2026-11-20T23:33:08"
+}

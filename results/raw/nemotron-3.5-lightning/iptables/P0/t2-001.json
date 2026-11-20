@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between **IPv4 (`iptables`)** and **IPv6 (`ip6tables`)**. The IPv4 rules handle the specific source-based allows (jump host, office range), while both stacks handle the universal DNS/HTTPS limits and default-deny policies.\n\n### \u26a0\ufe0f Notes\n- Run these on a fresh/locked server, or flush existing rules first (`iptables -F && ip6tables -F`).\n- `-P ... DROP` sets the default chain policy to block everything not explicitly accepted.\n- `conntrack ESTABLISHED,RELATED` ensures return traffic for outbound connections (e.g., HTTPS responses) is allowed.\n- Interface `eth0` is assumed for all inbound/outbound traversal.\n\n---\n\n### \ufffd IPv4 (iptables)\n```bash\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- INPUT (Incoming) ---\n# 1. Allow return traffic for established connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow DNS (UDP and TCP 53) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 3. Allow RDP (TCP 3389) only from jump host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# 4. Allow Elasticsearch (TCP 9200) only from office range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT\n\n# 5. Explicit drop of everything else (policy already drops, but kept for clarity)\niptables -A INPUT -j DROP\n\n# --- OUTPUT (Outgoing) ---\n# 1. Allow return traffic for outbound connections\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow outbound DNS (UDP 53)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\n\n# 3. Allow outbound HTTPS (TCP 443)\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# 4. Block all other outgoing traffic\niptables -A OUTPUT -j DROP\n```\n\n---\n\n### \ufffd IPv6 (ip6tables)\n```bash\n# Set default policies to DROP\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\n\n# --- INPUT (Incoming) ---\n# 1. Allow return traffic for established connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow DNS (UDP and TCP 53) from anywhere (IPv6)\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 3. Block all other incoming traffic\nip6tables -A INPUT -j DROP\n\n# --- OUTPUT (Outgoing) ---\n# 1. Allow return traffic for outbound connections\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow outbound DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# 3. Allow outbound HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Block all other outgoing traffic\nip6tables -A OUTPUT -j DROP\n```\n\n### \u2705 Rule Summary\n| Requirement | IPv4 Rule | IPv6 Rule |\n|---|---|---|\n| DNS (UDP/TCP 53) from anywhere | \u2705 `iptables -A INPUT -i eth0 -p {udp,tcp} --dport 53 -j ACCEPT` | \u2705 `ip6tables -A INPUT -p {udp,tcp} --dport 53 -j ACCEPT` |\n| RDP 3389 TCP only from 192.0.2.200 | \u2705 `iptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT` | N/A (IPv4-only source) |\n| ES 9200 TCP only from 203.0.113.0/28 | \u2705 `iptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT` | N/A |\n| Block all other incoming | \u2705 Default DROP policy + explicit `iptables -A INPUT -j DROP` | \u2705 Default DROP policy + `ip6tables -A INPUT -j DROP` |\n| Outgoing: DNS (UDP 53) + HTTPS (TCP 443) only | \u2705 Explicit allows + `conntrack` + final DROP | \u2705 Same structure |\n| Block all other outgoing | \u2705 `iptables -A OUTPUT -j DROP` | \u2705 `ip6tables -A OUTPUT -j DROP` |\n\nApply the IPv4 rules with `iptables` and the IPv6 rules with `ip6tables`. Save them persistently using your distro's tool (e.g., `iptables-save > /etc/iptables/rules.v4` / `ip6tables-save > /etc/iptables/rules.v6`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 249,
+  "out": 6909
+ },
+ "latency_s": 46.79,
+ "ts": "2026-11-20T18:12:20"
+}

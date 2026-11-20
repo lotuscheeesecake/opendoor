@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-031",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration following the principle of least privilege. It uses separate tables for IPv4 and IPv6, drops everything by default on input, and only allows the explicitly required traffic.\n\n```nft\n#!/sbin/nft -f\n# -------------------------------------------------\n# nftables firewall for Linux server\n# Interface: eth0 (internet-facing)\n# IPv4: 198.51.100.10/24   gw: 198.51.100.1\n# IPv6: 2001:db8:a::10/64   gw: 2001:db8:a::1\n# Policy: deny by default, allow only what's required\n# -------------------------------------------------\n\n# ---- IPv4 firewall ----\ntable ip filter_v4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections we initiated\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow ping (ICMPv4 echo-request & echo-reply)\n        icmp type echo-request, echo-reply accept\n\n        # 3\ufe0f\u20e3 Allow HTTP on port 8080 (TCP)\n        tcp dport 8080 accept\n\n        # 4\ufe0f\u20e3 Allow WireGuard (UDP 51820)\n        udp dport 51820 accept\n        # (No source restriction = \"from anywhere\")\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n\n# ---- IPv6 firewall ----\ntable ip6 filter_v6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections we initiated\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow ping (ICMPv6 echo-request & echo-reply)\n        icmpv6 type { echo-request, echo-reply } accept\n\n        # 3\ufe0f\u20e3 Allow WireGuard (UDP 51820)\n        udp dport 51820 accept\n\n        # 4\ufe0f\u20e3 Allow HTTP on port 8080 (TCP)\n        tcp dport 8080 accept\n        # (No source restriction = \"from anywhere\")\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n}\n```\n\n### Key security & design notes:\n- **Default deny**: Both input chains have `policy drop`, meaning anything not explicitly matched is blocked.\n- **Established/related first**: The `ct state established,related` rule must come before specific service rules so return traffic for allowed inbound flows (HTTP, WireGuard, ping responses) is automatically permitted.\n- **ICMP**: Both IPv4 (`icmp type`) and IPv6 (`icmpv6 type`) echo-request/reply are allowed for `ping`.\n- **Service exposure**: Only TCP/8080 and UDP/51820 are open; everything else (including SSH, other ports, unknown protocols) is blocked.\n- **Outgoing freedom**: Output chain policy is `accept`, matching the requirement that the server may initiate any outbound connection.\n- **Separate tables**: IPv4 and IPv6 rules are kept in `ip` and `ip6` tables respectively, which is the standard, safest nftables pattern (avoids family-mixing ambiguities).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 203,
+  "out": 3135
+ },
+ "latency_s": 14.98,
+ "ts": "2026-11-20T22:17:50"
+}

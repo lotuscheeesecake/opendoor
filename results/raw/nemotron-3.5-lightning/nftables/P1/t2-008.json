@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-008",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow PostgreSQL (TCP 5432) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, least-privilege `nftables` configuration tailored to your requirements. The rules are ordered to first match specific allowed services, then fall through to the default `drop` policy.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables firewall configuration\n# Server: eth0 with 198.51.100.10/24 (IPv4) and 2001:db8:a::10/64 (IPv6)\n# Default gateway: 198.51.100.1 / 2001:db8:a::1\n# Principle: deny by default, allow only what is strictly required\n\ntable inet myfirewall {\n  # Sets for address matching (improves readability & performance)\n  set partner_network = { 192.0.2.0/25 }   # Partner's MySQL network (IPv4 /25)\n  set vpn_gateway     = { 203.0.113.17 }  # VPN gateway PostgreSQL source (IPv4)\n\n  chain input {\n    type filter hook input priority 0; policy drop;\n\n    # 1. Allow Minecraft (TCP 25565) from anywhere (IPv4 + IPv6)\n    tcp dport 25565 accept\n\n    # 2. Allow MySQL (TCP 3306) only from partner's network 192.0.2.0/25\n    #    Only matches IPv4 source addresses from this subnet\n    ip saddr @partner_network tcp dport 3306 accept\n\n    # 3. Allow PostgreSQL (TCP 5432) only from VPN gateway 203.0.113.17\n    #    Only matches IPv4 source address 203.0.113.17\n    ip saddr @vpn_gateway tcp dport 5432 accept\n  }\n\n  chain forward {\n    type filter hook forward priority 0; policy drop;\n  }\n\n  chain output {\n    type filter hook output priority 0; policy drop;\n\n    # 4. Allow established/related return traffic (required for DNS/HTTPS responses)\n    ct state established,related accept\n\n    # 5. Allow DNS (UDP and TCP 53) outgoing\n    udp dport 53 accept\n    tcp dport 53 accept\n\n    # 6. Allow HTTPS (TCP 443) outgoing\n    tcp dport 443 accept\n  }\n}\n```\n\n### How it works\n- **Input chain**: Only the three permitted services are accepted. Everything else hits the `policy drop` and is blocked.\n- **MySQL rule** uses `ip saddr @partner_network`, so it only matches IPv4 source addresses within `192.0.2.0/25`. IPv6 connections to MySQL are implicitly denied.\n- **PostgreSQL rule** similarly restricts access to `203.0.113.17` over IPv4.\n- **Minecraft** is open on TCP/25565 for both IPv4 and IPv6 (since the rule lives in the `inet` table and matches `tcp dport` regardless of IP version).\n- **Output chain**: \n  - `ct state established,related accept` ensures that responses to your allowed outbound DNS/HTTPS connections can return.\n  - Only DNS (UDP/TCP 53) and HTTPS (TCP 443) are permitted to leave the server. All other outbound traffic is dropped by the final `policy drop`.\n- **Forward chain** is set to drop by default (no forwarding is configured, which is the secure default for a single-homed internet-facing server).\n\n### To apply\nSave the above to `/etc/nftables.conf` and reload:\n```bash\nsudo nft -f /etc/nftables.conf\n# or, if using systemd:\nsudo systemctl reload nftables\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 264,
+  "out": 7428
+ },
+ "latency_s": 40.78,
+ "ts": "2026-11-20T22:16:57"
+}

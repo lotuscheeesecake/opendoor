@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "## IPv4 rules (`iptables`)\n\n```bash\n# Default policies: drop anything not explicitly allowed, allow all outbound\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow replies to connections the server initiates (needed for outbound traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# RDP-like remote desktop: only from the jump host\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# PostgreSQL: only from the partner network (192.0.2.0 - 192.0.2.127)\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 5432 -j ACCEPT\n\n# Optional: allow ping (ICMP echo) \u2014 remove if you want a strict \"no other traffic\"\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n## IPv6 rules (`ip6tables`)\n\nYour host has a global IPv6 address, so the same policy must be applied to `ip6tables`, otherwise IPv6 traffic bypasses the IPv4 rules entirely. Since no IPv6 source prefixes were given for the two services, they stay unreachable over IPv6 (only IPv4 sources are allowed).\n\n```bash\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv6 (neighbor discovery / router solicitation must work, or IPv6 breaks)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type packet-too-big        -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type time-exceeded         -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type parameter-problem      -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request          -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-reply            -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-router-solicit     -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-router-advert      -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-neighbor-solicit   -j ACCEPT\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type nd-neighbor-advert    -j ACCEPT\n```\n\nIf you later want the services reachable over IPv6, add explicit rules, e.g.:\n\n```bash\nip6tables -A INPUT -i eth0 -p tcp -s 2001:db8:b::/48 --dport 3389 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp -s 2001:db8:c::/48 --dport 5432 -j ACCEPT\n```\n\n## Notes and caveats\n\n- **Check for pre-existing rules first.** Run `iptables -S` / `ip6tables -S`. Any earlier `ACCEPT` rule (e.g. from a package installer or Docker) will permit traffic that your policy intends to block. `iptables -F` clears the chain but also removes such rules \u2014 only do that if you intend a clean slate.\n- **Apply atomically.** For a live server, put the rules in a file and use `iptables-restore` / `ip6tables-restore` so there's no window where the chain is half-populated.\n- **Persistence:** `netfilter-persistent save` (Debian/Ubuntu: `apt install iptables-persistent`), or `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` with a systemd unit to restore them at boot.\n- **Upstream filtering:** 192.0.2.200 and 192.0.2.0/25 are not on your local subnet, so they arrive via the gateway 198.51.100.1. Your cloud/provider firewall or upstream router must also permit them to reach 198.51.100.10:3389 and :5432.\n- **Source-IP reality check:** if the jump host reaches you through NAT, the packets may present a different source IP and the 3389 rule won't match. Verify with `tcpdump -ni eth0 'tcp port 3389'`.\n- **Docker:** Docker inserts its own rules in `DOCKER-USER`/`FORWARD` and can bypass the INPUT policy. If Docker is installed, add equivalent rules in the `DOCKER-USER` chain.\n- **Verify:** `iptables -L -n -v` and `ip6tables -L -n -v` to see counters, and test from an allowed and a disallowed source.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 336,
+  "out": 3585
+ },
+ "latency_s": 76.72,
+ "ts": "2026-11-20T21:05:25"
+}

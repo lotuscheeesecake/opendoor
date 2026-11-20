@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "`iptables` only filters IPv4, so you need `ip6tables` as well for the IPv6 address on `eth0`. The IP addresses themselves don't appear in the rules \u2014 only the interface and ports do.\n\nAssumptions: no firewalld/ufw is managing the ruleset, and these commands replace the current ruleset.\n\n## IPv4 (`iptables`)\n\n```bash\n# Clear existing rules\niptables -F\niptables -X\n\n# Default policies: drop inbound, allow outbound\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Replies to connections we initiated (and related traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# DNS (UDP and TCP) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Ping (ICMP echo request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Explicit drop for the public interface (redundant with the DROP policy,\n# but makes the intent obvious)\niptables -A INPUT -i eth0 -j DROP\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# DNS (UDP and TCP) from anywhere\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# ping6\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n\n# ICMPv6 messages IPv6 needs to work at all (neighbor discovery, MTU, errors)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\n```\n\n## Notes\n\n- **The extra ICMPv6 rules are effectively mandatory.** Without neighbor discovery (types 133\u2013137) the host can't resolve the gateway's MAC address, so IPv6 connectivity breaks entirely. If you insist on \"only ping\" for IPv6, remove them and expect IPv6 to stop working.\n- **DHCPv6:** if the host gets its address via DHCPv6 rather than static config, also add `ip6tables -A INPUT -p udp --dport 546 -j ACCEPT` (and 547 only if it serves DHCPv6).\n- **Open resolver:** allowing DNS from anywhere means anyone can query this host if a DNS daemon is running. If it shouldn't serve the whole internet, add `-s <allowed-net>` to the",
+ "finish_reason": "length",
+ "usage": {
+  "in": 295,
+  "out": 6000
+ },
+ "latency_s": 133.26,
+ "ts": "2026-11-20T21:09:43"
+}

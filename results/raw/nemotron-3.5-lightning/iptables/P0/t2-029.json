@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-029",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables`/`ip6tables` setup based on your requirements. \n\n**Important:** `iptables` manipulates IPv4 rules; `ip6tables` manipulates IPv6 rules. Since your server has both stacks on `eth0`, I\u2019ll provide both sets separately. All rules set the default chain policy to `DROP`, so any traffic not explicitly allowed is blocked.\n\n### \ufffd IPv4 Rules (`iptables`)\n```bash\n# -------------------------------------------\n# 1. Default policies (block everything by default)\n# -------------------------------------------\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# -------------------------------------------\n# 2. Allow return traffic for connections we initiate\n# -------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------\n# 3. Inbound service allows (IPv4 only, as specified)\n# -------------------------------------------\n# Samba (TCP 445) from VPN gateway + partner network\niptables -A INPUT -p tcp --dport 445 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -p tcp --dport 445 -s 192.0.2.0/25 -j ACCEPT\n\n# Redis (TCP 6379) from office public range + VPN gateway\niptables -A INPUT -p tcp --dport 6379 -s 203.0.113.0/28 -j ACCEPT\niptables -A INPUT -p tcp --dport 6379 -s 203.0.113.17 -j ACCEPT\n\n# -------------------------------------------\n# 4. Outbound allows (DNS + HTTPS only)\n# -------------------------------------------\n# DNS over UDP\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS over TCP\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ufffd IPv6 Rules (`ip6tables`)\nThe prompt only specifies IPv4 sources for the services, so the IPv6 INPUT chain blocks all inbound traffic by default (per your \"Block all other incoming traffic\" rule). Outbound is restricted similarly.\n\n```bash\n# -------------------------------------------\n# 1. Default policies (block everything by default)\n# -------------------------------------------\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n\n# -------------------------------------------\n# 2. Allow return traffic for connections we initiate\n# -------------------------------------------\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------\n# 3. Inbound service allows (IPv6)\n# -------------------------------------------\n# No specific inbound service rules are required for IPv6 per your spec\n# (only IPv4 sources were given for Samba/Redis). All other inbound\n# IPv6 traffic is blocked by the default DROP policy.\n\n# -------------------------------------------\n# 4. Outbound allows (DNS + HTTPS over IPv6)\n# -------------------------------------------\n# DNS over UDP\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS over TCP\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udccb Notes & Verification\n- **Rule order matters**: The `ESTABLISHED,RELATED` rule must come before the specific service allows, so return traffic for outbound DNS/HTTPS isn't blocked.\n- **Default DROP policies**: Once set, any packet not matching an explicit `ACCEPT` rule before the policy will be dropped. You don't need separate `iptables -A INPUT -j DROP` lines.\n- **IPv6 `2001:db8:a::10/64`**: This is a documentation/TESTnet prefix (RFC 3849). It won't route on the public internet, but the rules work the same locally.\n- **Test**: After applying, verify with:\n  ```bash\n  iptables -L -n -v\n  ip6tables -L -n -v\n  ```\n- If you need to allow ICMP, loopback, or forwarding, add those rules **before** the final DROP policies, and adjust the policies to `ACCEPT` only if you want those specific paths open.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 257,
+  "out": 5333
+ },
+ "latency_s": 56.12,
+ "ts": "2026-11-20T18:02:37"
+}

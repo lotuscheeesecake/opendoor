@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-073",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here\u2019s a complete, ready\u2011to\u2011apply `nftables` configuration that meets all of your requirements. The rules are split into separate IPv4 and IPv6 tables for clarity and correctness.\n\n### IPv4 firewall (`/etc/nftables.conf` or runtime via `nft -f`)\n\n```nft\n#!/sbin/nft -f\n\n# ----------------------\n# IPv4 firewall ruleset\n# ----------------------\ntable ip ipv4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow established and related connections (return traffic for outbound)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16\n        #    Tied to eth1 so it only matches traffic arriving on the internal interface\n        iif \"eth1\" ip saddr 10.20.0.0/16 tcp dport 9200 accept\n\n        # 3\ufe0f\u20e3 Allow NFS (TCP 2049) only from the admin network 10.20.5.0/24\n        iif \"eth1\" ip saddr 10.20.5.0/24 tcp dport 2049 accept\n        # (All other incoming IPv4 traffic is dropped by the default policy)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 4\ufe0f\u20e3 Allow established and related connections (return traffic for outbound)\n        ct state established,related accept\n\n        # 5\ufe0f\u20e3 Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 6\ufe0f\u20e3 Allow HTTP (TCP 80) and HTTPS (TCP 443)\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # 7\ufe0f\u20e3 Allow NTP (UDP 123)\n        udp dport 123 accept\n        # (All other outgoing IPv4 traffic is blocked by the default policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### IPv6 firewall\n\n```nft\n# ----------------------\n# IPv6 firewall ruleset\n# ----------------------\ntable ip6 ipv6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        # All other incoming IPv6 traffic is blocked by default policy\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow established/related return traffic\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTP (TCP 80) and HTTPS (TCP 443)\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # Allow NTP (UDP 123)\n        udp dport 123 accept\n        # (All other outgoing IPv6 traffic is blocked by default policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n| Requirement | Rule |\n|---|---|\n| **Elasticsearch (TCP 9200)** only from `10.20.0.0/16` | `iif \"eth1\" ip saddr 10.20.0.0/16 tcp dport 9200 accept` |\n| **NFS (TCP 2049)** only from `10.20.5.0/24` | `iif \"eth1\" ip saddr 10.20.5.0/",
+ "finish_reason": "length",
+ "usage": {
+  "in": 301,
+  "out": 8000
+ },
+ "latency_s": 44.77,
+ "ts": "2026-11-21T00:49:15"
+}

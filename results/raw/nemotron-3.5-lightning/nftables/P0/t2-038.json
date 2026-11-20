@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-038",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that matches all your requirements. The rules are split into IPv4 and IPv6 tables. The Redis and Grafana restrictions are applied only to IPv4 (as your specified ranges are IPv4), while ping/SMTP are allowed on both families.\n\n```nft\n#!/usr/sbin/nft -f\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow ping (ICMP echo-request) from anywhere\n        icmp type echo-request accept\n\n        # Allow SMTP (TCP 25) from anywhere\n        tcp dport 25 accept\n\n        # Allow Redis (TCP 6379) only from office range 203.0.113.0/28\n        tcp dport 6379 ip saddr 203.0.113.0/28 accept\n\n        # Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\n        tcp dport 3000 ip saddr 203.0.113.17 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow ping (ICMPv6 echo-request) from anywhere\n        icmpv6 type echo-request accept\n\n        # Allow SMTP (TCP 25) from anywhere\n        tcp dport 25 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it satisfies each requirement\n- **SMTP (TCP 25) from anywhere**: `tcp dport 25 accept` in both `ip` and `ip6` input chains.\n- **Redis (TCP 6379) only from 203.0.113.0/28**: `tcp dport 6379 ip saddr 203.0.113.0/28 accept` \u2014 matches only source IPs within that `/28` subnet (IPv4 only, placed in the `ip` table).\n- **Grafana (TCP 3000) only from 203.0.113.17**: `tcp dport 3000 ip saddr 203.0.113.17 accept` \u2014 matches only that exact source IP (IPv4 only).\n- **Allow ping from anywhere**: `icmp type echo-request accept` (IPv4) and `icmpv6 type echo-request accept` (IPv6).\n- **Block all other incoming traffic**: `policy drop` on both input chains ensures any traffic not explicitly matched above is dropped.\n- **Outgoing connections unrestricted**: `policy accept` on both output chains allows the server to initiate any outbound connection.\n\nPlace this file at `/etc/nftables.conf` and reload with `nft -f /etc/nftables.conf` (or `systemctl restart nftables`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 4673
+ },
+ "latency_s": 44.74,
+ "ts": "2026-11-21T00:29:07"
+}

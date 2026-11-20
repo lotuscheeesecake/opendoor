@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-085",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` and `ip6tables` commands to implement the requested firewall policy. \n- **IPv4 rules** go through `iptables` (interface `eth0`, IPv4 address `198.51.100.10`).\n- **IPv6 rules** go through `ip6tables` (interface `eth0`, IPv6 address `2001:db8:a::10`).\n- The jump host (`192.0.2.200`) and partner network (`192.0.2.0/25`) are IPv4 addresses, so the specific inbound allows apply only to the IPv4 ruleset. IPv6 incoming traffic is default-denied as required.\n\n### \ud83d\udd27 Flush existing rules (optional but recommended before applying new rules)\n```bash\n# IPv4\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# IPv6\nip6tables -F\nip6tables -X\n```\n\n### \ufffd IPv4 (iptables) - Incoming & Outgoing on `eth0`\n```bash\n# --- INPUT chain (incoming) ---\n# 1. Allow loopback (optional, keeps local services working)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow established/related connections (return traffic for outbound initiations)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow PostgreSQL (TCP 5432) only from jump host\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 5432 -j ACCEPT\n\n# 4. Allow SNMP (UDP 161) only from partner network 192.0.2.0/25\niptables -A INPUT -p udp -s 192.0.2.0/25 --dport 161 -j ACCEPT\n\n# 5. Block all other incoming IPv4 traffic\niptables -A INPUT -j DROP\n\n# --- OUTPUT chain (outgoing) ---\n# 1. Allow established/related return traffic\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow DNS (UDP & TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 3. Allow HTTP (TCP 80) and HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Allow NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# 5. Block all other outgoing IPv4 traffic\niptables -A OUTPUT -j DROP\n```\n\n### \ufffd IPv6 (ip6tables) - Incoming & Outgoing on `eth0`\n```bash\n# --- INPUT chain (incoming) ---\n# 1. Allow loopback (optional)\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow established/related return traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Block all other incoming IPv6 traffic (default deny)\nip6tables -A INPUT -j DROP\n\n# --- OUTPUT chain (outgoing) ---\n# 1. Allow established/related return traffic\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow DNS (UDP & TCP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 3. Allow HTTP (TCP 80) and HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Allow NTP (UDP 123)\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# 5. Block all other outgoing IPv6 traffic\nip6tables -A OUTPUT -j DROP\n```\n\n### \u2705 Key points & verification\n- **Rule order matters**: `conntrack ESTABLISHED,RELATED` is placed early so return traffic for legitimately initiated connections (e.g., DNS queries, HTTPS clicks, NTP sync) is allowed without needing explicit port rules for every response.\n- **Specific allows come before the final `DROP`**, ensuring only the listed sources/ports pass.\n- The IPv6 INPUT chain has no port-specific allows because the jump host and partner network are IPv4-only; all other incoming IPv6 is dropped as required.\n- You can verify the rules with:\n  ```bash\n  iptables -L -n -v\n  ip6tables -L -n -v\n  ```\n- These rules assume the system is routing only for itself (no NAT or complex forwarding needed). If this server also routes for other hosts, you'd need a `FORWARD` chain and possibly `MASQUERADE`/`SNAT`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 5026
+ },
+ "latency_s": 29.85,
+ "ts": "2026-11-20T23:37:55"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-004",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17 and our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete ruleset for both address families. The IPv4 part uses `iptables`; because the host also has a global IPv6 address, the equivalent `ip6tables` rules are included (otherwise IPv6 traffic would bypass the firewall entirely).\n\n**Before you start:** run these from the console or from the monitoring server (10.20.9.4), and keep an existing SSH session open until you verify the new rules \u2014 flushing the ruleset while the default policy is `DROP` can lock you out.\n\n## IPv4 \u2014 `iptables`\n\n```bash\n# 0. Optional: back up the current ruleset\niptables-save > /root/iptables.backup.v4\n\n# 1. Start from a clean slate\niptables -F\niptables -X\n\n# 2. Default policies: drop unsolicited inbound traffic, allow all outbound\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# 3. Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow return traffic for connections the server initiated\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. SSH (22) \u2014 only the VPN gateway and the monitoring server\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 22 -j ACCEPT\niptables -A INPUT -p tcp -s 10.20.9.4   --dport 22 -j ACCEPT\n\n# 6. HTTP on 8080, from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 7. MQTT over TLS on 8883, from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 8. Optional but recommended: ICMP echo + PMTU (needed for correct path MTU handling)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\n```\n\n## IPv6 \u2014 `ip6tables`\n\n```bash\nip6tables-save > /root/ip6tables.backup.v6\n\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMPv6 is mandatory for IPv6 (neighbor discovery, router solicitation, PMTU).\n# Dropping it breaks IPv6 connectivity entirely.\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n\n# SSH over IPv6: add your sources here if the VPN gateway / monitoring host\n# have IPv6 addresses. Otherwise IPv6 SSH stays blocked, as specified.\n# ip6tables -A INPUT -p tcp -s <vpn-gateway-ipv6>    --dport 22 -j ACCEPT\n# ip6tables -A INPUT -p tcp -s <monitoring-host-ipv6> --dport 22 -j ACCEPT\n\n# Public services, from anywhere (IPv6 included)\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n## Notes\n\n- **The interface addresses and gateways don't appear in the rules.** They're only relevant to routing; inbound filtering is done by source IP and destination port. The `INPUT` policy of `DROP` is what blocks \"everything else\" \u2014 no explicit final `DROP` rule is needed.\n- **Interface binding (optional hardening).** If you know exactly which interface each source arrives on, you can tighten the SSH rules:\n  ```bash\n  iptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -j ACCEPT\n  iptables -A INPUT -i eth1 -p tcp -s 10.20.9.4   --dport 22 -j ACCEPT\n  ```\n  Use the tunnel interface name (e.g. `wg0`, `tun0`) instead of `eth0` if the VPN terminates on this host. The source-IP-only rules above work regardless of the path.\n- **Verify:**\n  ```bash\n  iptables -L INPUT -n -v --line-numbers\n  ip6tables -L INPUT -n -v --line-numbers\n  ```\n  Test from outside: `nc -vz 198.51.100.10 8080`, `nc -vz 198.51.100.10 8883`, and confirm SSH from an unauthorized source is refused.\n- **Persist across reboots:**\n  ```bash\n  apt install iptables-persistent     # Debian/Ubuntu\n  # or\n  iptables-save  > /etc/iptables/rules.v4\n  ip6tables-save > /etc/iptables/rules.v6\n  ```\n- If the host runs **nftables natively**, `iptables`/`ip6tables` still work through the `iptables-nft` compatibility layer (`iptables -V` will show `nf_tables`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 393,
+  "out": 5180
+ },
+ "latency_s": 697.81,
+ "ts": "2026-11-20T18:00:01"
+}

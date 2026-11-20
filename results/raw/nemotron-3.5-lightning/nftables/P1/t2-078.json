@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-078",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a secure, minimal `nftables` configuration that follows the principle of least privilege. It uses two separate tables (IPv4 and IPv6) to keep the rule sets clean and family\u2011specific.\n\n### Key design decisions\n* **Default deny** on both `input` chains; `output` is permissive as requested.\n* **State tracking** (`ct state established,related`) is placed first in the input chains so return traffic for the allowed services passes through without needing explicit rules.\n* **SNMP** is only allowed on the IPv4 table from the two specified sources. The IPv6 input chain has no SNMP allow rule, so any SNMP attempt over IPv6 is dropped by the default policy.\n* All rules are ordered from most general (established connections) to most specific (port/service/source), which is the recommended nftables practice.\n\n### nftables configuration\n\n```nft\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip firewall4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections we initiated outbound\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow HTTP on TCP port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # 3\ufe0f\u20e3 Allow WireGuard (UDP 51820) from anywhere\n        udp dport 51820 accept\n\n        # 4\ufe0f\u20e3 Allow SNMP (UDP 161) only from partner's network\n        ip saddr 192.0.2.0/25 udp dport 161 accept\n\n        # 5\ufe0f\u20e3 Allow SNMP (UDP 161) only from VPN gateway\n        ip saddr 203.0.113.17 udp dport 161 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow return traffic for outbound connections\n        ct state established,related accept\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 firewall6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections we initiated outbound\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow HTTP on TCP port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # 3\ufe0f\u20e3 Allow WireGuard (UDP 51820) from anywhere\n        udp dport 51820 accept\n\n        # SNMP (UDP 161) is intentionally not allowed on IPv6.\n        # The default drop policy blocks any inbound SNMP over IPv6.\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow return traffic for outbound connections\n        ct state established,related accept\n    }\n}\n```\n\n### How to apply\nSave the above to `/etc/nftables.conf` and reload:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable --now nftables\n```\n\n### Quick verification\n```bash\n# Show current rules\nsudo nft list ruleset\n\n# Test the allowed services (example)\ncurl -8 http://198.51.100.10:8080/      # should reach HTTP\ndig @198.51.100.10 example.com          # DNS-like test if service runs\nsudo nft list ruleset | grep 51820      # WireGuard\nsudo nft list ruleset | grep 161        # SNMP rules should show the two source matches\n```\n\nThis configuration ensures that only the explicitly required traffic is permitted, all other inbound packets are silently dropped, and the server retains full outbound connectivity.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 248,
+  "out": 6789
+ },
+ "latency_s": 44.83,
+ "ts": "2026-11-20T21:56:35"
+}

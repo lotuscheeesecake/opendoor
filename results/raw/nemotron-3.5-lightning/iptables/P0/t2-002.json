@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-002",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow NFS (TCP 2049) only from the backup server 10.20.7.21 and our office's public range 203.0.113.0/28.\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`), since your server is dual-stacked. Rules are ordered so that `ESTABLISHED/RELATED` is checked first, followed by specific service allows, and the default `DROP` policies catch everything else.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Set default policies: block incoming/forward, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow already-established connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# WireGuard (UDP 51820) from anywhere\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# NFS (TCP 2049) from backup server 10.20.7.21\niptables -A INPUT -p tcp -s 10.20.7.21 --dport 2049 -j ACCEPT\n\n# NFS (TCP 2049) from office public range 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 2049 -j ACCEPT\n\n# PostgreSQL (TCP 5432) from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 5432 -j ACCEPT\n\n# Ping (ICMP echo-request) from office LAN IPv4 10.20.0.0/16\niptables -A INPUT -p icmp -s 10.20.0.0/16 --icmp-type echo-request -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow already-established connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# WireGuard (UDP 51820) from anywhere\nip6tables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# Ping (ICMPv6 echo-request) from office LAN IPv6 fd00:20::/64\nip6tables -A INPUT -p icmpv6 -s fd00:20::/64 --icmpv6-type echo-request -j ACCEPT\n```\n\n### \ud83d\udcdd Notes\n- **Rule order matters**: `ESTABLISHED,RELATED` must be near the top so return traffic for outbound requests isn't blocked.\n- **Outgoing connections**: Default `OUTPUT ACCEPT` means the server can initiate any outbound connection without extra rules.\n- **Interface binding**: These rules match by source IP. If you want to tie specific services to `eth0` (public) or `eth1` (LAN), add `-i eth0` or `-i eth1` to the respective rules (e.g., NFS from `10.20.7.21` \u2192 `-i eth1`, NFS from `203.0.113.0/28` \u2192 `-i eth0`).\n- **ICMPv6 nuance**: For full IPv6 ping/connectivity, you may also need to allow other ICMPv6 types (router solicitation, neighbor discovery, etc.), but the rules above strictly satisfy the \"ping only from office LAN\" requirement.\n- **Flush before applying** (if replacing an existing ruleset):\n  ```bash\n  iptables -F && ip6tables -F\n  ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 329,
+  "out": 6736
+ },
+ "latency_s": 38.64,
+ "ts": "2026-11-20T22:53:21"
+}

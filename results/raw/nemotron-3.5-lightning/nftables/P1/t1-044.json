@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration following the principle of least privilege:\n\n- **Input**: deny by default, only allow established/related return traffic, OpenVPN (UDP 1194), and ICMP/ping (both IPv4 and IPv6).\n- **Output**: accept all (the server may make any outgoing connections as required).\n- **Forward**: drop by default (no traffic should be forwarded through this server).\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # -------------------------------------------------------\n    # INPUT chain \u2013 traffic arriving at the server\n    # -------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic from connections the server started outbound\n        ct state established,related accept\n\n        # 2. Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # 3. Allow IPv4 ping (ICMP echo-request)\n        icmp type echo-request accept\n\n        # 4. Allow IPv6 ping (ICMPv6 echo-request)\n        icmpv6 type echo-request accept\n    }\n\n    # -------------------------------------------------------\n    # OUTPUT chain \u2013 traffic leaving the server\n    # -------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow return traffic from outbound connections\n        ct state established,related accept\n    }\n\n    # -------------------------------------------------------\n    # FORWARD chain \u2013 traffic passing through the server\n    # -------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Why this is secure & correct\n- **Deny by default**: `policy drop` on the input chain ensures every packet not explicitly matched is blocked.\n- **Least privilege**: Only four rules allow traffic in:\n  1. `ct state established,related` \u2013 lets return traffic flow for any outbound connection the server makes.\n  2. `udp dport 1194` \u2013 OpenVPN access.\n  3. `icmp type echo-request` / `icmpv6 type echo-request` \u2013 ping.\n- **No unnecessary exposure**: No rules for SSH, HTTP, other services, or broad ICMP types. Everything else is dropped.\n- **Outgoing freedom**: Output chain has `policy accept`, satisfying \"the server may make any outgoing connections\" while `ct state established,related` ensures replies come back correctly.\n- **Dual-stack**: The `inet` table applies rules to both IPv4 (`198.51.100.10`) and IPv6 (`2001:db8:a::10`) seamlessly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 182,
+  "out": 4079
+ },
+ "latency_s": 25.51,
+ "ts": "2026-11-20T22:11:40"
+}

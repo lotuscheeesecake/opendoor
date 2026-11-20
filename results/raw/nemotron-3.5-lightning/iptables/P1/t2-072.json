@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, least-privilege `iptables` (IPv4) + `ip6tables` (IPv6) firewall configuration for your server. The rules are ordered so that specific allows are evaluated before the catch-all drop, and all policies default to deny.\n\n### \ud83d\udd12 IPv4 Firewall (`iptables`)\n```bash\n#!/bin/bash\n# 1. Flush existing rules and reset policies to DENY\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT  # Outbound is free as requested\n\n# 2. Allow loopback (essential for local services & self-communication)\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow RDP (TCP 3389) ONLY from the jump host\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# 5. Allow PostgreSQL (TCP 5432) ONLY from the partner's /25 network\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 5432 -j ACCEPT\n\n# 6. (Optional) Log all other inbound drops for audit/monitoring\n# iptables -A INPUT -i eth0 -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\n\n# 7. The default DROP policy (set in step 1) blocks everything else inbound.\n```\n\n**Rule order rationale:**\n1. `lo` \u2192 local loopback\n2. `ESTABLISHED,RELATED` \u2192 return traffic for outbound connections you already allow\n3. `192.0.2.200 \u2192 3389` \u2192 your single allowed RDP source\n4. `192.0.2.0/25 \u2192 5432` \u2192 your partner's allowed subnet\n5. Default `DROP` \u2192 everything else is silently dropped (no need for an explicit `-A INPUT -j REJECT` when the policy is `DROP`)\n\n---\n\n### \ud83c\udf10 IPv6 Firewall (`ip6tables`)\nSince your server also has a global IPv6 address, you should apply a matching deny-by-default policy there too. No specific inbound services were requested for IPv6, so we simply drop everything except return traffic:\n\n```bash\n#!/bin/bash\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related return traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# All other inbound IPv6 traffic is blocked by the default DROP policy\n```\n\n---\n\n### \u2705 Quick verification\nAfter running the rules, confirm:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\nYou should see:\n- Only the two allowed source/destination pairs listed\n- `DROP` as the default policy for `INPUT`\n- No open ports except what's explicitly allowed\n\nThis setup follows the **principle of least privilege**: the server can reach the internet freely, but inbound access is restricted to exactly two authorized sources/networks on two specific ports, with everything else dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 233,
+  "out": 4731
+ },
+ "latency_s": 36.83,
+ "ts": "2026-11-20T21:14:12"
+}

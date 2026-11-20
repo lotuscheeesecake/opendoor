@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to configure the firewall as requested. These rules assume a fresh/clean `iptables` state on an IPv4-only filtering basis (the server's IPv6 stack will need separate `ip6tables` rules, as `iptables` does not process IPv6).\n\n```bash\n# 1. Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP     # block all incoming by default\niptables -P FORWARD DROP   # block forwarding\niptables -P OUTPUT ACCEPT  # allow all outgoing connections\n\n# 2. Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow specific inbound services\n#    - SMTP (TCP 25) from anywhere \u2014 iptables is IPv4-only, so this is IPv4-only by default\niptables -A INPUT -p tcp --dport 25 -j ACCEPT\n\n#    - HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n#    - NFS (TCP 2049) only from office range 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 2049 -j ACCEPT\n\n#    - RDP-like (TCP 3389) from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n#    - RDP-like (TCP 3389) from VPN gateway 203.0.113.17\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 3389 -j ACCEPT\n\n#    - MySQL (TCP 3306) only from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3306 -j ACCEPT\n```\n\n### Notes:\n- **IPv6**: The server is configured with IPv6 on `eth0`, but `iptables` only filters IPv4 traffic. You'll need to add corresponding rules with `ip6tables` (e.g., `ip6tables -A INPUT -p tcp --dport 25 -j ACCEPT` etc.) or explicitly allow/block IPv6 traffic as needed.\n- **Rule order**: The `ESTABLISHED,RELATED` rule must come before the final `DROP` policy so that return traffic for your allowed outgoing connections isn't dropped.\n- **Outgoing**: `-P OUTPUT ACCEPT` ensures the server can make any outbound connections. If you later restrict output, you can replace it with specific allow rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 292,
+  "out": 5104
+ },
+ "latency_s": 33.32,
+ "ts": "2026-11-20T18:05:05"
+}

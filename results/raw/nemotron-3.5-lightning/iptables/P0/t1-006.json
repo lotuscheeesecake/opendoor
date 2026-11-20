@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-006",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the minimal, correct `iptables`/`ip6tables` rules matching your requirements. I've included both IPv4 and IPv6 since you specified both addresses and a gateway.\n\n### IPv4 (using `iptables`)\n```bash\n# Default policies: drop incoming, allow outgoing/forward\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Allow already-established connections (standard & safe)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow IMAPS (TCP 993) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n```\n\n### IPv6 (using `ip6tables`)\n```bash\n# Default policies: drop incoming, allow outgoing/forward\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow already-established connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow IMAPS (TCP 993) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n```\n\n### Why this works\n- **`-P INPUT DROP`** blocks all inbound traffic by default.\n- **`-A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT`** explicitly opens TCP 993 (IMAPS) from any source on your internet interface.\n- **`-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT`** lets return traffic for connections the server initiates flow smoothly (required for any outgoing work, though `-P OUTPUT ACCEPT` already permits the server to start them).\n- **`-P OUTPUT ACCEPT`** ensures the server can make any outgoing connections without restriction.\n- Everything else falling through the INPUT chain is dropped by the policy.\n\n### Load the modules (usually auto-loaded, but good to verify)\n```bash\nmodprobe ip_tables\nmodprobe ip6_tables  # if ip6tables isn't already available\n```\n\nRun these commands in order. No need for explicit `DROP` or `REJECT` rules beyond the policies\u2014they handle \"block all other incoming\" automatically.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 2256
+ },
+ "latency_s": 23.42,
+ "ts": "2026-11-20T22:42:29"
+}

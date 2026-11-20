@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-043",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules, split by IP version. **Note:** `iptables` only manages IPv4, while `ip6tables` manages IPv6. Since your server has both, I'll provide both sets so your rules are complete.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Reset existing rules (optional, if you're configuring from scratch)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies: drop incoming/forwarded, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 1. Allow established/related connections (so outgoing connections get responses back)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 3. Allow WireGuard (UDP 51820) from anywhere\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 4. Allow ping (ICMP echo request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Reset existing rules (optional)\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 1. Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 3. Allow WireGuard (UDP 51820) from anywhere\nip6tables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 4. Allow ping (ICMPv6 echo request)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n### \ud83d\udd0d How it works\n- **Order matters**: Rules are evaluated top-down; the first match wins. The `ESTABLISHED,RELATED` rule must come before the specific port/ICMP allows so that return traffic for outgoing connections isn't blocked.\n- **Default `DROP` on INPUT**: Anything not explicitly allowed is dropped.\n- **Default `ACCEPT` on OUTPUT**: The server can initiate any outbound connection.\n- **\"from anywhere\"**: Since no `-s` (source) address is specified, these rules apply to any source IP.\n\nIf you only need IPv4 rules, keep just the `iptables` section. If your environment is IPv6-only, use the `ip6tables` section.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 4783
+ },
+ "latency_s": 36.29,
+ "ts": "2026-11-20T18:39:19"
+}

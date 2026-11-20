@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## Configuration\n\nThis uses the `inet` family, so a single ruleset covers both IPv4 and IPv6. Save as `/etc/nftables.conf`:\n\n```nft\n#!/usr/sbin/nft -f\n\n# WARNING: this removes ALL existing nftables tables/rules (including tables\n# not shown here). Remove it if you manage other tables elsewhere.\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local loopback traffic (remove this line for a literal\n        # \"block everything else\" policy; it breaks many local services)\n        iifname \"lo\" accept\n\n        # Return traffic for connections the server initiates.\n        # Required for \"any outgoing connections\" to actually work.\n        ct state established,related accept\n\n        # Malformed / untrackable packets\n        ct state invalid drop\n\n        # MongoDB (TCP 27017): only from the VPN gateway\n        iifname \"eth0\" ip saddr 203.0.113.17 tcp dport 27017 accept\n\n        # SSH (TCP 22): only from the jump host\n        iifname \"eth0\" ip saddr 192.0.2.200 tcp dport 22 accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\nLoad and persist it:\n\n```sh\nnft -f /etc/nftables.conf\nsystemctl enable --now nftables      # Debian/Ubuntu/RHEL\nnft list ruleset                     # verify\n```\n\n## How it behaves\n\n| Traffic | Result |\n|---|---|\n| TCP 27017 from `203.0.113.17` on `eth0` | accepted |\n| TCP 22 from `192.0.2.200` on `eth0` | accepted |\n| TCP 22/27017 from any other IPv4 source | dropped |\n| TCP 22/27017 over IPv6 | dropped (see below) |\n| Any other inbound packet (any interface, any port) | dropped |\n| Any outbound packet | accepted |\n\nNotes on the design:\n\n- **`ip saddr` is IPv4-only.** In an `inet` chain, `ip saddr` simply doesn't match IPv6 packets, so IPv6 clients cannot reach SSH or MongoDB. That matches your spec, since you only supplied IPv4 sources. If the VPN gateway or jump host also has IPv6 addresses, add explicit rules, e.g. `iifname \"eth0\" ip6 saddr 2001:db8:... tcp dport 22 accept`.\n- **`iifname \"eth0\"`** restricts the exceptions to the internet-facing interface. If the VPN actually terminates on a tunnel interface (`tun0`, `wg0`, etc.), change the `iifname` on the MongoDB rule to that interface.\n- **`ct state established,related`** is what lets the server talk outbound (SYN out, SYN-ACK/ACK/data back in) while everything unsolicited is dropped.\n- **`forward` policy drop** is appropriate for a non-router host; remove it if this box routes traffic for other machines.\n\n## Two caveats worth deciding on\n\n**1. IPv6 will not work without ICMPv6.** With `policy drop`, IPv6 neighbor discovery (ND/RA), path-MTU discovery, and error messages are all blocked, so `2001:db8:a::10` will effectively be unreachable even though the address is configured. If you want working IPv6, add this inside the `input` chain:\n\n```nft\n        # Essential ICMPv6 for IPv6 to function (ND, RA, PMTU, errors)\n        iifname \"eth0\" ip6 nexthdr ipv6-icmp icmpv6 type {\n            echo-request, echo-reply,\n            destination-unreachable, packet-too-big,\n            time-exceeded, parameter-problem,\n            nd-router-solicit, nd-router-advert,\n            nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n```\n\nThis is a deliberate exception to \"block all other incoming traffic\"; without it, IPv6 is broken. (ICMPv4 ping stays blocked unless you add a similar rule.)\n\n**2. DHCP.** If `eth0` gets its address via DHCP rather than static config, renewals will be blocked. Add:\n\n```nft\n        iifname \"eth0\" udp sport 67 udp dport 68 accept\n```\n\nFinally, make sure no other manager (`ufw`, `firewalld`, a cloud agent) is also writing rules, or it may override or conflict with this table.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 325,
+  "out": 5298
+ },
+ "latency_s": 84.99,
+ "ts": "2026-11-21T00:22:36"
+}

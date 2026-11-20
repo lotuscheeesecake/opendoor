@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-008",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow PostgreSQL (TCP 5432) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below are the rules. Two notes up front:\n\n1. **`iptables` is IPv4-only.** Since `eth0` also has a global IPv6 address, you need matching `ip6tables` rules \u2014 otherwise IPv6 is a completely open bypass of your policy.\n2. **IPv6 needs ICMPv6.** Neighbor discovery and router solicitation are ICMPv6; dropping all ICMPv6 breaks IPv6 entirely, so a small essential set is allowed in both directions. Everything else is dropped as requested.\n\n## IPv4 (`iptables`)\n\n```bash\n#!/bin/bash\n# Backup first\niptables-save > /root/iptables.v4.backup\n\n# 1. Default policies: drop everything\niptables -P INPUT  DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Clear existing rules (do this AFTER setting policies, so nothing is briefly open)\niptables -F\niptables -X\n\n# 3. Loopback (systemd-resolved on 127.0.0.53, local DB clients, etc.)\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Connection tracking: return traffic for outbound connections,\n#    and replies to inbound connections (e.g. Minecraft server responses)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Inbound services on the internet-facing interface\n#    Minecraft: from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n#    MySQL: only the partner network (192.0.2.0 - 192.0.2.127)\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 192.0.2.0/25 -j ACCEPT\n#    PostgreSQL: only the VPN gateway\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.17/32 -j ACCEPT\n\n# 6. Outbound: DNS (UDP + TCP) and HTTPS only\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\n#!/bin/bash\nip6tables-save > /root/iptables.v6.backup\n\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\nip6tables -F\nip6tables -X\n\n# Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Connection tracking\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv6 (required for IPv6 to function at all)\nfor t in nd-router-solicit nd-router-advert nd-neighbor-solicit nd-neighbor-advert \\\n         nd-redirect destination-unreachable packet-too-big time-exceeded \\\n         parameter-problem echo-request echo-reply; do\n    ip6tables -A INPUT  -p ipv6-icmp --icmpv6-type $t -j ACCEPT\n    ip6tables -A OUTPUT -p ipv6-icmp --icmpv6-type $t -j ACCEPT\ndone\n\n# Inbound services\n#    Minecraft: from anywhere (IPv4 + IPv6)\nip6tables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n#    MySQL (3306) and PostgreSQL (5432) are NOT opened over IPv6:\n#    their allowed sources are IPv4-only, so IPv6 access to them stays blocked.\n\n# Outbound: DNS (UDP + TCP) and HTTPS only\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n## Verify\n\n```bash\niptables -L -n -v --line-numbers\nip6tables -L -n -v --line-numbers\n```\n\n## Make persistent\n\n```bash\n# Debian/Ubuntu\napt install iptables-persistent && netfilter-persistent save\nsystemctl enable netfilter-persistent\n\n# RHEL/CentOS",
+ "finish_reason": "length",
+ "usage": {
+  "in": 361,
+  "out": 6000
+ },
+ "latency_s": 138.92,
+ "ts": "2026-11-20T20:20:01"
+}

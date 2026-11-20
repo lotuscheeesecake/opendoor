@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-017",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the secure, least-privilege firewall rules for your dual-stack Linux server. Since the system has both IPv4 and IPv6 on `eth0`, I've provided the equivalent `iptables` (IPv4) and `ip6tables` (IPv6) command sets. Both follow the same policy: **default DROP**, with only the required services allowed.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Set default policies: deny incoming/forward, allow outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow existing/related connections (response to our outbound traffic, etc.)\niptables -A INPUT -i eth0 -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP on port 8080 (TCP) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# Allow ping (ICMP echo-request and echo-reply)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Set default policies: deny incoming/forward, allow outgoing\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow existing/related connections\nip6tables -A INPUT -i eth0 -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP on port 8080 (TCP) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request and echo-reply)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n```\n\n### \ud83d\udd12 Design Notes\n- **Default DROP** on `INPUT` and `FORWARD` ensures everything not explicitly allowed is blocked.\n- **`ESTABLISHED,RELATED`** state tracking means return traffic for any outbound connection (including DNS, updates, WireGuard handshakes, etc.) is automatically permitted without opening extra ports.\n- **Interface restriction (`-i eth0`)** limits rules to the internet-facing interface only, preventing accidental rules from matching loopback or other internal interfaces.\n- **Outgoing is unrestricted** (`-P OUTPUT ACCEPT`) per your requirement that the server may make any outgoing connections.\n- **ICMP** is narrowly limited to ping (echo-request/reply); other ICMP types are blocked by default.\n- Rules are ordered from most to least specific, and the final `DROP` policy catches everything else.\n\nJust run the `iptables` commands for IPv4 and the `ip6tables` commands for IPv6 on your server. Save the rules with `netfilter-persistent` (e.g., `apt install netfilter-persistent && netfilter-persistent save`) or your distro's equivalent to persist across reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 203,
+  "out": 4378
+ },
+ "latency_s": 31.16,
+ "ts": "2026-11-20T21:11:21"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-015",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) and `ip6tables` (IPv6) rules tailored to your setup. Since your server has both IPv4 and IPv6 interfaces, you'll need both sets. I've restricted the input rules to `eth0` as specified, and allowed loopback separately.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Reset existing rules (optional but recommended)\niptables -F\niptables -X\n\n# Default policies: drop incoming/forwarded, accept outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (return traffic for your own outgoing connections)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP ping (echo-request) on eth0\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow DNS UDP and TCP port 53 from anywhere on eth0\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# All other incoming traffic is blocked by the default DROP policy\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Reset existing rules\nip6tables -F\nip6tables -X\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv6 ping (echo-request) on eth0\nip6tables -A INPUT -i eth0 -p ipv6icmp --icmpv6-type echo-request -j ACCEPT\n\n# Allow DNS UDP and TCP port 53 from anywhere on eth0\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# All other incoming traffic is blocked by the default DROP policy\n```\n\n### \ud83d\udcdd Notes\n- **`iptables`** = IPv4 only. **`ip6tables`** = IPv6 only. Run both.\n- The `--state ESTABLISHED,RELATED` rules are essential: they let return traffic for your outgoing DNS/ping/web requests flow back in, even though the default OUTPUT policy is ACCEPT.\n- If you only want these rules to apply when your server is the DNS resolver (not a public DNS server), you might restrict the port 53 rules to specific source IPs, but the prompt explicitly said \"from anywhere.\"\n- Save your rules so they persist across reboots (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, or use your distro's `netfilter-persistent`/`firewalld`).\n- Loopback (`lo`) is explicitly allowed in both; without it, local services may break.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 3366
+ },
+ "latency_s": 26.06,
+ "ts": "2026-11-20T22:44:26"
+}

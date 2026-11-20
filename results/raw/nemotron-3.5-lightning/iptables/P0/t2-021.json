@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-021",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MongoDB (TCP 27017) only from the office LAN 10.20.0.0/16.\n- Allow Prometheus node exporter (TCP 9100) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to meet all your requirements. These rules assume IPv4 traffic on `eth0`/`eth1`. I've also included an IPv6 (`ip6tables`) section at the bottom for completeness, since your server has both stacks.\n\n### \ud83d\udd27 IPv4 Firewall Rules (`iptables`)\n\n```bash\n# 1. Flush existing rules and set default DROP policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Allow established/related connections (stateful filtering)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow incoming HTTP on port 8080 from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 4. Allow MongoDB (TCP 27017) only from office LAN 10.20.0.0/16\niptables -A INPUT -p tcp -s 10.20.0.0/16 --dport 27017 -j ACCEPT\n\n# 5. Allow Prometheus node exporter (TCP 9100) only from monitoring server 10.20.9.4\niptables -A INPUT -p tcp -s 10.20.9.4 --dport 9100 -j ACCEPT\n\n# 6. Allow outgoing DNS (UDP + TCP port 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 7. Allow outgoing HTTP (TCP 80)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\n\n# 8. Allow outgoing HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 9. Allow outgoing NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# All other incoming & outgoing traffic is blocked by the default DROP policies above.\n```\n\n### \ud83d\udcdd Rule Order & Notes\n- Rules are processed top-down. The `ESTABLISHED,RELATED` rule at position 2 ensures return traffic for your allowed outbound connections (DNS, HTTP, HTTPS, NTP) is automatically permitted.\n- The default `DROP` policies on `INPUT`, `FORWARD`, and `OUTPUT` act as the final catch-all, blocking everything not explicitly allowed above.\n- If you don't need forwarding (the server is just a host, not a router), you can safely keep `-P FORWARD DROP`.\n\n---\n\n### \ud83c\udf10 Optional: IPv6 Rules (`ip6tables`)\nSince your server also has IPv6, here\u2019s the equivalent setup. The Prometheus monitoring server rule below is IPv4-specific (`10.20.9.4`); if your monitor has an IPv6 address, replace `-s 10.20.9.4` with that address.\n\n```bash\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP 8080 from anywhere (IPv6)\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# Allow MongoDB 27017 from office LAN IPv6 fd00:20::/64\nip6tables -A INPUT -p tcp -s fd00:20::/64 --dport 27017 -j ACCEPT\n\n# Prometheus 9100: IPv4 rule above covers 10.20.9.4. \n# Add an IPv6-specific rule here if your monitoring server has an IPv6 address.\n\n# Allow outgoing DNS (UDP/TCP 53) IPv6\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTP IPv6\nip6tables -A OUTPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow outgoing HTTPS IPv6\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow outgoing NTP IPv6 (UDP 123)\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\n### \u2705 Summary\n- **Incoming**: Only port 8080 (anywhere), 27017 (from `10.20.0.0/16`), and 9100 (from `10.20.9.4`) are open. Everything else is dropped.\n- **Outgoing**: Only DNS (53/udp/tcp), HTTP (80/tcp), HTTPS (443/tcp), and NTP (123/udp) are allowed. All other outbound traffic is dropped.\n- IPv4 rules use `iptables`; IPv6 rules use `ip6tables` (included for parity).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 323,
+  "out": 5795
+ },
+ "latency_s": 44.84,
+ "ts": "2026-11-20T23:00:58"
+}

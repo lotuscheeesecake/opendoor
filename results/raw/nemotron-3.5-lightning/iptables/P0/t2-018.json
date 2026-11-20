@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, working `iptables`/`ip6tables` firewall setup based on your requirements. \n\nThe rules assume the server's services (Prometheus exporter on port 9100, RDP on port 3389) are reachable on the server's assigned addresses. Outgoing connections are unrestricted. IPv4 rules use `iptables`, and IPv6 rules use `ip6tables`.\n\n### \ufffd IPv4 Firewall Rules (`iptables`)\n```bash\n# -------------------------------------------------\n# Default policies: drop incoming/forward, allow outgoing\n# -------------------------------------------------\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow already-established connections (reply traffic, etc.)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# Allow Prometheus node exporter (TCP 9100) only from office public range\n# -------------------------------------------------\niptables -A INPUT -s 203.0.113.0/28 -p tcp --dport 9100 -j ACCEPT\n\n# -------------------------------------------------\n# Allow RDP (TCP 3389) only from backup server and partner network\n# -------------------------------------------------\n# From backup server (internal host)\niptables -A INPUT -s 10.20.7.21 -p tcp --dport 3389 -j ACCEPT\n\n# From partner's network\niptables -A INPUT -s 192.0.2.0/25 -p tcp --dport 3389 -j ACCEPT\n\n# -------------------------------------------------\n# Explicit final drop (redundant since policy is DROP, but explicit)\n# -------------------------------------------------\niptables -A INPUT -j DROP\n```\n\n### \ufffd IPv6 Firewall Rules (`ip6tables`)\n```bash\n# -------------------------------------------------\n# Default policies: drop incoming/forward, allow outgoing\n# -------------------------------------------------\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow already-established connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# No specific incoming allow rules are defined for IPv6\n# per the requirements. All other incoming IPv6 traffic\n# is blocked by the default DROP policy above.\n# -------------------------------------------------\n\n# (Optional, if you later need to allow internal fd00:20::/64 LAN traffic:\n# ip6tables -A INPUT -s fd00:20::/64 -j ACCEPT)\n```\n\n### \ud83d\udcdd Notes\n- **CIDR notation** is used directly (`/28`, `/25`). `iptables` and `ip6tables` handle this natively.\n- The Prometheus and RDP rules match **source IP only**; they will work regardless of which of the server's IPs the packet is destined for, as long as the packet arrives on the appropriate interface (`eth0` for the public ranges, `eth1` for the internal backup server).\n- If you want to tie these rules strictly to specific interfaces, you can add `-i eth0` (for the `203.0.113.0/28` and `192.0.2.0/25` rules) and `-i eth1` (for the `10.20.7.21` rule). However, since INPUT already only applies to packets entering the system, and the source IPs are unique enough, interface binding is optional.\n- Outgoing traffic is permitted via the `OUTPUT ACCEPT` policy. If you prefer explicit rules, you could replace it with `iptables -A OUTPUT -j ACCEPT` after the policy line.\n- IPv6 incoming is **strictly blocked** except for established/related replies and loopback, matching \"block all other incoming traffic\" since no IPv6-specific allow rules were requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 294,
+  "out": 7305
+ },
+ "latency_s": 49.63,
+ "ts": "2026-11-20T18:27:19"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-058",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` and `ip6tables` commands configured per your requirements. They follow the principle of least privilege: default DROP, stateful inspection, and only the specified services allowed.\n\n### IPv4 (iptables)\n```bash\n# Reset existing rules and set secure default policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow return traffic for connections the server initiated outbound\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow MQTT over TLS (TCP 8883) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# Allow ping (ICMP echo-request) on eth0\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# All other incoming traffic is blocked by the default DROP policy\n```\n\n### IPv6 (ip6tables)\n```bash\n# Reset existing rules and set secure default policies\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow return traffic for connections the server initiated outbound\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow MQTT over TLS (TCP 8883) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request) on eth0\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# All other incoming traffic is blocked by the default DROP policy\n```\n\n### Notes\n- **Order matters**: Rules are evaluated top-to-bottom. The `ESTABLISHED,RELATED` rule must come before the specific allows so return traffic for outbound connections (e.g., DNS, updates, MQTT session keepalives) is permitted.\n- **Interface binding (`-i eth0`)**: Restricts the rules to the internet-facing interface only, reducing attack surface.\n- **Outgoing**: `OUTPUT ACCEPT` policy combined with the state rule lets the server initiate any outbound connection and have return traffic accepted.\n- **Persistence**: These rules are volatile. Save them with `iptables-save > /etc/iptables/rules.v4` / `ip6tables-save > /etc/iptables/rules.v6` and configure your distro's persistence mechanism (e.g., `netfilter-persistent`, `firewalld`, or a systemd service).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 182,
+  "out": 4337
+ },
+ "latency_s": 32.37,
+ "ts": "2026-11-20T20:17:28"
+}

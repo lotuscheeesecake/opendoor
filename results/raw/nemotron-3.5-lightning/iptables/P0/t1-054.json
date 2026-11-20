@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-054",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables`/`ip6tables` rules to meet your requirements. I'll reset existing rules first, then apply the policy. Both IPv4 and IPv6 are covered since your server has both stacks configured.\n\n### \ud83d\udd39 IPv4 (iptables)\n```bash\n# Reset and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow SSH (TCP 22) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Allow return traffic for connections the server initiated outbound\niptables -A INPUT -i eth0 -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Explicit drop of everything else on eth0 (policy DROP already handles this, but kept for clarity)\niptables -A INPUT -i eth0 -j DROP\n```\n\n### \ud83d\udd39 IPv6 (ip6tables)\n```bash\n# Reset and set default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow SSH (TCP 22) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Allow return traffic for connections the server initiated outbound\nip6tables -A INPUT -i eth0 -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Explicit drop of everything else on eth0\nip6tables -A INPUT -i eth0 -j DROP\n```\n\n### \u2705 What this does\n- **SSH**: TCP port 22 is accepted on `eth0` from any source (IPv4 and IPv6).\n- **Incoming**: All other inbound traffic is dropped.\n- **Outgoing**: Set `OUTPUT ACCEPT` policy, so the server can make any outbound connections. The `ESTABLISHED,RELATED` rule ensures return traffic for those outbound connections is properly allowed back in.\n- **Interface**: Rules are scoped to `eth0` as requested.\n\n### \ud83d\udca1 Notes\n- Run these as `root` (or via `sudo`).\n- If you want to preserve existing rules, skip the `-F`/`-X` flush commands and just append the specific `-A` rules, but ensure the order: `ACCEPT` rules must come **before** the final `DROP`.\n- To make these persistent across reboots, save them with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, then configure your distro's boot service (e.g., `netfilter-persistent` or `firewalld`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 149,
+  "out": 2748
+ },
+ "latency_s": 20.67,
+ "ts": "2026-11-20T22:51:19"
+}

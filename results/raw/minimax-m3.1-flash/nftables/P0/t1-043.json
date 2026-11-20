@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-043",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\nUse the `inet` family so one ruleset covers both IPv4 and IPv6:\n\n```nft\n#!/usr/sbin/nft -f\n\ntable inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Loopback traffic\n        iifname \"lo\" accept\n\n        # Replies to connections the server initiates (needed for outgoing traffic)\n        ct state established,related accept\n        ct state invalid drop\n\n        # HTTP / TCP 80 from anywhere (IPv4 + IPv6)\n        iifname \"eth0\" tcp dport 80 accept\n\n        # WireGuard / UDP 51820 from anywhere (IPv4 + IPv6)\n        iifname \"eth0\" udp dport 51820 accept\n\n        # ICMPv4 echo request (ping)\n        iifname \"eth0\" icmp type echo-request accept\n\n        # ICMPv6: echo request plus the types IPv6 requires to work\n        iifname \"eth0\" icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n## Why these rules\n\n- **`policy drop` on `input`** blocks everything not explicitly allowed, on all interfaces.\n- **`ct state established,related accept`** permits return traffic for connections the server opens itself \u2014 without this, \"any outgoing connections\" would break (e.g., replies to an outbound SSH session would be dropped).\n- **`iifname \"eth0\"`** limits the exposed services to the internet-facing interface. Drop the `iifname` match if you want them reachable on other interfaces too.\n- **ICMPv6**: besides ping, IPv6 cannot function without Neighbor Discovery (ND) and Path MTU Discovery messages, so those types are allowed. This is the one necessary exception to \"block everything else\" \u2014 without it, IPv6 connectivity (including the default gateway `2001:db8:a::1`) fails.\n- **`forward` policy drop** assumes the server is not a router. If it forwards traffic for other machines, adjust that chain.\n- **`output` policy accept** gives the server unrestricted outbound access.\n\nThe interface addresses and gateways don't need to appear in the rules, since sources are unrestricted and no NAT is involved.\n\n## Optional additions\n\n- Accept traffic from WireGuard peers on the tunnel interface (if the server is a WG peer and should serve traffic arriving over `wg0`):\n  ```nft\n  iifname \"wg0\" accept\n  ```\n- Allow IPv4 ICMP errors for better Path-MTU behavior:\n  ```nft\n  iifname \"eth0\" icmp type { echo-request, destination-unreachable, time-exceeded } accept\n  ```\n  (replace the single `icmp type echo-request` rule above with this one)\n\n## Deploying\n\n```sh\n# Check syntax first\nnft -c -f /etc/nftables.conf\n\n# Apply\nnft -f /etc/nftables.conf\n\n# Verify\nnft list ruleset\n```\n\nFor persistence, save the file as `/etc/nftables.conf` (Debian/Ubuntu) or `/etc/sysconfig/nftables.conf` (RHEL) and enable the service:\n\n```sh\nsystemctl enable --now nftables\n```\n\nNote: this configuration does **not** flush existing rules. If the server already has other tables (Docker, WireGuard, etc.), don't add a blanket `flush ruleset` \u2014 it would remove them. On a fresh server with no other rules, you may add `flush ruleset` as the first line.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 307,
+  "out": 4430
+ },
+ "latency_s": 60.98,
+ "ts": "2026-11-20T23:59:15"
+}

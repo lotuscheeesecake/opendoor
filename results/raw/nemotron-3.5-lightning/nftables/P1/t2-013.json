@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-013",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow SNMP (UDP 161) only from the backup server 10.20.7.21 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a complete, secure `nftables` configuration that follows the principle of least privilege. It uses separate tables for IPv4 and IPv6, drops all incoming traffic by default, and only allows the explicitly required services.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables firewall configuration for Linux server\n# - HTTPS (TCP 443) from anywhere\n# - Elasticsearch (TCP 9200) only from office LAN 10.20.0.0/16\n# - SNMP (UDP 161) only from backup server 10.20.7.21 and VPN gateway 203.0.113.17\n# - All other incoming traffic is blocked\n# - Server may make any outgoing connections\n\nflush rulesets\n\n# -------------------------------------------------------\n# IPv4 firewall (family ip)\n# -------------------------------------------------------\ntable ip {\n    family ip\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections initiated by the server\n        ct state { established, related } accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # 3. Allow Elasticsearch (TCP 9200) only from office LAN 10.20.0.0/16\n        ip saddr 10.20.0.0/16 tcp dport 9200 accept\n\n        # 4. Allow SNMP (UDP 161) only from backup server and VPN gateway\n        ip saddr { 10.20.7.21, 203.0.113.17 } udp dport 161 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall (family ip6)\n# -------------------------------------------------------\ntable ip6 {\n    family ip6\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections initiated by the server\n        ct state { established, related } accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere (IPv6)\n        tcp dport 443 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Key security decisions:\n- **Default deny**: Both input chains have `policy drop`, ensuring everything not explicitly allowed is blocked.\n- **Stateful tracking**: `ct state { established, related } accept` is the first rule in each input chain, allowing return traffic for any outgoing connections the server initiates (required for HTTPS clients, DNS, package updates, etc.).\n- **Least privilege**: Each allowed service has a dedicated rule with precise source restrictions. No wildcards beyond \"from anywhere\" for HTTPS.\n- **Separate IPv4/IPv6 tables**: Prevents cross-family rule conflicts and keeps the policy clear.\n- **Outgoing freedom**: Output chain is set to `accept`, satisfying the requirement that the server may make any outgoing connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 313,
+  "out": 7729
+ },
+ "latency_s": 66.38,
+ "ts": "2026-11-20T22:25:20"
+}

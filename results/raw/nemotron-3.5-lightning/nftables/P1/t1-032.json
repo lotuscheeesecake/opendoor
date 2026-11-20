@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- **Default policy**: `drop` on input, `accept` on output\n- **Incoming**: Only DNS (UDP/TCP port 53) + return traffic from established outbound connections are allowed; everything else is dropped\n- **Outgoing**: Completely unrestricted (as required)\n- **IPv4 & IPv6**: Handled by the `inet` address family\n- **Conntrack**: `ct state established,related` ensures responses for all outbound connections (including DNS) are allowed without needing explicit port rules for every protocol\n\n```nft\n#!/sbin/nft -f\n# nftables firewall for Linux server\n# - Allow DNS (UDP/TCP 53) from anywhere\n# - Block all other incoming traffic\n# - Allow any outgoing connections\n# - Principle of least privilege: deny by default\n\ntable inet filter {\n    # -------------------------------------------------------\n    # INPUT chain \u2013 packets destined to this host\n    # -------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept packets that are part of already\u2011established connections\n        #    This covers return traffic for all outbound connections, including DNS responses\n        ct state established,related accept\n\n        # 2. Allow DNS over UDP from anywhere\n        udp dport 53 accept\n\n        # 3. Allow DNS over TCP from anywhere\n        tcp dport 53 accept\n    }\n\n    # -------------------------------------------------------\n    # OUTPUT chain \u2013 packets leaving the host\n    # -------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # -------------------------------------------------------\n    # FORWARD chain \u2013 no routing intended, drop everything\n    # -------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n**How it works**\n- Packets entering via `eth0` hit the `input` chain. The `policy drop` ensures anything not explicitly accepted is rejected.\n- `ct state established,related accept` is the first rule; it matches any packet belonging to a connection the server has already started (outbound DNS, HTTP, SSH, etc.), guaranteeing return traffic is never blocked.\n- The two `dport 53` rules explicitly permit new DNS queries over UDP and TCP from any source IP.\n- The `output` chain has `policy accept`, letting the server initiate any outbound connection.\n- The `forward` chain defaults to `drop`; if the server ever routes traffic, nothing gets forwarded unless explicitly allowed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 176,
+  "out": 4278
+ },
+ "latency_s": 29.59,
+ "ts": "2026-11-20T22:39:23"
+}

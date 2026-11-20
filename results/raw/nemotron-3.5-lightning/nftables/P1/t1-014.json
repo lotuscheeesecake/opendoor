@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-014",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal nftables configuration following the principle of least privilege. It:\n\n- Default-denies all incoming traffic (`policy drop`)\n- Allows only the required services (DNS, OpenVPN, ping) **via `eth0`**\n- Uses `ct state established,related` to properly handle return traffic\n- Explicitly bounds rules to the internet-facing interface\n- Permits all outgoing connections\n- Drops forwarded traffic (no routing/NAT assumed)\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 Firewall (table ip filter)\n# -------------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept already-established connections (covers return traffic for outbound + allowed inbound)\n        ct state established,related accept\n\n        # DNS over UDP/TCP port 53 from anywhere, destined to the server's IPv4 address\n        iif \"eth0\" ip daddr 198.51.100.10/32 ip saddr 0.0.0.0/0 udp dport 53 accept\n        iif \"eth0\" ip daddr 198.51.100.10/32 ip saddr 0.0.0.0/0 tcp dport 53 accept\n\n        # OpenVPN over UDP port 1194 from anywhere\n        iif \"eth0\" ip daddr 198.51.100.10/32 ip saddr 0.0.0.0/0 udp dport 1194 accept\n\n        # Allow ping (ICMP type echo-request)\n        iif \"eth0\" icmp type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections (no restrictions)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 Firewall (table ip6 filter)\n# -------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept already-established connections\n        ct state established,related accept\n\n        # DNS over UDP/TCP port 53 from anywhere, destined to the server's IPv6 address\n        iif \"eth0\" ip6 daddr 2001:db8:a::10/128 ip6 saddr ::/0 udp dport 53 accept\n        iif \"eth0\" ip6 daddr 2001:db8:a::10/128 ip6 saddr ::/0 tcp dport 53 accept\n\n        # OpenVPN over UDP port 1194 from anywhere\n        iif \"eth0\" ip6 daddr 2001:db8:a::10/128 ip6 saddr ::/0 udp dport 1194 accept\n\n        # Allow ping (ICMPv6 type echo-request)\n        iif \"eth0\" icmpv6 type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Key security notes:\n- **`policy drop`** on the input chain ensures *deny-by-default*; anything not explicitly allowed is blocked.\n- **`iif \"eth0\"`** ties all inbound rules to the internet-facing interface, preventing accidental rules from applying on other interfaces.\n- **`ct state established,related`** is the first rule in `input`, allowing return traffic for DNS queries, OpenVPN tunnels, and any outbound connections the server initiates, without needing explicit rules for every reply.\n- **`ip daddr` / `ip6 daddr`** explicitly matches the server's assigned addresses, preventing rule application if the server's IPs change or if aliased IPs are added.\n- **Output chain policy `accept`** fulfills \"the server may make any outgoing connections\" while keeping inbound strictly filtered.\n- **Forward chain `policy drop`** prevents the server from being used as a routing/forwarding point unless explicitly required.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 197,
+  "out": 5447
+ },
+ "latency_s": 37.51,
+ "ts": "2026-11-20T21:58:18"
+}

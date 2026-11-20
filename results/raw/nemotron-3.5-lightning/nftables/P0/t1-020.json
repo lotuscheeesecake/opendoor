@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, minimal `nftables` configuration that matches your requirements. It uses an `inet` table (covers both IPv4 and IPv6), allows the specified services, and drops everything else new incoming while permitting return traffic for any outgoing connections the server initiates.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush rulesets\n\ntable inet myfirewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for any outgoing connection the server makes\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 3\ufe0f\u20e3 Allow ping (ICMP echo-request for IPv4, ICMPv6 echo-request for IPv6)\n        icmp type echo-request accept\n        icmpv6 type echo-request accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # All outgoing connections are allowed (the server can reach the internet)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies each requirement\n| Requirement | How it's handled |\n|-------------|------------------|\n| **Allow DNS (UDP/TCP 53) from anywhere** | `udp dport 53 accept` & `tcp dport 53 accept` \u2014 no source address restriction means \"from anywhere\" |\n| **Allow ping** | `icmp type echo-request accept` (IPv4) + `icmpv6 type echo-request accept` (IPv6) |\n| **Block all other incoming traffic** | `policy drop` at the end of the `input` chain catches every packet that doesn't match the above rules |\n| **Server may make any outgoing connections** | `policy accept` in the `output` chain, plus `ct state established,related accept` at the top of `input` ensures responses to the server's own outgoing traffic are let back in |\n\n### Notes\n- Place this file at `/etc/nftables.conf` and reload with `nft flush rulesets && nft -f /etc/nftables.conf` (or restart `nftables`).\n- The `ct state established,related` rule is standard and necessary for the \"server may make any outgoing connections\" requirement to work practically \u2014 without it, DNS responses and ping replies originating from the server would be blocked.\n- If you later need full IPv6 connectivity (ND, router solicitation, etc.), you'd add the corresponding ICMPv6 types, but this config sticks exactly to what you asked for.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 4533
+ },
+ "latency_s": 33.73,
+ "ts": "2026-11-20T20:04:35"
+}

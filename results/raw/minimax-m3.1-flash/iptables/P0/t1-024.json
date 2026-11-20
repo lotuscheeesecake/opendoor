@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-024",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a complete ruleset. The IPv4 part uses `iptables`; since the host also has a public IPv6 address and you want the services reachable \"from anywhere,\" I've included the matching `ip6tables` rules as well.\n\n## IPv4 (`iptables`)\n\n```bash\n# --- Flush existing rules (WARNING: this removes any rules you already have) ---\niptables -F\niptables -X\n\n# --- Default policies ---\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT      # server may make any outgoing connections\n\n# --- Loopback ---\niptables -A INPUT -i lo -j ACCEPT\n\n# --- Allow replies to connections we initiated (DNS replies, OpenVPN traffic, etc.) ---\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- OpenVPN ---\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# --- DNS ---\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# --- Drop everything else (explicit; the DROP policy already covers this) ---\niptables -A INPUT -j DROP\n```\n\n## IPv6 (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\nip6tables -A INPUT -j DROP\n```\n\n## Notes\n\n- **The gateway addresses aren't needed in these rules.** They're only relevant for routing/NAT, and this host uses its own public IPs directly, so no masquerading is required.\n- **`ESTABLISHED,RELATED` is essential.** `OUTPUT ACCEPT` alone isn't enough \u2014 the *replies* to your outgoing connections arrive as `INPUT` packets and would otherwise be dropped.\n- **ICMP is blocked** by these rules, per your \"block all other incoming traffic\" requirement. If you want ping or need Path MTU Discovery to work (it matters for tunnels and large packets), add this *before* the final DROP:\n  ```bash\n  iptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n  iptables -A INPUT -i eth0 -p icmp -j ACCEPT          # includes PMTU \"fragmentation needed\"\n  ip6tables -A INPUT -i eth0 -p ipv6-icmp -j ACCEPT\n  ```\n- **Make it persistent** (rules are lost on reboot otherwise):\n  ```bash\n  apt install netfilter-persistent        # or: yum install iptables-services\n  netfilter-persistent save\n  # or manually:\n  # iptables-save  > /etc/iptables/rules.v4\n  # ip6tables-save > /etc/iptables/rules.v6\n  ```\n- **Check for conflicts:** if `ufw`, `firewalld`, or Docker are installed, they manage the same chains and may overwrite or bypass your rules (Docker in particular inserts its own `FORWARD`/`DOCKER` chains). Verify with `iptables -L -n -v` and `ip6tables -L -n -v`.\n- **Apply the rules before flushing** if you're connected over the network \u2014 otherwise the flush drops your SSH session. If you're already connected, run the commands in a single paste, or use `at`/`screen` to avoid locking yourself out.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 304,
+  "out": 2287
+ },
+ "latency_s": 31.77,
+ "ts": "2026-11-20T18:02:15"
+}

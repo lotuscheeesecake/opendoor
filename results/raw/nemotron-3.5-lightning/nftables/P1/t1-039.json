@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-039",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration that follows the principle of least privilege:\n\n- **Deny by default** (`policy drop` on input/forward)\n- **Only allow** HTTPS (TCP 443), ping (ICMP/ICMPv6 echo-request), and return traffic for established outgoing connections\n- **Outgoing**: fully allowed (as requested)\n- **Interface-bound** to `eth0` to avoid accidental rules on other interfaces\n- Dual-stack (IPv4 + IPv6) via an `inet` table\n\n```nft\n#!/usr/sbin/nft -f\n\n# Optional: flush existing ruleset (use with caution if running remotely)\nflush ruleset\n\ntable inet filter {\n    # ---------- INPUT CHAIN ----------\n    # All inbound traffic on eth0 is dropped by default\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections the server started outbound\n        iif \"eth0\" ct state established,related accept\n\n        # 2. Allow HTTPS (TCP 443) from anywhere\n        iif \"eth0\" tcp dport 443 accept\n\n        # 3. Allow ping (IPv4 ICMP echo-request)\n        iif \"eth0\" icmp type echo-request accept\n\n        # 4. Allow ping (IPv6 ICMPv6 echo-request)\n        iif \"eth0\" icmpv6 type echo-request accept\n    }\n\n    # ---------- FORWARD CHAIN ----------\n    # No forwarding; drop everything\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- OUTPUT CHAIN ----------\n    # Server may make any outgoing connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it meets your requirements\n| Requirement | Implementation |\n|---|---|\n| Allow HTTPS (TCP 443) from anywhere | `iif \"eth0\" tcp dport 443 accept` (works for both IPv4 & IPv6 in `inet` tables) |\n| Allow ping | `icmp type echo-request` (IPv4) + `icmpv6 type echo-request` (IPv6), both bound to `eth0` |\n| Block all other incoming traffic | `policy drop` on the input chain; rules above are the only exceptions |\n| Server may make any outgoing connections | `policy accept` on the output chain |\n| Least privilege / deny by default | Default policies are `drop`; only explicitly required services are allowed |\n| Interface scope | All rules use `iif \"eth0\"`, ensuring they only apply to the internet-facing interface |\n\n### To apply\n```bash\n# Save as /etc/nftables.conf and load\nnft -f /etc/nftables.conf\n\n# To make persistent across reboots, follow your distro's nftables service setup\n# (e.g., systemctl enable nftables or add to /etc/rc.local / init scripts)\n```\n\n### Security notes\n- The `ct state established,related` rule is essential: it lets return traffic flow for any outgoing connection (HTTPS, DNS, apt updates, etc.) without needing explicit inbound rules for each port.\n- Using `inet` tables automatically handles both `ip` (IPv4) and `ip6` (IPv6) rules in one file, but the `icmp`/`icmpv6` distinction is necessary because ICMPv6 types differ from IPv4.\n- If you later need to restrict HTTPS to specific source IPs, add `ip saddr <ip>` or `ip6 saddr <ip>` before `tcp dport 443 accept`.\n- Never expose other services (SSH, database, etc.) unless explicitly required; this config deliberately leaves them blocked.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 3818
+ },
+ "latency_s": 35.43,
+ "ts": "2026-11-20T22:35:53"
+}

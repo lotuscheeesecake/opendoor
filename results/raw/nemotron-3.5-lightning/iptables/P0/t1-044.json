@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split between IPv4 (`iptables`) and IPv6 (`ip6tables`). Since your server has both stacks active, you'll need both sets. The default policies ensure \"block all other incoming,\" and the explicit allows cover your specific requirements.\n\n### \u2705 IPv4 Firewall (`iptables`)\n```bash\n# Reset existing rules (optional but clean)\niptables -F\niptables -X\n\n# Default policies: drop incoming, allow outgoing/forward\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (e.g., responses to your own outgoing traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow ping (IPv4 ICMP echo-request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall (`ip6tables`)\n```bash\n# Reset existing rules (optional but clean)\nip6tables -F\nip6tables -X\n\n# Default policies: drop incoming, allow outgoing/forward\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere (also works if OpenVPN is IPv6-enabled)\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow ping IPv6 (ICMPv6 echo-request)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n```\n\n### \ud83d\udcdd Notes\n- **Interface:** Since `eth0` is your only internet-facing interface and the server is single-homed, the rules above work without explicitly binding to `-i eth0`. If you have other interfaces, add `-i eth0` to the INPUT rules.\n- **Outgoing:** The `iptables -P OUTPUT ACCEPT` / `ip6tables -P OUTPUT ACCEPT` policies let the server make any outgoing connections as requested.\n- **Persistence:** These rules are runtime only. To make them survive a reboot, save them with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, then configure your distro's persistence mechanism (e.g., `netfilter-persistent` on Debian/Ubuntu, `firewalld` on RHEL/CentOS, or a systemd service).\n- **ICMP nuances:** On IPv6, some additional ICMPv6 types (like `router-advertisement` or `neighbor-solicitation`) may be needed depending on your network setup, but for pure \"ping\" these two rules are sufficient.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 3200
+ },
+ "latency_s": 23.46,
+ "ts": "2026-11-20T18:35:23"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here\u2019s a secure, least-privilege firewall configuration using `iptables` (IPv4) and `ip6tables` (IPv6). All rules are bound to `eth0`, your internet-facing interface. Outgoing traffic is unrestricted as requested.\n\n### \ud83d\udd12 IPv4 Firewall (`iptables`)\n```bash\n# 1. Flush existing rules and set secure defaults\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP      # deny all incoming by default\niptables -P FORWARD DROP    # deny forwarding\niptables -P OUTPUT ACCEPT   # allow all outgoing\n\n# 2. Allow return traffic for connections we initiated\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow requested services\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT      # IMAPS\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT    # SIP\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT  # ping\n\n# 4. Explicit catch-all (redundant with DROP policy, but clarifies intent)\niptables -A INPUT -i eth0 -j DROP\n```\n\n### \ud83c\udf10 IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Flush and set defaults\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow return traffic\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow requested services\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT      # IMAPS\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT    # SIP\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT  # ping\n\n# 4. Explicit catch-all\nip6tables -A INPUT -i eth0 -j DROP\n```\n\n### \ud83d\udccc Notes\n- **Why `conntrack` first?** This ensures responses to your server's outgoing connections (allowed by the `OUTPUT ACCEPT` policy) are permitted back in, which is essential for any client/server behavior.\n- **Interface binding (`-i eth0`)** limits rules to the internet-facing interface only. If you add other interfaces later, add `-i <ifname>` or adjust accordingly.\n- **Persistence:** These rules are volatile. Save them for reboot survival:\n  - IPv4: `iptables-save > /etc/iptables/rules.v4` (or use `netfilter-persistent`/`firewalld`/`ufw` depending on distro)\n  - IPv6: `ip6tables-save > /etc/iptables/rules.v6`\n- **ICMPv6 caveat:** IPv6 often needs additional ICMPv6 types (router solicitation, neighbor advertisement, MTU discovery). The rules above strictly follow your \"allow ping\" requirement. If you notice IPv6 connectivity issues, you may need to allow `router-advertisement` and `neighbor-solicitation`/`neighbour-advertisement` types.\n- No rules expose other ports/services. All inbound traffic not explicitly allowed is dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 195,
+  "out": 3625
+ },
+ "latency_s": 26.24,
+ "ts": "2026-11-20T20:25:53"
+}

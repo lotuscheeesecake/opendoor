@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-060",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` / `ip6tables` rules to meet all your requirements. I've separated IPv4 and IPv6 since they require different table utilities (`iptables` for IPv4, `ip6tables` for IPv6).\n\n### \ud83d\udd39 IPv4 Firewall Rules (`iptables`)\n```bash\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# Allow DNS (UDP and TCP port 53) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow ping (ICMP echo-request)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow established/related connections (responses to outbound, etc.)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Explicit drop of everything else (redundant with DROP policy, but clear)\niptables -A INPUT -j DROP\n```\n\n### \ud83d\udd39 IPv6 Firewall Rules (`ip6tables`)\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT  # server may make any outgoing connections\n\n# Allow DNS (UDP and TCP port 53) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Explicit drop of everything else\nip6tables -A INPUT -j DROP\n```\n\n### \u2705 What these do:\n- **DNS**: Both UDP and TCP port 53 are accepted from any source on `eth0`.\n- **Ping**: ICMPv4 `echo-request` / ICMPv6 `echo-request` are allowed inbound.\n- **Block all other incoming**: Default `DROP` policy on `INPUT` ensures nothing else gets in.\n- **Outgoing**: `OUTPUT` policy is `ACCEPT`, so the server can initiate any outbound connection. The `ESTABLISHED,RELATED` rule ensures return traffic is handled cleanly.\n- **Interface**: All incoming rules are tied to `eth0` as specified.\n\n### \ud83d\udca1 Tip\nSave the rules so they persist across reboots (e.g., `iptables-save > /etc/iptables/rules.v4` / `ip6tables-save > /etc/iptables/rules.v6`, or use your distro's `netfilter-persistent` / `firewalld` tool).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 4544
+ },
+ "latency_s": 27.26,
+ "ts": "2026-11-20T22:52:42"
+}

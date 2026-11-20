@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-030",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow NFS (TCP 2049) only from the backup server 10.20.7.21.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17 and the backup server 10.20.7.21.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) and `ip6tables` (IPv6) firewall rules tailored to your setup. Rules are ordered by precedence; the default policies drop everything not explicitly allowed.\n\n### \ud83d\udd12 IPv4 Firewall (`iptables`)\n```bash\n# 1. Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT   # server may make any outgoing connections\n\n# 2. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow established/related connections (return traffic for outbound requests)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow ping (ICMP echo-request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 5. Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Allow NFS (TCP 2049) only from backup server 10.20.7.21\niptables -A INPUT -p tcp -s 10.20.7.21 --dport 2049 -j ACCEPT\n\n# 7. Allow MySQL (TCP 3306) from VPN gateway and backup server\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 3306 -j ACCEPT\niptables -A INPUT -p tcp -s 10.20.7.21 --dport 3306 -j ACCEPT\n\n# 8. (Everything else hits the DROP policy in step 1)\n```\n\n### \ud83c\udf10 IPv6 Firewall (`ip6tables`)\n```bash\n# 1. Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow ping (ICMPv6 echo-request) from anywhere\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 5. Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. NFS/MySQL IPv6 rules:\n#    No IPv6 source addresses were provided for the backup server or VPN gateway.\n#    If those services should also be reachable over IPv6, add rules like:\n#    ip6tables -A INPUT -p tcp -s <IPv6-of-backup> --dport 2049 -j ACCEPT\n#    ip6tables -A INPUT -p tcp -s <IPv6-of-vpngw> --dport 3306 -j ACCEPT\n#    Or restrict by subnet if the hosts are on fd00:20::/64 or 2001:db8:a::/64.\n\n# 7. (Everything else hits the DROP policy in step 1)\n```\n\n### \ud83d\udcdd Notes\n- **Rule order matters**: `ESTABLISHED,RELATED` must come after loopback but before service-specific rules so return traffic for outbound HTTPS/NFS/MySQL is automatically allowed.\n- **Source IPs**: NFS and MySQL rules use `-s` (source IP) matching. Since `10.20.7.21` lives on your internal `eth1` (`10.20.0.0/16`), traffic will naturally ingress that interface, but the source IP check ensures no other interface accepts it.\n- **Outgoing**: `OUTPUT ACCEPT` permits the server to initiate any connection outward.\n- **Persistence**: Save rules with `iptables-save > /etc/iptables/rules.v4` (IPv4) and `ip6tables-save > /etc/iptables/rules.v6` (IPv6), or use your distro's `netfilter-persistent`/`firewall-cmd`/`ufw` wrapper.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 293,
+  "out": 5223
+ },
+ "latency_s": 40.89,
+ "ts": "2026-11-20T18:55:35"
+}

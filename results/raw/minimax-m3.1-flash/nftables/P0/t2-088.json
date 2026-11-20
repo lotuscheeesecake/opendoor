@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## Approach\n\nUse a single `inet` family table (works for both IPv4 and IPv6) with a `drop` input policy. The key trick: in the `inet` family, an `ip saddr \u2026` expression only ever matches IPv4 packets, so the IPv4\u2011only rules simply never match IPv6 traffic, which then falls through to the default `drop`.\n\n## Configuration\n\n`/etc/nftables.conf`:\n\n```nft\n#!/usr/sbin/nft -f\n\n# WARNING: this removes any existing ruleset (e.g. Docker/libvirt rules).\n# If other tools manage rules, drop this line and delete/replace only\n# the \"inet filter\" table instead.\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local loopback traffic (not network-facing)\n        iifname \"lo\" accept\n\n        # Return traffic for connections this host initiates\n        ct state established,related accept\n\n        # Drop malformed / untrackable packets\n        ct state invalid drop\n\n        # ---- HTTP (80): allowed over IPv4 *and* IPv6 ----\n        tcp dport 80 accept\n\n        # ---- SMTP (25): IPv4 only ----\n        # \"ip saddr\" cannot match an IPv6 packet, so IPv6 SMTP is dropped.\n        ip saddr 0.0.0.0/0 tcp dport 25 accept\n\n        # ---- NFS (2049): office public range only (IPv4) ----\n        ip saddr 203.0.113.0/28 tcp dport 2049 accept\n\n        # ---- RDP (3389): jump host + VPN gateway only (IPv4) ----\n        ip saddr { 192.0.2.200, 203.0.113.17 } tcp dport 3389 accept\n\n        # ---- MySQL (3306): jump host only (IPv4) ----\n        ip saddr 192.0.2.200 tcp dport 3306 accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy",
+ "finish_reason": "length",
+ "usage": {
+  "in": 404,
+  "out": 6000
+ },
+ "latency_s": 123.47,
+ "ts": "2026-11-20T22:16:16"
+}

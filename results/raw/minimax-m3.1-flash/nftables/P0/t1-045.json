@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-045",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a complete, stateful `nftables` configuration. It uses a single `inet` table, so the same rules cover both IPv4 and IPv6.\n\n### `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Remove any existing ruleset (see warning below).\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Local traffic (e.g. systemd-resolved on 127.0.0.53)\n        iifname \"lo\" accept\n\n        # Return traffic for connections this host initiated\n        ct state established,related accept\n        ct state invalid drop\n\n        # --- ICMP / ICMPv6 (ping) ---\n        # All ICMPv4 types are accepted (echo, PMTU, TTL exceeded, ...)\n        iifname \"eth0\" ip protocol icmp accept\n\n        # All ICMPv6 is accepted: this is required for IPv6 to work at all\n        # (neighbor discovery, router solicitation, packet-too-big, etc.)\n        # Equivalent alternative: iifname \"eth0\" ip6 nexthdr icmpv6 accept\n        iifname \"eth0\" meta l4proto ipv6-icmp accept\n\n        # --- OpenVPN (UDP 1194), any source, IPv4 + IPv6 ---\n        iifname \"eth0\" ip daddr 198.51.100.10 udp dport 1194 accept\n        iifname \"eth0\" ip6 daddr 2001:db8:a::10 udp dport 1194 accept\n\n        # --- DNS (UDP and TCP 53), any source, IPv4 + IPv6 ---\n        iifname \"eth0\" ip daddr 198.51.100.10 udp dport 53 accept\n        iifname \"eth0\" ip daddr 198.51.100.10 tcp dport 53 accept\n        iifname \"eth0\" ip6 daddr 2001:db8:a::10 udp dport 53 accept\n        iifname \"eth0\" ip6 daddr 2001:db8:a::10 tcp dport 53 accept\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n### Apply it\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo nft list ruleset        # verify\n```\n\n**Warning:** `flush ruleset` deletes *all* existing nftables rules, including tables created by Docker, UFW, firewalld, etc. If you have other rules you want to keep, remove that line and merge the table instead (and make sure no other tool's rules conflict). Also disable any other firewall manager (e.g. `ufw`, `firewalld`) so it doesn't overwrite this configuration.\n\n### Notes\n\n- **Default-deny input:** anything not explicitly accepted above is dropped, on every interface. The service rules are limited to `eth0`; drop the `iifname \"eth0\"` match if you also want those services reachable on other interfaces.\n- **ICMPv6:** allowing all of it (not just echo-request) is deliberate \u2014 IPv6 neighbor discovery and PMTU messages are mandatory, and blocking them breaks IPv6 connectivity.\n- **Forwarding:** the `forward` chain drops all routed traffic, since this is a server, not a router. If OpenVPN clients are supposed to reach networks behind this host, you must add explicit `forward` accept rules.\n- **DHCP:** the addresses you gave are static, so no DHCP rules are included. If the host actually uses DHCP/DHCPv6, add:\n  ```nft\n  iifname \"eth0\" udp sport 67 udp dport 68 accept     # DHCPv4 client\n  iifname \"eth0\" udp sport 547 udp dport 546 accept   # DHCPv6 client\n  ```\n- **Persistence:** on systemd hosts, enable `nftables.service` and keep the file at `/etc/nftables.conf`; otherwise save with `sudo nft list ruleset > /etc/nftables.conf`.\n- **Testing:** `sudo nft monitor trace` shows which rule drops a given packet; `sudo nft list ruleset` shows the active rules with counters if you add `counter` to them.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 309,
+  "out": 4854
+ },
+ "latency_s": 439.99,
+ "ts": "2026-11-21T00:35:08"
+}

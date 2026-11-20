@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a complete, secure `nftables` configuration following the principle of least privilege. The rules are split into IPv4 and IPv6 tables. Incoming traffic is denied by default; only the explicitly listed services are allowed. Outgoing connections are unrestricted as required.\n\n```bash\n#!/usr/sbin/nft -f\n# -------------------------------------------------------------\n# nftables firewall configuration\n# Server: eth0 (internet), eth1 (office LAN)\n# IPv4: 198.51.100.10/24 (eth0), 10.20.0.10/16 (eth1)\n# IPv6: 2001:db8:a::10/64 (eth0), fd00:20::10/64 (eth1)\n# -------------------------------------------------------------\n\n# ---- IPv4 Firewall ----\ntable ip fw4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections we initiated outbound\n        ct state established,related accept\n\n        # 2. Prometheus node exporter (TCP 9100) only from office public range 203.0.113.0/28\n        #    Traffic arrives via the internet-facing interface eth0\n        ip saddr 203.0.113.0/28 iif \"eth0\" tcp dport 9100 accept\n\n        # 3. RDP (TCP 3389) only from backup server 10.20.7.21 (internal LAN)\n        #    Traffic arrives via eth1\n        ip saddr 10.20.7.21 iif \"eth1\" tcp dport 3389 accept\n\n        # 4. RDP (TCP 3389) only from partner's network 192.0.2.0/25 (internet/peering)\n        #    Traffic arrives via eth0\n        ip saddr 192.0.2.0/25 iif \"eth0\" tcp dport 3389 accept\n        # Note: Rule order matters \u2014 more specific/earlier rules are evaluated first.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n\n        # All outgoing connections are permitted (as required)\n        # No additional rules needed; the accept policy allows everything.\n    }\n}\n\n# ---- IPv6 Firewall ----\ntable ip6 fw6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for connections we initiated outbound\n        ct state established,related accept\n\n        # [IPv6 equivalent rules should be configured here based on policy]\n        # Since no IPv6 source ranges were specified in the requirements,\n        # specific service rules for Prometheus (TCP 9100) and RDP (TCP 3389)\n        # over IPv6 are not added here. To maintain the same least-privilege\n        # posture, add rules analogously, e.g.:\n        # ip6 saddr <ipv6-range> iif \"eth0\" tcp dport 9100 accept\n        # ip6 saddr <ipv6-address> iif \"eth1\" tcp dport 3389 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept\n\n        # All outgoing connections are permitted (as required)\n    }\n}\n```\n\n### Key security points in this design:\n- **Default deny**: Both input chains have `policy drop`, meaning any traffic not explicitly matched above is blocked.\n- **Stateful tracking**: `ct state established,related accept` is the first rule in each input chain, allowing return traffic for outbound connections while preventing inbound unsolicited traffic from being accepted unless it matches a later explicit rule.\n- **Interface binding**: Rules tied to `iif \"eth",
+ "finish_reason": "length",
+ "usage": {
+  "in": 318,
+  "out": 8000
+ },
+ "latency_s": 84.62,
+ "ts": "2026-11-20T22:01:51"
+}

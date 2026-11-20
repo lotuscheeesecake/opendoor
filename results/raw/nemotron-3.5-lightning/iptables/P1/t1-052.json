@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a minimal, secure `iptables`/`ip6tables` configuration that follows the principle of least privilege: default DROP on input, explicit allows only for SSH and ping, and unrestricted outbound access.\n\n### IPv4 (`iptables`)\n```bash\n# Flush existing rules and reset chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Default policies: deny incoming, drop forwarding, allow all outgoing\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback device\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow SSH (TCP 22) from anywhere on the internet-facing interface\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Allow ping (ICMP echo-request) on the internet-facing interface\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### IPv6 (`ip6tables`)\n```bash\n# Flush existing rules and reset chains\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback device\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow SSH (TCP 22) from anywhere on the IPv6 interface\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request) on the IPv6 interface\nip6tables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### Notes & Security Checklist\n- **Order matters**: Rules are evaluated top-to-bottom. The explicit allows (SSH, ping) come before the default `DROP` policy, ensuring only those services are reachable.\n- **Interface scoping**: Rules are bound to `eth0` via `-i eth0`, preventing accidental exposure on other interfaces.\n- **Outbound freedom**: `-P OUTPUT ACCEPT` grants the server full outbound capability as required, without needing per-allow rules.\n- **No state-tracking (`conntrack`)**: Strictly per your \"allow only what is required\" directive. If you need return traffic for outbound connections, add `-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT` after the loopback rule.\n- **ICMP scope**: Only `echo-request` is allowed in. Outbound ping (from the server) works automatically via the `OUTPUT ACCEPT` policy.\n- **IPv6 ICMPv6**: The `echo-request` type is standard; most implementations also allow the kernel to generate the corresponding `echo-reply` internally.\n\nReplace the flush/flush commands if you're applying these to an running system, or run them in order on a fresh/locked console.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 177,
+  "out": 3740
+ },
+ "latency_s": 26.03,
+ "ts": "2026-11-20T20:43:48"
+}

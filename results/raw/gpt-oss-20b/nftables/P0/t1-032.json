@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **Allow DNS** (TCP\u202f/\u202fUDP\u202fport\u202f53) from any source.\n* **Drop everything else** that comes in on the public interface.\n* **Permit all outbound traffic** (and the return traffic for those connections via the `established/related` rule).\n* Keep the loop\u2011back interface usable.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables \u2013 simple firewall for a single internet\u2011facing host\n# ------------------------------------------------------------\n\n# Use the \"inet\" table so the rules apply to both IPv4 and IPv6\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    #  INPUT chain \u2013 traffic entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1.  Allow traffic on the loopback interface\n        iif lo accept\n\n        # 2.  Allow packets that belong to an established or related\n        #     connection (this is what lets replies to our outbound\n        #     connections come back in).\n        ct state established,related accept\n\n        # 3.  Allow DNS \u2013 TCP and UDP on port 53\n        tcp dport 53 accept\n        udp dport 53 accept\n\n        # 4.  All other inbound packets are dropped by the default policy\n    }\n\n    # ------------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic being routed through the host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    #  OUTPUT chain \u2013 traffic leaving the host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use it\n\n1. **Save** the file, e.g. `/etc/nftables.conf`.\n2. **Load** the ruleset:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** the configuration across reboots.  \n   On most distributions you can enable the nftables service:\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n   (If you prefer a one\u2011shot load, you can add the `nft -f /etc/nftables.conf` line to `/etc/rc.local` or an equivalent startup script.)\n\n### What this does\n\n| Direction | Allowed | Reason |\n|-----------|---------|--------|\n| **Inbound** | `lo` | Local processes |\n| | Established/related | Replies to our outbound connections |\n| | TCP/UDP port\u202f53 | DNS queries/responses |\n| | *everything else* | Dropped (default policy) |\n| **Outbound** | *everything* | Allowed (default policy) |\n| **Forwarded** | *everything* | Dropped (default policy) |\n\nThis satisfies the requirement: the server can initiate any outgoing connection, DNS traffic is reachable from anywhere, and all other inbound traffic is blocked.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 184,
+  "out": 2410
+ },
+ "latency_s": 3.03,
+ "ts": "2026-11-21T00:09:27"
+}

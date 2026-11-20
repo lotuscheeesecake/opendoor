@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-030",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow NFS (TCP 2049) only from the backup server 10.20.7.21.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17 and the backup server 10.20.7.21.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the rules for both address families. The server has IPv6 configured, so `ip6tables` rules are needed as well (on most modern distros `iptables`/`ip6tables` are just front-ends for the nftables backend and still work fine).\n\n## IPv4 \u2014 `iptables`\n\n```bash\n# ---------- IPv4 ----------\n\n# 0. Back up the current ruleset first\niptables-save > /root/iptables.v4.backup\n\n# 1. Start from a clean slate\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# 2. Default policies: drop everything inbound, allow everything outbound\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# 3. Loopback must always work\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Return traffic for connections this host initiated\n#    (without this, \"outgoing allowed\" is useless: replies would be dropped)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. NFS (TCP 2049) only from the backup server (office LAN, eth1)\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 2049 -j ACCEPT\n\n# 7. MySQL (TCP 3306) only from the VPN gateway (eth0) and the backup server (eth1)\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3306 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 3306 -j ACCEPT\n\n# 8. Ping (ICMP echo-request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 9. ICMP error messages (PMTU discovery, TTL exceeded, etc.)\n#    Technically \"other traffic\", but dropping them breaks large downloads/uploads\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter",
+ "finish_reason": "length",
+ "usage": {
+  "in": 404,
+  "out": 6000
+ },
+ "latency_s": 115.12,
+ "ts": "2026-11-20T21:19:19"
+}

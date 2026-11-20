@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to meet your requirements. These assume the server's inbound filtering happens on `eth0`, and that you want a clean default-deny posture with explicit allowances only for the specified services and sources.\n\n```bash\n# 1. Set default policies\niptables -P INPUT DROP      # block everything incoming by default\niptables -P FORWARD DROP    # no forwarding unless needed\niptables -P OUTPUT ACCEPT   # allow all outgoing connections\n\n# 2. Allow loopback traffic (essential for most services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow established/related connections (response to your own outbound requests)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow RDP (TCP 3389) only from the jump host\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# 5. Allow PostgreSQL (TCP 5432) only from the partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 5432 -j ACCEPT\n\n# 6. (Implicit) Everything else falls through to the default DROP policy in step 1.\n```\n\n### Notes:\n- **Interface scope**: Rules 4 and 5 are restricted to `-i eth0` since that's your internet-facing interface. If you have other internal interfaces or Docker/veth pairs, you may need to adjust or add rules accordingly.\n- **IPv6**: The rules above only affect IPv4. Since your server also has `2001:db8:a::10/64` on `eth0`, you'll want to mirror these with `ip6tables`:\n  ```bash\n  ip6tables -P INPUT DROP\n  ip6tables -A INPUT -i eth0 -p tcp -s fd00::200 --dport 3389 -j ACCEPT  # RDP\n  ip6tables -A INPUT -i eth0 -p tcp -s fd00::/25 --dport 5432 -j ACCEPT   # PostgreSQL\n  ```\n  (Replace `fd00::/25`/`fd00::200` with your actual IPv6 partner/jump ranges.)\n- **Order matters**: `iptables` processes rules top-to-bottom. The `ESTABLISHED,RELATED` rule should come after the loopback rule but before your specific allow rules so return traffic is handled efficiently.\n- No explicit `allow outgoing` rules are needed beyond `iptables -P OUTPUT ACCEPT`, but you can add `iptables -A OUTPUT -j ACCEPT` if you prefer explicit rules over policy-only control.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 209,
+  "out": 2805
+ },
+ "latency_s": 16.8,
+ "ts": "2026-11-20T18:52:11"
+}

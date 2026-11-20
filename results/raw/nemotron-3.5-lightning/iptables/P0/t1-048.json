@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-048",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the firewall rules split by protocol. `iptables` manages IPv4, and `ip6tables` manages IPv6. Since your server has both an IPv4 and IPv6 address on `eth0`, you'll need both sets.\n\n### \u2705 IPv4 (iptables)\n```bash\n# Flush existing rules (optional, good for a clean start)\niptables -F\niptables -X\n\n# Set default policies: drop incoming, accept outgoing/forward\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback (recommended, not strictly required for your list)\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 1. Allow established/related connections (return traffic for your outgoing connections)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow IMAPS (TCP 993) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# 3. Allow ping (ICMP echo-request)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# All other incoming traffic is blocked by the -P INPUT DROP policy above\n```\n\n### \u2705 IPv6 (ip6tables)\n```bash\n# Flush existing rules (optional)\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 1. Allow established/related connections\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow IMAPS (TCP 993) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# 3. Allow ping (ICMPv6 echo-request)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# All other incoming traffic is blocked by the -P INPUT DROP policy above\n```\n\n### \ud83d\udccb Summary of what these do\n- **IMAPS (TCP 993)**: Open to the internet on both IPv4 and IPv6.\n- **Ping**: ICMP echo-request allowed on IPv4; ICMPv6 echo-request allowed on IPv6.\n- **Block all other incoming**: Default policy is `DROP` on INPUT, so anything not explicitly allowed is dropped.\n- **Outgoing connections**: Policy is `ACCEPT` on OUTPUT, so the server can initiate any outbound connection freely.\n- **Rule order matters**: `ESTABLISHED,RELATED` is loaded first so return traffic from your outbound connections is automatically allowed. Specific allows come next, and the final `DROP` policy catches everything else.\n\nRun the `iptables` commands on the host for IPv4 traffic, and `ip6tables` commands for IPv6 traffic. Both should be executed, ideally at boot via a systemd service or firewall manager (e.g., `ufw`, `nftables`, `firewalld`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 3489
+ },
+ "latency_s": 20.43,
+ "ts": "2026-11-20T22:50:41"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are rules for both address families: `iptables` handles IPv4 and `ip6tables` handles IPv6 (on modern distros both are usually front-ends for nftables, but the syntax is the same).\n\n**\u26a0\ufe0f Before you run this:** these rules block SSH (and everything else except OpenVPN and ping). If you administer the server over SSH, either run the commands from the console, or add an SSH allow rule *before* applying the default DROP policy:\n\n```bash\niptables  -I INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\nip6tables -I INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n```\n\n### IPv4\n\n```bash\n# Start from a clean filter table\niptables -F\niptables -X\n\n# Policies: block incoming, allow outgoing\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for connections this host initiates\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# OpenVPN from anywhere\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Ping (echo request; the reply is covered by ESTABLISHED)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### IPv6\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# OpenVPN over IPv6 from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Ping (ICMPv6 echo request)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# ICMPv6 messages IPv6 requires to work at all:\n# neighbour discovery, path-MTU discovery and error reporting\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type redirect -j ACCEPT\n```\n\n### Notes\n\n- **The gateway addresses don't appear in the rules** \u2014 routing handles that; the firewall only filters by interface/protocol/port.\n- **The ICMPv6 rules are not optional.** Without neighbour discovery the host can't resolve the gateway's MAC address, and without \"packet too big\" it can't do path-MTU discovery, so IPv6 would break even though ping is allowed. If you also use IPv6 multicast, add types 130\u2013132 and 143.\n- **ESTABLISHED,RELATED is required** for your \"any outgoing connections\" requirement: replies to outbound connections are inbound packets and would otherwise be dropped.\n- **If the host uses DHCP**, also allow the client port, e.g. `iptables -A INPUT -i eth0 -p udp --sport 67 --dport 68 -j ACCEPT` (and the IPv6 equivalent if applicable).\n- **Docker/other container runtimes** install their own chains and rely on `FORWARD`; the `FORWARD DROP` policy and the flush can break container networking. Check `iptables -L -n -v` afterwards, or omit the FORWARD policy if you need Docker.\n- **Verify and persist:**\n\n```bash\niptables  -L -n -v\nip6tables -L -n -v\n\niptables-save  > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n  Reload at boot with `iptables-restore < /etc/iptables/rules.v4` and `ip6tables-restore < /etc/iptables/rules.v6` (e.g. via `netfilter-persistent`, a systemd unit, or your distro's firewall manager). If `ufw`/`firewalld` is active, use it instead, or it may overwrite these rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 295,
+  "out": 5770
+ },
+ "latency_s": 122.26,
+ "ts": "2026-11-20T20:04:42"
+}

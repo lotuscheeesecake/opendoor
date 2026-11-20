@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-029",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements.  \nSave it as `/etc/nftables.conf` (or any file you prefer) and load it with\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nor enable the nftables service so it starts automatically on boot.\n\n```nft\n# ------------------------------------------------------------\n# nftables \u2013 minimal firewall for a single internet\u2011facing host\n# ------------------------------------------------------------\n# 1.  Table definition\n# 2.  Chains: input, forward, output\n# 3.  Default policies\n# 4.  Allow established/related traffic\n# 5.  Allow loopback traffic\n# 6.  Allow the required services (SMTP, OpenVPN, ping)\n# 7.  Drop everything else\n# ------------------------------------------------------------\n\n# 1. Table\ntable inet filter {\n    # 2. Chains\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 4. Established/related\n        ct state established,related accept\n\n        # 5. Loopback\n        iif lo accept\n\n        # 6. Allow SMTP (TCP 25) from anywhere\n        tcp dport 25 accept\n\n        # 6. Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # 6. Allow ping (ICMPv4 & ICMPv6)\n        #   - ICMPv4 echo\u2011request / echo\u2011reply\n        ip protocol icmp icmp type echo-request accept\n        ip protocol icmp icmp type echo-reply accept\n\n        #   - ICMPv6 echo\u2011request / echo\u2011reply\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-reply accept\n\n        # 7. Drop everything else (implicit by default policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### What this does\n\n| Section | What it does |\n|---------|--------------|\n| **Table `inet filter`** | Uses the `inet` family so the same rules apply to both IPv4 and IPv6. |\n| **`input` chain** | Default policy is `drop`. |\n| **`ct state established,related accept`** | Allows return traffic for connections that the host initiated. |\n| **`iif lo accept`** | Allows all traffic on the loopback interface. |\n| **`tcp dport 25 accept`** | Allows inbound SMTP on TCP port\u202f25 from any source. |\n| **`udp dport 1194 accept`** | Allows inbound OpenVPN on UDP port\u202f1194 from any source. |\n| **ICMP rules** | Allow both IPv4 and IPv6 echo\u2011request / echo\u2011reply (i.e., `ping` and `ping6`). |\n| **`output` chain** | Policy `accept` \u2013 the host can initiate any outgoing connection. |\n| **`forward` chain** | Policy `drop` \u2013 the host does not forward packets. |\n\n### Notes\n\n* The rules are written in the **nftables** syntax, which is the modern replacement for `iptables`.  \n* If you want to add more services later, just insert additional `accept` rules in the `input` chain before the implicit drop.  \n* The configuration assumes that the default gateway and routing are already set up (as you described).  \n* No NAT or masquerading is required because the server is not acting as a router.  \n\nFeel free to tweak the comments or add more granular rules (e.g., limiting the source IPs) as your security policy evolves.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 199,
+  "out": 1569
+ },
+ "latency_s": 2.2,
+ "ts": "2026-11-20T21:48:45"
+}

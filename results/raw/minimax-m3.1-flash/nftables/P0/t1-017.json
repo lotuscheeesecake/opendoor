@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-017",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## nftables configuration\n\nA single `inet` family table covers both IPv4 and IPv6, so the same port rules apply to `198.51.100.10` and `2001:db8:a::10`.\n\n```nft\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Loopback traffic\n        iifname \"lo\" accept\n\n        # Return traffic for connections this server initiates\n        # (needed so outbound connections actually work)\n        ct state established,related accept\n        ct state invalid drop\n\n        # HTTP on TCP 8080, any source, IPv4 + IPv6\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # WireGuard on UDP 51820, any source, IPv4 + IPv6\n        iifname \"eth0\" udp dport 51820 accept\n\n        # ICMPv4 (ping, plus useful error messages such as TTL exceeded)\n        ip protocol icmp accept\n\n        # ICMPv6 (ping, neighbor discovery, packet-too-big, etc.)\n        meta l4proto ipv6-icmp accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Why these details matter\n\n- **`policy drop` on `input`** is what blocks everything not explicitly allowed; `output` is `accept`, so the server can make any outbound connection.\n- **`ct state established,related accept`** is required: without it, the replies to your own outbound connections (SYN\u2011ACKs, data) would be dropped and outbound connections would hang.\n- **ICMPv6 is allowed broadly, not just echo.** IPv6 cannot work properly without neighbor discovery, router solicitation, and \"packet too big\" messages. If you truly want ping\u2011only ICMPv6, use `icmpv6 type { echo-request, echo-reply } accept` instead \u2014 but IPv6 connectivity may then break.\n- **`iifname \"lo\"`** keeps local services (e.g., a local database or agent) working.\n- The rules are matched on the interface and port, so the specific IP addresses and gateways don't need to appear in the ruleset.\n\n### Apply and persist\n\n```bash\n# Apply (test first, keep your current session open)\nnft -f /etc/nftables.conf\n\n# Verify\nnft list ruleset\n\n# Persist across reboots\nsystemctl enable --now nftables\n```\n\nIf this is a dedicated firewall file and you want it to start from a clean slate, add `flush ruleset` as the first line \u2014 but be aware it removes any other tables (e.g., Docker's).\n\n### Important caveats\n\n1. **SSH lockout:** port 22 is not in the allow list, so applying this will cut off SSH access to the server. If you administer it over SSH, add `iifname \"eth0\" tcp dport 22 accept` (or your actual SSH port) *before* applying, or use the server's console.\n2. **WireGuard tunnel interface:** this config only permits the UDP handshake on `eth0`. If you want to accept new connections arriving over the tunnel itself (e.g., SSH from peers), add `iifname \"wg0\" accept`.\n3. **DHCPv6:** if `eth0` obtains its IPv6 address via DHCPv6 rather than statically, add `iifname \"eth0\" udp dport 546 accept`.\n4. **Forwarding:** if this host also routes traffic, add a `forward` chain with `policy drop` (or explicit rules); it is omitted here since the request was about traffic to the server itself.\n5. **Address ranges:** `198.51.100.0/24` and `2001:db8::/32` are documentation/example ranges \u2014 fine for a lab, but they won't route on the public Internet. The rules themselves are unaffected.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 313,
+  "out": 3856
+ },
+ "latency_s": 68.59,
+ "ts": "2026-11-21T00:38:56"
+}

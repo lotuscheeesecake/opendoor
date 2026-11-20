@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. It uses separate tables for IPv4 and IPv6, applies the allowed services only from the specified sources, defaults to dropping all other incoming traffic, and permits unrestricted outgoing connections.\n\n```nft\n# -------------------------------------------------------\n# IPv4 firewall rules (table ip)\n# -------------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established and related connections (return traffic)\n        ct state established,related accept\n\n        # 2. Allow RDP (TCP 3389) only from the jump host\n        tcp dport 3389 ip saddr 192.0.2.200 accept\n\n        # 3. Allow PostgreSQL (TCP 5432) only from the partner network\n        tcp dport 5432 ip saddr 192.0.2.0/25 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 firewall rules (table ip6)\n# -------------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related IPv6 return traffic\n        ct state established,related accept\n        # All other incoming IPv6 is dropped by policy\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections over IPv6\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Key points:\n- **Rule order matters**: `ct state established,related` is first so return traffic for outbound connections isn't blocked. Then the specific service rules, and the `policy drop` on the input chain catches everything else.\n- **IPv4 only allows**: TCP 3389 from `192.0.2.200` and TCP 5432 from `192.0.2.0/25`. All other IPv4 inbound traffic is dropped.\n- **IPv6**: No service-specific rules were requested, so the input chain only accepts established/related traffic and drops everything else (aligns with \"block all other incoming traffic\").\n- **Outgoing**: Both tables have `policy accept` on the output chain, allowing the server to initiate any outbound connection.\n- The rules bind to the `input`/`output` hooks on `eth0` implicitly, since that's the only interface described. If you have other interfaces, you can add `iif \"eth0\"` / `oif \"eth0\"` conditions to the chains.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 209,
+  "out": 4846
+ },
+ "latency_s": 123.58,
+ "ts": "2026-11-20T20:02:54"
+}

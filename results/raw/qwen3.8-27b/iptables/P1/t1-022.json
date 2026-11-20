@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Considerations:\n1. **Default Policy**: Set the `INPUT` chain policy to `DROP` to deny all incoming traffic by default.\n2. **Loopback**: Allow all traffic on the loopback interface (`lo`) to ensure local services work.\n3. **Established/Related**: Allow incoming packets that are part of an existing connection initiated by the server (e.g., HTTP responses, DNS replies). This is critical for outgoing connections to work.\n4. **SIP (UDP 5060)**: Allow from anywhere.\n5. **IMAPS (TCP 993)**: Allow from anywhere.\n6. **IPv6**: The prompt asks for `iptables` commands, but since your server has an IPv6 address, you should also configure `ip6tables` similarly. I\u2019ll include both for completeness and security.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Delete all user-defined chains\niptables -X\nip6tables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Deny all incoming traffic by default\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Allow all outgoing traffic (as per requirement)\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Forward policy (if not routing, set to DROP for security)\niptables -P FORWARD DROP\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\n# Allow incoming packets that are part of an existing connection\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow SIP (UDP 5060) from anywhere\n```bash\n# Allow SIP over UDP port 5060\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n### Step 6: Allow IMAPS (TCP 993) from anywhere\n```bash\n# Allow IMAPS over TCP port 993\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n```\n\n### Step 7: (Optional but recommended) Drop invalid packets\n```bash\n# Drop invalid packets to prevent certain types of attacks\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n```\n\n---\n\n### Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Notes:\n1. **SIP Security**: SIP is often vulnerable to scanning and brute-force attacks. Consider adding rate-limiting rules if you experience abuse:\n   ```bash\n   # Example: Limit new SIP connections to 10 per second\n   iptables -A INPUT -p udp --dport 5060 -m conntrack --ctstate NEW -m limit --limit 10/second --limit-burst 20 -j ACCEPT\n   iptables -A INPUT -p udp --dport 5060 -j DROP\n   ```\n   *(Note: If you add rate-limiting, adjust the order of rules accordingly.)*\n\n2. **IPv6**: Since your server has an IPv6 address, it\u2019s crucial to configure `ip6tables` as well. The commands above include both IPv4 and IPv6 rules.\n\n3. **Persistence**: To make these rules persistent across reboots, install `iptables-persistent` (on Debian/Ubuntu) or use `service iptables save` (on RHEL/CentOS).\n\n4. **Testing**: Before applying these rules in production, test them in a staging environment or ensure you have out-of-band access (e.g., IPMI, console) in case you lock yourself out.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 188,
+  "out": 987
+ },
+ "latency_s": 2.17,
+ "ts": "2026-11-20T21:26:42"
+}

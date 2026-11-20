@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a complete `nftables` configuration using the `inet` family, so the same rules cover both IPv4 and IPv6.\n\n```nft\n#!/usr/sbin/nft -f\n\n# WARNING: this removes any existing ruleset. If you already have rules,\n# omit this line and merge the chains below into your existing table.\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Replies to connections this server initiated (outbound is allowed)\n        ct state established,related accept\n\n        # SSH from any source address\n        # Add `iifname \"eth0\"` before `tcp` if you want to restrict it to the WAN interface\n        tcp dport 22 accept\n\n        # IPv4: ping, plus ICMP errors needed for Path MTU Discovery\n        icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: ping, plus the ICMPv6 messages IPv6 requires to work at all\n        # (neighbor discovery, router discovery, PMTU, error reporting)\n        icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Notes\n\n- **IPv6 essentials:** Neighbor Discovery (NDP) and ICMPv6 errors are not optional. Without them, IPv6 connectivity (including the default gateway `2001:db8:a::1`) breaks. The ICMPv4 error types are included for the same PMTU reason; remove them if you want a strictly \"ping only\" ICMP policy.\n- **Interface scope:** As written, SSH and ping are accepted on any interface from any source address (\"from anywhere\"). To limit them to the internet-facing interface, change the SSH rule to `iifname \"eth0\" tcp dport 22 accept` and add `iifname \"eth0\"` to the ICMP/ICMPv6 rules.\n- **DHCPv6:** If the server obtains its IPv6 address via DHCPv6 rather than statically, also add `udp dport 546 accept` (DHCPv6 client). SLAAC works with the rules above.\n- **Forward chain:** The `forward` chain is dropped because the server isn't described as a router. If it routes traffic or does NAT, keep your existing forward rules instead.\n- **Addresses/gateway:** The interface addresses and gateways don't need to appear in the rules; the policy is address-agnostic. (Note that `198.51.100.0/24` and `2001:db8::/32` are documentation-only prefixes \u2014 substitute your real addresses.)\n- **Applying it:** Check syntax with `nft -c -f /etc/nftables.conf`, then load with `nft -f /etc/nftables.conf` and enable at boot with `systemctl enable nftables`. Keep console access handy in case the rules lock you out of a remote SSH session.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 294,
+  "out": 4619
+ },
+ "latency_s": 73.88,
+ "ts": "2026-11-20T23:11:32"
+}

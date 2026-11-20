@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-042",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, working `nftables` configuration that meets all your requirements. It uses separate tables for IPv4 and IPv6, filters only on the `eth0` interface, allows the two specified services, tracks connection state so outgoing work returns properly, and drops everything else incoming. Outgoing traffic is unrestricted.\n\n```nft\n#!/usr/sbin/nft -f\n\n# nftables configuration \u2013 internet-facing server (eth0)\n# ---------------------------------------------------------\n# IPv4 table\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy accept;\n\n        # Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # OpenVPN over UDP\n        iif \"eth0\" udp dport 1194 accept\n\n        # MQTT over TLS\n        iif \"eth0\" tcp dport 8883 accept\n\n        # Everything else incoming \u2192 drop\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# IPv6 table\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy accept;\n\n        # Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # OpenVPN over UDP\n        iif \"eth0\" udp dport 1194 accept\n\n        # MQTT over TLS\n        iif \"eth0\" tcp dport 8883 accept\n\n        # Everything else incoming \u2192 drop\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n- **`iif \"eth0\"`** \u2013 rules only apply to packets arriving on the internet-facing interface.\n- **`ct state established,related accept`** \u2013 permits the return traffic required for any outbound connection the server initiates (essential for \"server may make any outgoing connections\").\n- **`udp dport 1194 accept`** / **`tcp dport 8883 accept`** \u2013 your two allowed services, from any source.\n- **`drop`** (last rule in input) \u2013 blocks all other incoming traffic.\n- **`policy accept` on input** combined with the explicit `drop` at the end ensures that if no rule matches, the packet is dropped.\n- **`policy drop` on forward** \u2013 since this is a single server without routing/NAT needs, forward is safely dropped.\n- **`policy accept` on output** \u2013 the server can initiate any outbound connection without restriction.\n\nPlace this file at `/etc/nftables.conf` and reload with `nft -f /etc/nftables.conf` (or `systemctl restart nftables`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 3779
+ },
+ "latency_s": 19.41,
+ "ts": "2026-11-21T00:09:31"
+}

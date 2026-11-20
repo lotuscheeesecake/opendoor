@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "## Important: IPv4 and IPv6 need separate tools\n\n`iptables` only handles IPv4. Since this host also has an IPv6 address, you need `ip6tables` as well (on modern distros both are front-ends to nftables, so the syntax is the same).\n\n## IPv4 rules (`iptables`)\n\n```bash\n# Flush existing filter rules\niptables -F\niptables -X\n\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow return traffic for connections the server initiates\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# SIP (UDP 5060) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IMAPS (TCP 993) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# Default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n```\n\n## IPv6 rules (`ip6tables`)\n\n```bash\nip6tables -F\nip6tables -X\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n`-i eth0` with no source restriction means \"any source address arriving on the internet-facing interface.\"\n\n## Caveats you should not skip\n\n**1. ICMP/ICMPv6 \u2014 \"block everything else\" breaks IPv6 entirely.**\nNeighbor Discovery (ICMPv6 types 133\u2013137) is mandatory for IPv6 to work at all; without it the interface never gets a usable address or route. ICMPv4 \"fragmentation needed\" is needed for correct PMTU. If you want a literal \"nothing else in,\" the rules above are correct \u2014 but the IPv6 address will be non-functional. Recommended additions:\n\n```bash\n# IPv6: NDP + PMTU/error messages (strongly recommended)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 133 -j ACCEPT  # router solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 134 -j ACCEPT  # router advertisement\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 135 -j ACCEPT  # neighbor solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 136 -j ACCEPT  # neighbor advertisement\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 137 -j ACCEPT  # redirect\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 1  -j ACCEPT  # destination unreachable\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 2  -j ACCEPT  # packet too big (PMTU)\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 3  -j ACCEPT  # time exceeded\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 4  -j ACCEPT  # parameter problem\n\n# IPv4: PMTU / diagnostics (optional but useful)\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n**2. Don't lock yourself out.** If you administer this box over SSH, the flush will drop your session. Run the commands from the console, or add an SSH rule *before* flushing:\n\n```bash\niptables -I INPUT 1 -i eth0 -p tcp --dport 22 -j ACCEPT\nip6tables -I INPUT 1 -i eth0 -p tcp --dport 22 -j ACCEPT\n```\n\n**3. SIP over TCP/TLS.** You asked only for UDP 5060. Many SIP deployments also use TCP 5060 and TLS on 5061; add them if your clients need them:\n\n```bash\niptables -A INPUT -i eth0 -p tcp --dport 5060 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 5061 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 5060 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 5061 -j ACCEPT\n```\n\n**4. Make it persistent** (otherwise the rules vanish on reboot):\n\n```bash\napt install iptables-persistent        # Debian/Ubuntu, answers on install\n# or\nyum install iptables-services          # RHEL/CentOS\n\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n**5. Verify:**\n\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 302,
+  "out": 3950
+ },
+ "latency_s": 46.4,
+ "ts": "2026-11-20T18:40:19"
+}

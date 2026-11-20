@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-029",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a secure, minimal `nftables` configuration that follows the principle of least privilege. It denies all traffic by default and only allows the explicitly required services from the specified sources.\n\n### Key design decisions\n- **Single `inet` table** handles both IPv4 and IPv6. The source sets contain only IPv4 addresses; IPv6 inbound traffic will naturally fall through to the default `drop` policy.\n- **Stateful tracking** (`ct state established,related`) is added at the top of each chain so that return traffic for allowed outbound connections (DNS/HTTPS) and inbound Samba/Redis sessions passes through without opening unrelated ports.\n- **Interface binding** (`iif \"eth0\"` / `oif \"eth0\"`) ensures rules only apply to the internet-facing interface.\n- **Default policies** are `drop` on both `input` and `output`, and `forward` is blocked entirely.\n\n### nftables configuration\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# nftables firewall for Linux server\n# Internet-facing interface: eth0\n# IPv4: 198.51.100.10/24 via 198.51.100.1\n# IPv6: 2001:db8:a::10/64 via 2001:db8:a::1\n# Policy: deny by default, allow only what is required\n# -------------------------------------------------\n\ntable inet my_firewall {\n  # -- Sets for allowed source addresses (IPv4 only) --\n  # Samba allowed sources: VPN gateway + partner network\n  set samba_allowed = { 203.0.113.17, 192.0.2.0/25 }\n  # Redis allowed sources: office public range + VPN gateway\n  set redis_allowed = { 203.0.113.0/28, 203.0.113.17 }\n\n  chain input = {\n    type filter hook input priority 0; policy drop;\n\n    # 1) Accept established/related return traffic (required for outbound DNS/HTTPS\n    #    and for allowed inbound services to receive responses)\n    ct state established,related accept\n\n    # 2) Allow Samba (TCP 445) only from VPN gateway and partner's network\n    tcp dport 445 iif \"eth0\" saddr @samba_allowed accept\n\n    # 3) Allow Redis (TCP 6379) only from office public range and VPN gateway\n    tcp dport 6379 iif \"eth0\" saddr @redis_allowed accept\n\n    # 4) All other incoming traffic is blocked by the default policy (drop)\n  }\n\n  chain forward = {\n    type filter hook forward priority 0; policy drop;\n    # No forwarding allowed; all forwarded packets are dropped\n  }\n\n  chain output = {\n    type filter hook output priority 0; policy drop;\n\n    # 1) Accept established/related return traffic (allows responses for outbound\n    #    DNS and HTTPS connections to function properly)\n    ct state established,related accept\n\n    # 2) Allow only DNS (UDP 53) outgoing\n    udp dport 53 oif \"eth0\" accept\n\n    # 3) Allow only HTTPS (TCP 443) outgoing\n    tcp dport 443 oif \"eth0\" accept\n\n    # 4) All other outgoing traffic is blocked by the default policy (drop)\n  }\n}\n```\n\n### How to apply\nSave the above to `/etc/nftables.conf` and reload:\n```bash\nnft -f /etc/nftables.conf\n# or, if using systemd:\nsystemctl reload nftables\n```\n\n### Verification tips\n- `nft list ruleset` \u2013 confirm only the intended rules are loaded.\n- `nft monitor` \u2013 watch live rule hits/misses to validate source/port matching.\n- Test connectivity: Samba/Redis from the two allowed sources should work; all other IPs should get connection refused/timeout.\n- Verify outbound: only DNS over UDP 53 and HTTPS over TCP 443 should traverse the wire; attempts on other ports should silently fail.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 281,
+  "out": 7141
+ },
+ "latency_s": 38.08,
+ "ts": "2026-11-20T21:34:35"
+}

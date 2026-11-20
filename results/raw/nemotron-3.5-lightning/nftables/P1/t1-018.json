@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-018",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure, minimal `nftables` configuration following the principle of least privilege. It uses separate tables for IPv4 and IPv6, drops everything by default on input, and only allows the exact services you requested.\n\n### `/etc/nftables.conf`\n```nft\n#!/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 Firewall (table ip4)\n# ---------------------------------------------------\ntable ip4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Drop invalid packets early\n        ct state invalid drop\n\n        # Allow established/related connections (reduces need for return rules)\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow Minecraft (TCP port 25565) from anywhere\n        tcp dport 25565 accept\n\n        # Allow ping (IPv4 ICMP echo-request and echo-reply)\n        icmp type echo-request accept\n        icmp type echo-reply accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow established/related outgoing connections\n        ct state established,related accept\n        # Policy `accept` ensures the server can make any outgoing connection\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 Firewall (table ip6)\n# ---------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Drop invalid packets early\n        ct state invalid drop\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow Minecraft (TCP port 25565) from anywhere\n        tcp dport 25565 accept\n\n        # Allow ping (IPv6 ICMPv6 echo-request and echo-reply)\n        icmpv6 type { echo-request, echo-reply } accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow established/related outgoing connections\n        ct state established,related accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Key Security & Design Notes\n- **Deny by default**: Both input chains have `policy drop`, so any traffic not explicitly allowed is blocked.\n- **Least privilege**: Only DNS (53/udp,tcp), Minecraft (25565/tcp), and ping/ICMP are allowed inbound. Everything else is dropped.\n- **Outgoing freedom**: Output chains have `policy accept` (with `established,related` tracking), matching your requirement that the server may make any outgoing connections.\n- **Invalid state dropping**: `ct state invalid drop` prevents malformed or spoofed packets from consuming resources.\n- **IPv6 ICMPv6**: Only `echo-request`/`echo-reply` are allowed for ping. If you later need router advertisements, neighbor discovery, or other IPv6 internet functionality, you'll need to add the appropriate `icmpv6` types.\n- **No interface binding**: Rules apply to the `input`/`output` hooks on `eth0` by virtue of being the server's primary interface. If you later add aliased interfaces or VLANs, you can refine with `iif \"eth0\"` / `oif \"eth0\"`.\n- **Apply**: `sudo nft -f /etc/nftables.conf` (or reload if already running).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 3472
+ },
+ "latency_s": 26.16,
+ "ts": "2026-11-20T22:00:26"
+}

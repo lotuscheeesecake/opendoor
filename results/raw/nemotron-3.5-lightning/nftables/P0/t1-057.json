@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-057",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete, minimal `nftables` configuration that meets all your requirements. It uses a single `inet` table so both IPv4 and IPv6 rules are handled together, with the default policies ensuring only the specified services are reachable.\n\n```nft\n#!/usr/sbin/nft -f\n# nftables firewall for Linux server\n# ---------------------------------\n# Tables\ntable inet filter {\n    # ---------- Input chain (incoming traffic) ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic for connections the server started outbound\n        ct state established,related accept\n\n        # 2. Allow IPv4 ICMP echo-request (ping)\n        ip protocol icmp icmp type echo-request accept\n\n        # 3. Allow IPv6 ICMPv6 echo-request (ping)\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # 4. Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # 5. Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # All other incoming packets are dropped by the default policy\n    }\n\n    # ---------- Forward chain (not used, drop everything) ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- Output chain (outgoing traffic) ----------\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing connections (as required)\n        # policy accept on this chain already permits any outbound traffic\n    }\n}\n```\n\n### How it works\n| Requirement | How it's handled |\n|-------------|------------------|\n| **HTTPS (TCP 443) from anywhere** | `tcp dport 443 accept` in the input chain |\n| **IMAPS (TCP 993) from anywhere** | `tcp dport 993 accept` in the input chain |\n| **Allow ping** | Both IPv4 (`icmp type echo-request`) and IPv6 (`icmpv6 type echo-request`) are accepted |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain catches everything not explicitly accepted |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain lets all outbound traffic pass without restriction |\n\n### To apply\nSave the above to `/etc/nftables.conf` (or any path you prefer) and load it:\n```bash\nnft -f /etc/nftables.conf\n# or, if using systemd:\nsystemctl restart nftables\n```\n\n### Notes\n- The `ct state established,related accept` rule is best practice: it allows return traffic for any outbound connection the server initiates, even though your output policy is already permissive.\n- The rule order matters: `established,related` must come before the service-specific rules so return packets are accepted early.\n- No source/destination IP restrictions are needed since the rules say \"from anywhere.\" If you later need to restrict to specific subnets, you can add `saddr` or `daddr` expressions.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 169,
+  "out": 2811
+ },
+ "latency_s": 17.58,
+ "ts": "2026-11-21T00:11:23"
+}

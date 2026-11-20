@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-073",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) commands to meet your requirements. These rules assume a fresh state, use the `eth1` interface for all internal/office traffic, and rely on the default `DROP` policies to block everything not explicitly allowed.\n\n```bash\n# -------------------------------------------------\n# 1. Reset existing rules & set default policies\n# -------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Drop everything by default\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# -------------------------------------------------\n# 2. Allow established/related connections (stateful)\n# -------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 3. Incoming rules (INPUT)\n# -------------------------------------------------\n# Elasticsearch (TCP 9200) only from office LAN 10.20.0.0/16\niptables -A INPUT -i eth1 -p tcp -s 10.20.0.0/16 --dport 9200 -j ACCEPT\n\n# NFS (TCP 2049) only from admin network 10.20.5.0/24\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 2049 -j ACCEPT\n\n# -------------------------------------------------\n# 4. Outgoing rules (OUTPUT)\n# -------------------------------------------------\n# DNS (UDP and TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# HTTP (TCP 80) and HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# -------------------------------------------------\n# 5. (Optional) Save rules so they survive a reboot\n# -------------------------------------------------\n# On Debian/Ubuntu:   sudo iptables-save | sudo tee /etc/iptables/rules.v4\n# On RHEL/CentOS:    sudo service iptables save   or   sudo iptables-save > /etc/sysconfig/iptables\n```\n\n### Notes:\n- **Interface**: All inbound rules are tied to `eth1` (your office LAN). If your admin network `10.20.5.0/24` could arrive via `eth0`, remove the `-i eth1` constraint, but based on your topology, `eth1` is correct.\n- **IPv6**: The rules above are IPv4 only. Since your server also has IPv6 addresses on `eth0` and `eth1`, you'll need analogous `ip6tables` rules if you want the same restrictions for IPv6 traffic.\n- **Rule order**: The `ESTABLISHED,RELATED` rules are placed early so return traffic for outbound requests (like your allowed DNS/HTTP/NTP out) is automatically permitted. The specific service rules follow, and the default `DROP` policies catch everything else.\n- **Persistence**: Remember to save the rules with your distro's mechanism (`iptables-save` + `netfilter-persistent`, `iptables-service`, etc.) so they aren't lost on reboot.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 301,
+  "out": 4920
+ },
+ "latency_s": 35.15,
+ "ts": "2026-11-20T23:30:00"
+}

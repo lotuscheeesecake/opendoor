@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables`/`ip6tables` commands to meet your requirements. These rules assume the two utilities are available (standard on most Linux distros): `iptables` for IPv4 and `ip6tables` for IPv6.\n\n### \u2705 IPv4 Rules (`iptables`)\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# Set default policies\niptables -P INPUT DROP      # Block all incoming by default\niptables -P FORWARD DROP    # Disable routing/forwarding\niptables -P OUTPUT ACCEPT   # Allow all outgoing connections\n\n# Allow loopback traffic (optional but recommended)\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (return traffic for your own outbound requests)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH (TCP 22) from anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n### \u2705 IPv6 Rules (`ip6tables`)\n```bash\n# Flush existing rules and chains\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH (TCP 22) from anywhere\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Allow MQTT over TLS (TCP 8883) from anywhere\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n### \ud83d\udccb Rules Summary\n| Rule | Protocol | Port | Source | Action |\n|------|----------|------|--------|--------|\n| Allow SSH | TCP | 22 | Anywhere (`::` / `0.0.0.0`) | ACCEPT |\n| Allow MQTT-TLS | TCP | 8883 | Anywhere | ACCEPT |\n| All other incoming | \u2014 | \u2014 | \u2014 | DROP (default policy) |\n| Outgoing | \u2014 | \u2014 | \u2014 | ACCEPT (default policy) |\n| Established/Related | \u2014 | \u2014 | \u2014 | ACCEPT (returns your outbound traffic) |\n\n### \ud83d\udca1 Notes\n- **`iptables`** only handles IPv4. **`ip6tables`** only handles IPv6. Both must be applied if you want firewalling on both address families.\n- The default `DROP` policy on `INPUT` ensures \"block all other incoming traffic.\"\n- `OUTPUT ACCEPT` ensures the server can make any outgoing connections without restriction.\n- If you want the rules to apply **only** on `eth0`, add `-i eth0` to each INPUT rule (e.g., `iptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT`). Just note that this would block established/related traffic coming in on other interfaces (e.g., VPN, docker, etc.).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 166,
+  "out": 3028
+ },
+ "latency_s": 17.35,
+ "ts": "2026-11-20T18:51:54"
+}

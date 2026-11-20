@@ -1,0 +1,25 @@
+{
+ "model": "minimax-m3.1-flash",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-004",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17 and our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "## Design summary\n\n- One `inet` table handles **both IPv4 and IPv6** (so port 8080/8883 are open over both protocols).\n- `input` policy is **drop**; only the explicitly allowed traffic passes.\n- `ct state established,related` is accepted so replies to connections the server initiates come back in.\n- `output` policy is **accept** (any outgoing connection allowed); `forward` is **drop** (the server is not a router).\n- **ICMPv6 is allowed for the mandatory IPv6 control messages** (neighbor discovery, path-MTU, errors). Without this, IPv6 simply does not work on the host even though the policy is \"drop everything else\".\n\n## `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n#\n# Firewall ruleset for the dual-homed server:\n#   eth0 - internet facing : 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 - office LAN      : 10.20.0.10/16,    fd00:20::10/64\n#\n# Apply with:  nft -f /etc/nftables.conf\n#\n\nflush ruleset\n\ntable inet filter {\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # ---- local loopback ------------------------------------------------\n        iif \"lo\" accept\n\n        # ---- untrackable / bogus packets -----------------------------------\n        ct state invalid drop\n\n        # ---- replies to connections this host initiated --------------------\n        ct state established,related accept\n\n        # ---- IPv6 essentials (NDP, PMTU, ICMPv6 errors) ---------------------\n        # Required for IPv6 to function at all; remove echo-request/echo-reply\n        # if you want to block ping as well.\n        meta l4proto ipv6-icmp icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            echo-request,\n            echo-reply,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            ind-neighbor-solicit,\n            ind-neighbor-advert\n        } accept\n\n        # ---- public services, any source, IPv4 + IPv6 ----------------------\n        # HTTP on 8080 and MQTT over TLS on 8883.\n        # Add `iif \"eth0\"` in front of this rule if the services should be\n        # reachable only from the internet side, not from the office LAN.\n        tcp dport { 8080, 8883 } accept\n\n        # ---- SSH: only the VPN gateway and the monitoring server -----------\n        # `ip saddr` matches IPv4 only, so no IPv6 source can reach SSH.\n        ip saddr 203.0.113.17 tcp dport 22 accept\n        ip saddr 10.20.9.4 tcp dport 22 accept\n\n        # ---- optional logging of what gets blocked -------------------------\n        # limit rate 5/minute burst 10 packets log prefix \"nft-drop \" drop\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n## Applying and persisting\n\n```bash\n# syntax check + load\nnft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf\n\n# persist across reboots (Debian/Ubuntu/RHEL alike)\nsystemctl enable --now nftables\n\n# inspect\nnft list ruleset\n```\n\nMake sure `ufw`/`firewalld` is not also managing rules, otherwise the two will fight.\n\n## Notes and caveats\n\n1. **ICMPv6 exception.** \"Block everything else\" cannot be applied literally to ICMPv6: neighbor discovery, router solicitation and path-MTU messages are required for IPv6 to work at all. The rule above allows only those types. ICMPv4 ping is blocked; add `ip protocol icmp icmp type echo-request accept` if you want to allow it.\n",
+ "finish_reason": "length",
+ "usage": {
+  "in": 394,
+  "out": 6000
+ },
+ "latency_s": 87.6,
+ "ts": "2026-11-20T22:05:34"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-044",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow MySQL (TCP 3306) only from the backup server 10.20.7.21 and our monitoring server 10.20.9.4.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here\u2019s a complete, ordered iptables/ip6ruleset that matches every requirement. Rules are split by IPv4 (`iptables`) and IPv6 (`ip6tables`) since your server has both stacks active. Rule order matters: `ESTABLISHED,RELATED` is placed first so return traffic for allowed outbound work, then specific inbound services, then a catch\u2011all DROP (enforced by the default policy).\n\n### \u2699\ufe0f IPv4 Rules (`iptables`)\n```bash\n# 1\ufe0f\u20e3 Flush existing rules & set default DROP policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2\ufe0f\u20e3 Allow established/related connections (return traffic for outbound)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3 SIP (UDP 5060) from anywhere \u2192 internet-facing eth0\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# 4\ufe0f\u20e3 MySQL (TCP 3306) only from backup & monitoring servers\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 10.20.7.21 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 10.20.9.4 -j ACCEPT\n\n# 5\ufe0f\u20e3 SNMP (UDP 161) only from VPN gateway\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n\n# 6\ufe0f\u20e3 Ping (ICMP echo-request) only from office LAN (IPv4)\niptables -A INPUT -i eth1 -s 10.20.0.0/16 -p icmp --icmp-type echo-request -j ACCEPT\n\n# 7\ufe0f\u20e3 Outgoing: allow DNS (UDP 53) and HTTPS (TCP 443); default DROP blocks rest\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83c\udf10 IPv6 Rules (`ip6tables`)\n```bash\n# 1\ufe0f\u20e3 Flush & default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 2\ufe0f\u20e3 Allow established/related\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3 SIP (UDP 5060) from anywhere \u2192 eth0\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# 4\ufe0f\u20e3 Ping (ICMPv6 echo-request) only from office IPv6 LAN (fd00:20::/64)\nip6tables -A INPUT -i eth1 -s fd00:20::/64 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\n\n# 5\ufe0f\u20e3 Outgoing: DNS (UDP 53) & HTTPS (TCP 443)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### \ud83d\udcdd Notes & Verification\n- **Rule order**: `ESTABLISHED,RELATED` must be near the top; otherwise, your specific allow rules could block return packets for DNS/HTTPS.\n- **Interface targeting**: \n  - `-i eth0` = internet-facing (inbound SIP, MySQL, SNMP)\n  - `-i eth1` = office LAN (inbound ping, and the source LAN for MySQL/SNMP if you later add IPv6 rules)\n- **MySQL/SNMP sources** are IPv4 only per your spec (`10.20.7.21`, `10.20.9.4`, `203.0.113.17`). No IPv6 rules for those are included.\n- **Ping**: covers both `10.20.0.0/16` (IPv4) via `iptables` and `fd00:20::/64` (IPv6) via `ip6tables`.\n- **Outgoing**: Default OUTPUT policy is `DROP`. Only DNS (UDP 53) and HTTPS (TCP 443) are explicitly accepted. Return traffic for those connections is permitted by the `ESTABLISHED,RELATED` rule above.\n- **Everything else** (incoming or outgoing) hits the default `DROP` policy and is blocked.\n\nSave the rules with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/ip6tables/rules.v6` (or use your distro's persistent firewall manager), and reload after any changes.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 343,
+  "out": 6951
+ },
+ "latency_s": 49.57,
+ "ts": "2026-11-20T23:13:52"
+}
