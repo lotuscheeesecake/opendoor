@@ -52,3 +52,11 @@ def test_new_bugs_change_policy():
         if bug in expected_for(it):
             assert COMPILERS["iptables"](it, {bug}) != ref
     assert COMPILERS["iptables"](it, {"wide_range"}) != ref
+
+
+def test_ipv6_edges_never_use_the_subnet_router_anycast_address():
+    import random
+    from opendoor.partition import addr_edges
+    for c in ("2001:db8:20::/64", "2001:db8:d::21/128", "2001:db8::/32"):
+        for a in addr_edges(c, "heldout", random.Random(1)) + addr_edges(c, "dev", random.Random(1)):
+            assert int(__import__("ipaddress").ip_address(a)) & ((1 << 64) - 1) != 0, (c, a)

@@ -146,6 +146,8 @@ def addr_edges(cidr: str, split: str, rng: random.Random) -> list[str]:
         if 0 < v < top:
             a = mk(v)
             if not (a.is_multicast or a.is_unspecified or a.is_loopback):
+                if net.version == 6 and v & ((1 << 64) - 1) == 0:
+                    continue   # interface id 0 is the subnet-router anycast address; a host cannot source from it
                 s = str(a)
                 if net.version == 4 and (s.endswith(".0") or s.endswith(".255")) and net.num_addresses > 2:
                     continue
@@ -190,6 +192,10 @@ def pair_cells(ports: list[int], srcs: list[str], rng: random.Random, primary: s
             pairs.add((p, s))
     pairs = sorted(pairs)
     if len(pairs) > cap:
-        rng.shuffle(pairs)
-        pairs = sorted(pairs[:cap])
+        # every port keeps its pair with the primary source (so no port, e.g. a stray one, is dropped by chance);
+        # the remaining budget is filled at random
+        keep = [(p, prim) for p in ports][:cap]
+        rest = [x for x in pairs if x not in set(keep)]
+        rng.shuffle(rest)
+        pairs = sorted(set(keep) | set(rest[:max(0, cap - len(keep))]))
     return pairs
