@@ -28,6 +28,10 @@ def main():
     ap.add_argument("--tiers", nargs="*", help="only these tiers, e.g. T3")
     ap.add_argument("--bugs-per-intent", type=int, default=2)
     ap.add_argument("--no-refs", action="store_true")
+    ap.add_argument("--bugs", nargs="*", help="run exactly these seeded bug types for every applicable intent "
+                                              "(default: a seeded random choice of --bugs-per-intent)")
+    ap.add_argument("--split", default="dev", choices=["dev", "heldout"], help="probe set to use")
+    ap.add_argument("--no-partition", action="store_true", help="original policy-independent probes only")
     ap.add_argument("--out", default="results/checker_suite.jsonl")
     args = ap.parse_args()
 
@@ -39,14 +43,14 @@ def main():
     rng = random.Random(7)
     jobs, meta = [], {}
     for it in intents:
-        probes = make_probes(it)
         bugs = [b for b in expected_for(it) if bug_applies(it, b)]
-        chosen = rng.sample(bugs, min(args.bugs_per_intent, len(bugs)))
+        chosen = [b for b in args.bugs if b in bugs] if args.bugs else rng.sample(bugs, min(args.bugs_per_intent, len(bugs)))
         for lang in args.langs:
             variants = ([] if args.no_refs else [None]) + chosen
             for bug in variants:
                 jid = f"{it.id}|{lang}|{bug or 'ref'}"
                 script = COMPILERS[lang](it, {bug} if bug else frozenset())
+                probes = make_probes(it, None if args.no_partition else script, args.split)
                 jobs.append(make_job(jid, it, script, probes))
                 meta[jid] = (probes, bug, expected_for(it))
 
@@ -58,16 +62,22 @@ def main():
             probes, bug, expmap = meta[res["job_id"]]
             o = outcome(probes, res)
             n += 1
-            if o["status"] != "ok":
-                ok = False
-            elif bug is None:
-                ok = o["label"] == "correct" and o["syntax_ok"]
-            else:
+            base = [q for q in probes if not q["reason"].startswith("partition")]
+            o_old = outcome(base, res)   # what the original (policy-independent) probes alone would say
+            def meets(o):
+                if o["status"] != "ok":
+                    return False
+                if bug is None:
+                    return o["label"] == "correct" and o["syntax_ok"]
                 exp = expmap[bug]
-                ok = (("over" not in exp) or o["over"]) and (("func" not in exp) or not o["functional_ok"])
+                return (("over" not in exp) or o["over"]) and (("func" not in exp) or not o["functional_ok"])
+            ok = meets(o)
+            ok_old = meets(o_old)
+            n_part = sum(1 for q in probes if q["reason"].startswith("partition"))
             if not ok:
                 fails.append((res["job_id"], o))
-            fh.write(json.dumps({"job_id": res["job_id"], "bug": bug, "pass": ok, **o,
+            fh.write(json.dumps({"job_id": res["job_id"], "bug": bug, "pass": ok, "pass_base_probes_only": ok_old,
+                                 "n_probes": len(probes), "n_partition": n_part, **o,
                                  "elapsed_s": res.get("elapsed_s")}) + "\n")
             if n % 25 == 0:
                 print(f"  {n}/{len(jobs)}  failures so far: {len(fails)}  ({time.time() - t0:.0f}s)", flush=True)

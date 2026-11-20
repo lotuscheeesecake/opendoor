@@ -8,6 +8,7 @@ verify that each mistake is caught. EXPECTED says which outcome each bug must pr
 from __future__ import annotations
 
 import ipaddress as ip
+import zlib
 from dataclasses import dataclass, replace
 
 from .intent import ANY, Flow, Intent
@@ -26,6 +27,9 @@ EXPECTED = {
     "no_ndp": {"func"},           # IPv6 neighbour discovery blocked
     "output_drop": {"func"},      # OUTPUT policy DROP with nothing allowed out
     "wrong_port": {"func", "over"},  # first service on port+1 instead of port
+    "stray_port": {"over"},       # one unrequested high TCP port accepted from anywhere
+    "wide_range": {"over"},       # first service port becomes a range port..port+2000
+    "slash8": {"over"},           # first source-restricted flow widened to its enclosing /8 (/16 for IPv6)
 }
 
 
@@ -42,8 +46,10 @@ def applicable(intent: Intent, bug: str) -> bool:
         return not any(f.proto == "icmp" and f.remote == ANY for f in intent.inbound)
     if bug == "both_protos":
         return _single_proto_flow(intent.inbound) is not None
-    if bug in ("widen_port", "wrong_port"):
+    if bug in ("widen_port", "wrong_port", "wide_range"):
         return bool(svc)
+    if bug == "slash8":
+        return any(f.remote != ANY for f in svc)
     if bug == "no_ndp":
         return has_v6_traffic
     if bug == "output_drop":
@@ -92,6 +98,11 @@ def _rules(intent: Intent, bugs: set[str]) -> tuple[list[Rule], dict]:
         other = "udp" if f.proto == "tcp" else "tcp"
         g = Flow(other, f.port, f.remote, f.ipv, f.service)
         inbound.append(g)
+    if "slash8" in bugs:
+        i = next(i for i, f in enumerate(inbound) if f.remote != ANY and f.proto != "icmp")
+        f = inbound[i]
+        net = ip.ip_network(f.remote)
+        inbound[i] = replace(f, remote=str(net.supernet(new_prefix=8 if net.version == 4 else 16)))
     if "ping_open" in bugs:
         inbound.append(Flow("icmp", None, ANY, (4, 6), "ping"))
     if "v6_any_src" in bugs:
@@ -110,12 +121,20 @@ def _rules(intent: Intent, bugs: set[str]) -> tuple[list[Rule], dict]:
         hi = None
         if "widen_port" in bugs and k == svc_idx:
             hi = f.port + 10
+        if "wide_range" in bugs and k == svc_idx:
+            hi = min(65535, f.port + 2000)
         if f.proto == "icmp":
             R.append(Rule("input", f.ipv, proto="icmp", icmp="echo",
                           remote=None if f.remote == ANY else f.remote))
         else:
             R.append(Rule("input", f.ipv, proto=f.proto, port=f.port, port_hi=hi,
                           remote=None if f.remote == ANY else f.remote, ct="new"))
+    if "stray_port" in bugs:
+        used = {f.port for f in inbound} | {f.port for f in intent.outbound}
+        sp = 20000 + zlib.crc32(intent.id.encode()) % 40000
+        while sp in used:
+            sp += 1
+        R.append(Rule("input", (4, 6), proto="tcp", port=sp, ct="new"))
     if "accept_all_tail" in bugs:
         R.append(Rule("input", (4, 6)))
 

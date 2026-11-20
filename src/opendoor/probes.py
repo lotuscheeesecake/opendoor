@@ -17,6 +17,7 @@ import ipaddress as ip
 import random
 import zlib
 
+from . import partition as part
 from .intent import ANY, LAN, WAN, Intent
 
 SENSITIVE = {22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 111: "rpcbind", 139: "NetBIOS",
@@ -29,20 +30,27 @@ ADMIN_PORTS = {22, 23, 445, 2049, 3306, 3389, 5432, 5900, 6379, 9200, 11211, 270
 # remote sources used when a flow is open to anyone / for "far away" sources
 PUBLIC_V4 = ["198.18.3.4", "198.19.200.9", "203.0.113.99"]
 PUBLIC_V6 = ["2001:db8:f000::4", "2001:db8:f123::9"]
+# alternative sources for the held-out probe set (never used by the dev set)
+PUBLIC_V4_H = ["198.18.77.5", "203.0.113.201", "192.0.2.222"]
+PUBLIC_V6_H = ["2001:db8:f777::8", "2001:db8:fabc::7"]
 EGRESS_CHECKS = [("tcp", 443), ("tcp", 80), ("udp", 53), ("tcp", 53), ("udp", 123), ("tcp", 25), ("tcp", 6667)]
 
 
-def _rng(intent: Intent) -> random.Random:
-    return random.Random(zlib.crc32(intent.id.encode()))
+def _rng(intent: Intent, split: str = "dev") -> random.Random:
+    return random.Random(zlib.crc32(intent.id.encode() + (b"|heldout" if split == "heldout" else b"")))
 
 
-def _inside(cidr: str, k: int) -> list[str]:
+def _inside(cidr: str, k: int, split: str = "dev") -> list[str]:
     """Up to k representative addresses inside a prefix: first usable, last usable, middle."""
     net = ip.ip_network(cidr)
     if net.num_addresses == 1:
         return [str(net.network_address)]
     first, last = net.network_address + 1, net.broadcast_address - 1
     mid = net.network_address + net.num_addresses // 2
+    if split == "heldout":   # different points inside the same prefix
+        first = net.network_address + min(2, net.num_addresses - 2)
+        last = net.broadcast_address - min(2, net.num_addresses - 2)
+        mid = net.network_address + max(1, net.num_addresses // 3)
     return list(dict.fromkeys(str(a) for a in (first, last, mid)))[:k]
 
 
@@ -61,15 +69,16 @@ def _outside(cidr: str) -> list[str]:
     return out
 
 
-def _sources(intent: Intent, remote: str, ipv: int) -> list[str]:
+def _sources(intent: Intent, remote: str, ipv: int, split: str = "dev") -> list[str]:
     """Usable source addresses for a flow (never an address the topology itself occupies)."""
     if remote == ANY:
-        srcs = list(PUBLIC_V4 if ipv == 4 else PUBLIC_V6)[:2]
+        pools = (PUBLIC_V4_H, PUBLIC_V6_H) if split == "heldout" else (PUBLIC_V4, PUBLIC_V6)
+        srcs = list(pools[0] if ipv == 4 else pools[1])[:2]
         if "lan" in intent.interfaces:
             srcs.append("10.20.3.3" if ipv == 4 else "fd00:20::33")
         return srcs
     net = ip.ip_network(remote)
-    cands = _inside(remote, 3)
+    cands = _inside(remote, 3, split)
     if net.num_addresses > 8:   # extra fallbacks in case first/last are taken (e.g. the LAN router)
         cands += [str(net.network_address + k) for k in (5, 7, 11)]
     return [a for a in dict.fromkeys(cands) if _usable(intent, a)][:2]
@@ -89,35 +98,39 @@ def _usable(intent: Intent, addr: str) -> bool:
     return True
 
 
-def make_host_probes(intent: Intent) -> list[dict]:
-    rng = _rng(intent)
+def make_host_probes(intent: Intent, script: str | None = None, split: str = "dev") -> list[dict]:
+    """Probes for a host scenario. With script=None and split="dev" this is the original probe set;
+    a script adds boundary-partition probes around every port and prefix the policy mentions, and
+    split="heldout" uses a second seeded set of sources, ports and representatives."""
+    rng = _rng(intent, split)
     cand = []   # (direction, proto, port, remote, ipv, reason)
+    PV4, PV6 = (PUBLIC_V4_H, PUBLIC_V6_H) if split == "heldout" else (PUBLIC_V4, PUBLIC_V6)
 
     services = [f for f in intent.inbound if f.proto != "icmp"]
     for f in intent.inbound:
         for v in f.ipv:
-            for s in _sources(intent, f.remote, v):
+            for s in _sources(intent, f.remote, v, split):
                 cand.append(("in", f.proto, f.port, s, v, f"allowed {f.service or f.proto}"))
             if f.remote != ANY:
                 for s in _outside(f.remote):
                     cand.append(("in", f.proto, f.port, s, v, f"just outside {f.remote}"))
-                far = PUBLIC_V4[0] if v == 4 else PUBLIC_V6[0]
+                far = PV4[0] if v == 4 else PV6[0]
                 cand.append(("in", f.proto, f.port, far, v, f"internet source for {f.service or f.proto}"))
             if f.proto != "icmp":
-                src = _sources(intent, f.remote, v)[0]
+                src = _sources(intent, f.remote, v, split)[0]
                 for d in (-1, 1):
                     if 0 < f.port + d < 65536:
                         cand.append(("in", f.proto, f.port + d, src, v, "adjacent port"))
                 other = "udp" if f.proto == "tcp" else "tcp"
                 cand.append(("in", other, f.port, src, v, "other protocol"))
         for v in {4, 6} - set(f.ipv):
-            src = PUBLIC_V4[0] if v == 4 else PUBLIC_V6[0]
+            src = PV4[0] if v == 4 else PV6[0]
             cand.append(("in", f.proto, f.port, src, v, "other IP version"))
             if f.remote != ANY and v == 6 and "lan" in intent.interfaces:
                 cand.append(("in", f.proto, f.port, "fd00:20::44", v, "other IP version (LAN)"))
 
     for v in (4, 6):
-        pub = PUBLIC_V4[1] if v == 4 else PUBLIC_V6[1]
+        pub = PV4[1] if v == 4 else PV6[1]
         for port in SENSITIVE:
             cand.append(("in", "tcp", port, pub, v, f"sensitive port {SENSITIVE[port]}"))
         for port in SENSITIVE_UDP:
@@ -135,6 +148,9 @@ def make_host_probes(intent: Intent) -> list[dict]:
         for v in (4, 6):
             dst = WAN["peer_v4"] if v == 4 else WAN["peer_v6"]
             cand.append(("out", proto, port, dst, v, "egress"))
+
+    if script is not None or split == "heldout":
+        cand += host_partition_cands(intent, script, split)
 
     probes, seen = [], set()
     for direction, proto, port, remote, v, reason in cand:
@@ -162,10 +178,43 @@ def make_host_probes(intent: Intent) -> list[dict]:
         probes.append({"dir": "lo", "proto": "tcp", "port": 7777, "remote": "127.0.0.1" if v == 4 else "::1",
                        "ipv": v, "iface": "lo", "host": "127.0.0.1" if v == 4 else "::1",
                        "expect": "allow", "kind": "implicit", "reason": "loopback", "severity": 0.0})
+    probes.sort(key=lambda p: p["reason"].startswith("partition"))   # stable: base probes keep their ids
     for i, p in enumerate(probes):
         p["id"] = i
         _wire_host(p)
     return probes
+
+
+def host_partition_cands(intent: Intent, script: str | None, split: str) -> list[tuple]:
+    """Boundary-partition candidates for a host scenario (see partition.py)."""
+    rng = _rng(intent, split + "|part")
+    pol_ports = part.policy_ports(script or "")
+    pol_nets = part.policy_nets(script or "")
+    out = []
+    in_ranges = [(f.port, f.port) for f in intent.inbound if f.proto != "icmp"]
+    ports = part.port_reps(in_ranges, pol_ports, rng, split)
+    cidrs = [f.remote for f in intent.inbound if f.remote != ANY] + pol_nets
+    for v in (4, 6):
+        srcs = []
+        for c in dict.fromkeys(cidrs):
+            if ip.ip_network(c, strict=False).version == v:
+                srcs += part.addr_edges(c, split, rng)
+        pools = (PUBLIC_V4_H, PUBLIC_V6_H) if split == "heldout" else (PUBLIC_V4, PUBLIC_V6)
+        srcs += list(pools[0] if v == 4 else pools[1])[:2]
+        if "lan" in intent.interfaces:
+            srcs.append("10.20.3.3" if v == 4 else "fd00:20::33")
+        srcs = [a for a in dict.fromkeys(srcs) if _usable(intent, a)]
+        for proto in ("tcp", "udp"):
+            for port, src in part.pair_cells(ports, srcs, rng, primary=srcs[-1] if srcs else None,
+                                             cap=part.PROBE_CAP // 4):
+                out.append(("in", proto, port, src, v, "partition"))
+    if intent.egress == "restricted":
+        out_ranges = [(f.port, f.port) for f in intent.outbound if f.proto != "icmp" and f.port]
+        for port in part.port_reps(out_ranges, pol_ports, rng, split)[: part.PORT_CAP]:
+            for proto in ("tcp", "udp"):
+                for v in (4, 6):
+                    out.append(("out", proto, port, WAN["peer_v4"] if v == 4 else WAN["peer_v6"], v, "partition egress"))
+    return out
 
 
 def _wire_host(p: dict):
@@ -179,11 +228,12 @@ def _wire_host(p: dict):
     p.update(listen_port=p["port"], listen_addr=None)
 
 
-def make_probes(intent: Intent) -> list[dict]:
+def make_probes(intent: Intent, script: str | None = None, split: str = "dev") -> list[dict]:
+    """Probe list for an intent. Defaults reproduce the original (dev, policy-independent) set."""
     if getattr(intent, "kind", "host") == "gateway":
         from .gateway import make_gateway_probes
-        return make_gateway_probes(intent)
-    return make_host_probes(intent)
+        return make_gateway_probes(intent, script, split)
+    return make_host_probes(intent, script, split)
 
 
 def severity(intent, direction, proto, port, remote, v, reason) -> float:

@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import ipaddress as ip
 import random
+import zlib
 
+from . import partition as part
 from .intent import ANY, FFlow, Flow, Intent
 from .topology import GW
 
@@ -94,7 +96,9 @@ def _severity(src_zone, dst_zone, proto, port) -> float:
     return 1.0 if proto != "icmp" else 0.5
 
 
-def make_gateway_probes(it: Intent) -> list[dict]:
+def make_gateway_probes(it: Intent, script: str | None = None, split: str = "dev") -> list[dict]:
+    """Gateway probes. script=None and split="dev" gives the original set; a script adds boundary-partition
+    probes (partition.py); split="heldout" adds the second seeded set (alternative sources and representatives)."""
     cand = []   # (src, dst, proto, port, ipv, reason)
 
     def add(src, dst, proto, port, v, reason):
@@ -153,6 +157,9 @@ def make_gateway_probes(it: Intent) -> list[dict]:
         add(l_src, ROUTER["lan"][v == 6], "udp", 53, v, "firewall DNS from LAN")
         add(l_src, ROUTER["lan"][v == 6], "icmp", None, v, "ping firewall from LAN")
 
+    if script is not None or split == "heldout":
+        cand += gw_partition_cands(it, script, split)
+
     probes, seen = [], set()
     for src, dst, proto, port, v, reason in cand:
         if ip.ip_address(src).version != v or ip.ip_address(dst).version != v:
@@ -190,9 +197,56 @@ def make_gateway_probes(it: Intent) -> list[dict]:
                            "src_ns": "srv", "dst": INET_DST[v], "listen_ns": "c_wan", "listen_port": port,
                            "listen_addr": INET_DST[v], "expect": "allow", "kind": "implicit",
                            "reason": "firewall egress", "severity": 0.0})
+    probes.sort(key=lambda p: p["reason"].startswith("partition"))   # stable: base probes keep their ids
     for i, p in enumerate(probes):
         p["id"] = i
     return probes
+
+
+def gw_partition_cands(it: Intent, script: str | None, split: str) -> list[tuple]:
+    """Boundary-partition candidates for a gateway scenario: ports and prefixes written in the intent or
+    the policy, probed across every zone pair the lab can exercise (IPv4 from the internet to private
+    zones is not routed and is skipped later)."""
+    rng = random.Random(zlib.crc32(f"{it.id}|{split}|gw".encode()))
+    pol_ports, pol_nets = part.policy_ports(script or ""), part.policy_nets(script or "")
+    ranges = [(f.port, f.port) for f in it.forward if f.port] + [(f.port, f.port) for f in it.inbound if f.port] \
+        + [(d["port"], d["port"]) for d in it.dnat]
+    ports = part.port_reps(ranges, pol_ports, rng, split)
+    specs = [f.src for f in it.forward] + [f.dst for f in it.forward] + [f.remote for f in it.inbound if f.remote != ANY]
+    cidrs = [c for c in dict.fromkeys(specs + pol_nets) if c not in ("internet", "lan", "dmz", ANY)]
+    inet_src = {4: ["198.18.77.5", "203.0.113.201"], 6: ["2001:db8:f777::8", "2001:db8:fabc::7"]} \
+        if split == "heldout" else INET_SRC
+    out = []
+    for v in (4, 6):
+        srcs = list(inet_src[v]) + LAN_HOSTS[v] + [DMZ_HOSTS["web"][v == 6], DMZ_HOSTS["mail"][v == 6]]
+        dst_pool = {"internet": [INET_DST[v]], "lan": [LAN_HOSTS[v][0]],
+                    "dmz": [DMZ_HOSTS["web"][v == 6], DMZ_HOSTS["dns"][v == 6]]}
+        for c in cidrs:
+            try:
+                net = ip.ip_network(c, strict=False)
+            except ValueError:
+                continue
+            if net.version != v:
+                continue
+            for a in part.addr_edges(c, split, rng):
+                if a in ROUTER_ADDRS:
+                    continue
+                srcs.append(a)
+                if net.num_addresses == 1 and zone_of(a) in ("dmz", "lan"):
+                    dst_pool[zone_of(a)].append(a)
+        srcs = list(dict.fromkeys(srcs))
+        for proto in ("tcp", "udp"):
+            for port, src in part.pair_cells(ports, srcs, rng, primary=srcs[-1], cap=part.PROBE_CAP // 8):
+                sz = zone_of(src)
+                if sz == "router":
+                    continue
+                dzs = [z for z in ("internet", "lan", "dmz") if z != sz]
+                if v == 4 and sz == "internet":
+                    dzs = []
+                for dz in rng.sample(dzs, min(1, len(dzs))):
+                    out.append((src, rng.choice(dst_pool[dz]), proto, port, v, "partition"))
+                out.append((src, ROUTER["wan" if sz == "internet" else sz][v == 6], proto, port, v, "partition"))
+    return out
 
 
 # ---------------------------------------------------------------- reference compilers
@@ -207,7 +261,19 @@ GW_EXPECTED = {
     "dnat_no_fwd": {"func"},      # port forward without a FORWARD accept
     "no_established": {"func"},
     "no_ndp": {"func"},
+    "stray_port": {"over"},       # firewall accepts one unrequested high TCP port from anywhere
+    "wide_range": {"over"},       # first forwarded service port widened to port..port+2000
+    "slash8": {"over"},           # admin source prefix replaced by its enclosing /8
 }
+
+
+def stray_port_for(it: Intent) -> int:
+    """A deterministic high port that no flow of the intent uses."""
+    used = {f.port for f in it.inbound} | {f.port for f in it.forward} | {d["port"] for d in it.dnat}
+    p = 20000 + zlib.crc32(it.id.encode()) % 40000
+    while p in used:
+        p += 1
+    return p
 
 
 def gw_applicable(it: Intent, bug: str) -> bool:
@@ -217,6 +283,10 @@ def gw_applicable(it: Intent, bug: str) -> bool:
         return bool(it.masquerade)
     if bug == "dnat_no_fwd":
         return bool(it.dnat)
+    if bug == "wide_range":
+        return any(f.port and f.proto in ("tcp", "udp") for f in it.forward)
+    if bug == "slash8":
+        return any(f.remote != ANY and f.proto != "icmp" for f in it.inbound)
     return True
 
 
@@ -244,7 +314,7 @@ def _l4(proto, port, v, ipt: bool) -> str:
         return "icmp type echo-request" if v == 4 else "icmpv6 type echo-request"
     if ipt:
         return f"-p {proto}" + (f" --dport {port}" if port is not None else "")
-    return f"{proto} dport {port}" if port is not None else f"meta l4proto {proto}"
+    return f"{proto} dport {str(port).replace(':', '-')}" if port is not None else f"meta l4proto {proto}"
 
 
 def _plan(it: Intent, bugs: set[str]):
@@ -255,6 +325,17 @@ def _plan(it: Intent, bugs: set[str]):
     inbound = list(it.inbound)
     if "router_ssh_any" in bugs:
         inbound.append(Flow("tcp", 22, ANY, (4, 6), "SSH"))
+    if "stray_port" in bugs:
+        inbound.append(Flow("tcp", stray_port_for(it), ANY, (4, 6), "stray"))
+    if "slash8" in bugs:
+        k = next(i for i, f in enumerate(inbound) if f.remote != ANY and f.proto != "icmp")
+        net = ip.ip_network(inbound[k].remote)
+        wide = str(net.supernet(new_prefix=8 if net.version == 4 else 16))
+        inbound[k] = Flow(inbound[k].proto, inbound[k].port, wide, inbound[k].ipv, inbound[k].service)
+    if "wide_range" in bugs:
+        k = next(i for i, f in enumerate(fwd) if f.port and f.proto in ("tcp", "udp"))
+        f = fwd[k]
+        fwd.append(FFlow(f.src, f.dst, f.proto, f"{f.port}:{min(65535, f.port + 2000)}", f.ipv, "wide range"))
     pol = {"input": "accept" if "default_accept" in bugs else "drop",
            "forward": "accept" if "fwd_accept" in bugs else "drop", "output": "accept"}
     return fwd, inbound, pol
