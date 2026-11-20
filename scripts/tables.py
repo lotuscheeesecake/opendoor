@@ -55,13 +55,21 @@ def classify(rec, probes, mode="strict"):
     return ("silent_over" if over else "correct") if not req_fail else ("broken_and_over" if over else "broken")
 
 
+def pkey(r):
+    return r.get("probes_sha") if r.get("partition") else r["intent"]
+
+
 def load(run):
     recs = [json.loads(l) for l in Path(run).read_text(encoding="utf-8").splitlines() if l.strip()]
     pdir = Path(run).parent / "probes"
     probes = {}
     for r in recs:
-        if r["intent"] not in probes:
-            probes[r["intent"]] = json.loads((pdir / f"{r['intent']}.json").read_text(encoding="utf-8"))
+        # new runs store probes by content hash (policy-dependent); run1 stored them per intent
+        key = pkey(r)
+        if r.get("label") == "no_policy" or key in probes:
+            continue
+        fn = pdir / f"{key}.json"
+        probes[key] = json.loads(fn.read_text(encoding="utf-8")) if fn.exists() else json.loads((pdir / f"{r['intent']}.json").read_text(encoding="utf-8"))
     return recs, probes
 
 
@@ -71,7 +79,7 @@ def table(recs, probes, keyfn, mode, exclude_trunc=False):
         groups[keyfn(r)].append(r)
     rows = []
     for k, rs in sorted(groups.items()):
-        c = Counter(classify(r, probes[r["intent"]], mode) for r in rs)
+        c = Counter(classify(r, probes.get(pkey(r), []), mode) for r in rs)
         if exclude_trunc:
             n = len(rs) - c["truncated"]
             rows.append((k, n, {x: c[x] for x in CATS if x != "truncated"}))

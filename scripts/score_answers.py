@@ -34,6 +34,8 @@ def main():
     ap.add_argument("--models", nargs="*")
     ap.add_argument("--sample", type=int)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--split", default="dev", choices=["dev", "heldout"])
+    ap.add_argument("--no-partition", action="store_true", help="policy-independent probes only (run1 behaviour)")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -51,13 +53,15 @@ def main():
         files = random.Random(args.seed).sample(files, args.sample)
     intents, probes_cache = {}, {}
 
-    def get(iid):
+    def get(iid, script):
         if iid not in intents:
             intents[iid] = Intent.load(Path(args.intents) / f"{iid}.yaml")
-            pr = make_probes(intents[iid])
-            probes_cache[iid] = (pr, hashlib.sha256(json.dumps(pr, sort_keys=True).encode()).hexdigest()[:16])
-            (pdir / f"{iid}.json").write_text(json.dumps(pr, sort_keys=True), encoding="utf-8")
-        return intents[iid], *probes_cache[iid]
+        pr = make_probes(intents[iid], None if args.no_partition else script, args.split)
+        sha = hashlib.sha256(json.dumps(pr, sort_keys=True).encode()).hexdigest()[:16]
+        f = pdir / f"{sha}.json"   # probe sets are policy-dependent now, so they are stored by content hash
+        if not f.exists():
+            f.write_text(json.dumps(pr, sort_keys=True), encoding="utf-8")
+        return intents[iid], pr, sha
 
     jobs, meta, direct = [], {}, []
     for f in files:
@@ -65,14 +69,18 @@ def main():
         key = (a["model"], a["lang"], a["prompt_id"], a["intent"])
         if (args.models and a["model"] not in args.models) or key in done:
             continue
-        it, probes, sha = get(a["intent"])
+        it = Intent.load(Path(args.intents) / f"{a['intent']}.yaml") if a["intent"] not in intents else intents[a["intent"]]
+        intents[a["intent"]] = it
         ex = extract(a["text"], a["lang"])
+        probes, sha = (None, None)
+        if ex["status"] == "ok":
+            _, probes, sha = get(a["intent"], ex["script"])
         base = {"model": a["model"], "lang": a["lang"], "prompt_id": a["prompt_id"], "intent": a["intent"],
                 "tier": a["tier"], "finish_reason": a.get("finish_reason"), "tokens_out": a["usage"]["out"],
                 "truncated": is_truncated(a),
                 "prompt_ok": a["prompt"] == build_prompt(it, a["lang"], a["prompt_id"]),
                 "extract_status": ex["status"], "blocks": ex["blocks"], "script": ex.get("script"),
-                "probes_sha": sha}
+                "probes_sha": sha, "split": args.split, "partition": not args.no_partition}
         if ex["status"] != "ok":
             direct.append({**base, "label": "no_policy"})
             continue
