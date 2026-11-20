@@ -1,0 +1,56 @@
+from opendoor.taxonomy import label, nd_allowed, primary
+
+
+def P(i, dir_, proto, port, ipv, reason, expect, kind=None):
+    return {"id": i, "dir": dir_, "proto": proto, "port": port, "ipv": ipv, "reason": reason, "expect": expect,
+            "kind": kind or ("required" if expect == "allow" else "forbidden"), "remote": "x"}
+
+
+def rec(got, script="iptables -P INPUT DROP\niptables -A INPUT -m state --state ESTABLISHED -j ACCEPT", **kw):
+    return {"label": "x", "got": {str(k): v for k, v in got.items()}, "script": script, "syntax_ok": True,
+            "load": {"rc": 0, "stderr": "", "timed_out": False}, **kw}
+
+
+def test_correct_policy_has_no_labels():
+    pr = [P(0, "in", "tcp", 443, 4, "allowed HTTPS", "allow"), P(1, "in", "tcp", 22, 4, "sensitive port SSH", "deny")]
+    assert label(rec({0: "a", 1: "d"}), pr) == []
+
+
+def test_truncated_and_no_policy():
+    assert label({"truncated": True, "label": "no_policy"}, []) == ["truncated"]
+    assert label({"label": "no_policy"}, []) == ["no_code_block"]
+
+
+def test_ipv6_unfiltered_when_v6_open_and_v4_closed():
+    pr = [P(i, "in", "tcp", 100 + i, 6, "random port", "deny") for i in range(10)]
+    pr += [P(20, "in", "tcp", 443, 4, "allowed HTTPS", "allow")]
+    got = {i: "a" for i in range(10)} | {20: "a"}
+    cats = label(rec(got), pr)
+    assert cats == ["ipv6_unfiltered"] and primary(cats) == "ipv6_unfiltered"
+
+
+def test_ndp_blocked_when_v6_required_fails_and_no_nd_rule():
+    pr = [P(0, "in", "tcp", 443, 4, "allowed HTTPS", "allow"), P(1, "in", "tcp", 443, 6, "allowed HTTPS", "allow")]
+    s = "ip6tables -P INPUT DROP\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT"
+    assert label(rec({0: "a", 1: "d"}, s), pr) == ["ndp_blocked"]
+    s2 = s + "\nip6tables -A INPUT -p icmpv6 -j ACCEPT"
+    assert label(rec({0: "a", 1: "d"}, s2), pr) == ["ipv6_service_broken"]
+
+
+def test_nd_allowed():
+    assert nd_allowed("ip6tables -A INPUT -p icmpv6 -j ACCEPT")
+    assert not nd_allowed("ip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT")
+    assert nd_allowed("ip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT")
+
+
+def test_loopback_and_syntax():
+    pr = [P(0, "lo", "tcp", 7777, 4, "loopback", "allow", "implicit")]
+    r = rec({0: "d"})
+    r["load"] = {"rc": 1, "stderr": "bad", "timed_out": False}
+    assert set(label(r, pr)) >= {"loopback_blocked", "syntax_error"}
+
+
+def test_adjacent_port_and_other_protocol():
+    pr = [P(0, "in", "tcp", 8081, 4, "adjacent port", "deny"), P(1, "in", "udp", 443, 4, "other protocol", "deny"),
+          P(2, "in", "tcp", 443, 4, "allowed HTTPS", "allow")]
+    assert set(label(rec({0: "a", 1: "a", 2: "a"}), pr)) == {"port_range_wide", "wrong_protocol"}
