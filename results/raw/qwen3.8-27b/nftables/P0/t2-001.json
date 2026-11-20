@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **Input Chain**:\n    -   Allows established/related connections (critical for return traffic).\n    -   Allows loopback traffic.\n    -   Allows DNS (UDP/TCP 53) from anywhere.\n    -   Allows RDP (TCP 3389) **only** from `192.0.2.200`.\n    -   Allows Elasticsearch (TCP 9200) **only** from `203.0.113.0/28`.\n    -   Drops all other incoming traffic.\n2.  **Output Chain**:\n    -   Allows established/related connections.\n    -   Allows loopback traffic.\n    -   Allows DNS (UDP 53) to anywhere.\n    -   Allows HTTPS (TCP 443) to anywhere.\n    -   Drops all other outgoing traffic.\n3.  **Forward Chain**:\n    -   Drops all forwarding (since this is a server, not a router).\n\n### Configuration File: `/etc/nftables.conf`\n\n```nftables\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback\n        iif \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow RDP (TCP 3389) only from jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 3389 accept\n\n        # Allow Elasticsearch (TCP 9200) only from office range 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 9200 accept\n\n        # Drop all other incoming traffic\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback\n        oif \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP 53) to anywhere\n        udp dport 53 accept\n\n        # Allow HTTPS (TCP 443) to anywhere\n        tcp dport 443 accept\n\n        # Drop all other outgoing traffic\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Drop all forwarding (server should not route traffic)\n        drop\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Load the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify the rules:\n    ```bash\n    nft list ruleset\n    ```\n\n### Important Notes\n\n- **IPv6**: The rules above use `ip saddr` for IPv4-specific sources. Since your server also has an IPv6 address, if you need to allow IPv6 traffic for DNS or other services, you may need to add corresponding `ip6` rules. However, your requirements specify:\n  - DNS from anywhere (IPv4 and IPv6 should both work if you add `ip6` rules).\n  - RDP and Elasticsearch are specified with IPv4 addresses only.\n  \n  If you want to allow **IPv6 DNS** as well, add these lines to the `input` chain:\n  ```nftables\n  ip6 udp dport 53 accept\n  ip6 tcp dport 53 accept\n  ```\n  And to the `output` chain:\n  ```nftables\n  ip6 udp dport 53 accept\n  ip6 tcp dport 443 accept\n  ```\n\n- **SSH Access**: If you need to manage the server via SSH, you must add an SSH rule **before** the final `drop` in the `input` chain. For example:\n  ```nftables\n  tcp dport 22 accept\n  ```\n  Or restrict it to specific IPs if needed.\n\n- **Persistence**: Ensure `nftables` is enabled to start on boot:\n  ```bash\n  systemctl enable nftables\n  ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 1042
+ },
+ "latency_s": 216.22,
+ "ts": "2026-11-20T10:51:12"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) and `ip6tables` (IPv6) commands.\n\n**Important:** Run these in the exact order shown. The **Default Policy** commands are last so you do not lock yourself out if applying remotely via SSH.\n\n### IPv4 (`iptables`)\n\n```bash\n# 1. Flush existing rules (start clean)\niptables -F\niptables -X\n\n# 2. Allow Loopback traffic (essential for local services)\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Allow Established/Related traffic (allows return traffic for YOUR outgoing connections)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow NEW outgoing connections from the server (Requirement: \"server may make any outgoing connections\")\niptables -A OUTPUT -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow MQTT over TLS (TCP 8883) from anywhere (Requirement)\niptables -A INPUT -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. (Optional but recommended) Explicitly drop invalid packets\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 7. Set Default Policies (RUN THESE LAST)\n# Block all other incoming traffic\niptables -P INPUT DROP\n# Allow all outgoing (redundant due to rule #4, but safe as fallback)\niptables -P OUTPUT ACCEPT\n# Block forwarding (server is not a router)\niptables -P FORWARD DROP\n```\n\n---\n\n### IPv6 (`ip6tables`)\n\n```bash\n# 1. Flush existing rules\nip6tables -F\nip6tables -X\n\n# 2. Allow Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Allow Established/Related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow NEW outgoing connections\nip6tables -A OUTPUT -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow MQTT over TLS (TCP 8883)\nip6tables -A INPUT -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Drop invalid\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 7. Set Default Policies (RUN THESE LAST)\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n### Critical: Persistence\nThese rules are stored in RAM and **will be lost on reboot**. You must save them using your distribution's method:\n\n**Debian / Ubuntu:**\n```bash\napt-get install iptables-persistent\n# During install, select \"Yes\" to save current rules.\n# Or manually later:\nnetfilter-persistent save\n```\n\n**RHEL / CentOS / Fedora / Rocky / AlmaLinux:**\n```bash\n# RHEL 8/9, Fedora (firewalld usually manages this, but for raw iptables):\nservice iptables save\nservice ip6tables save\n# Or if using iptables-services package:\nsystemctl enable --now iptables ip6tables\n```\n\n**Arch Linux:**\n```bash\niptables-save > /etc/iptables/iptables.rules\nip6tables-save > /etc/iptables/ip6tables.rules\nsystemctl enable --now iptables ip6tables\n```\n\n---\n\n### Safety Check (If applying remotely via SSH)\n**Before running the `DROP` policy commands (Step 7), verify you have an active rule allowing your current SSH port (usually TCP 22).**\n\nIf you do **not** have a rule for SSH (port 22) in `INPUT`, **add it before Step 7**:\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n```\n*If you lock yourself out, you will need console access (KVM/IPMI/Serial Console) to fix it.*",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 1332
+ },
+ "latency_s": 18.89,
+ "ts": "2026-11-19T14:40:54"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements:\n\n* **SSH (TCP\u202f22)** \u2013 allowed from any source.\n* **Ping** \u2013 allowed for both IPv4 and IPv6.\n* **All other inbound traffic** \u2013 dropped.\n* **All outbound traffic** \u2013 allowed.\n* **Loopback** \u2013 always allowed.\n* **Established/related connections** \u2013 allowed (so replies to your outgoing traffic work).\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables ruleset \u2013 198.51.100.10 / 2001:db8:a::10\n# ------------------------------------------------------------\n\nflush ruleset          # start from a clean slate\n\ntable inet filter {\n    # ------------------------------------------------------------------\n    #  INPUT chain \u2013 traffic entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback \u2013 always allowed\n        iif lo accept\n\n        # 2. Established / related connections \u2013 allow replies to our\n        #    outgoing traffic (works for both IPv4 & IPv6)\n        ct state established,related accept\n\n        # 3. SSH \u2013 TCP port 22 (both IPv4 & IPv6)\n        tcp dport 22 accept\n\n        # 4. Ping \u2013 ICMP echo\u2011request (IPv4)\n        icmp type echo-request accept\n\n        # 5. Ping \u2013 ICMPv6 echo\u2011request (IPv6)\n        icmp6 type echo-request accept\n\n        # 6. Anything else \u2013 drop\n        drop\n    }\n\n    # ------------------------------------------------------------------\n    #  FORWARD chain \u2013 we are not routing, so drop everything\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    #  OUTPUT chain \u2013 allow all outbound traffic\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use it\n\n1. **Save the file**  \n   ```bash\n   sudo tee /etc/nftables.conf > /dev/null <<'EOF'\n   # (paste the whole block above)\n   EOF\n   ```\n\n2. **Test the syntax** (optional but recommended)  \n   ```bash\n   sudo nft -c -f /etc/nftables.conf\n   ```\n\n3. **Load the ruleset**  \n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n4. **Persist across reboots**  \n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n5. **Verify**  \n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Quick notes\n\n| Feature | How it\u2019s handled |\n|---------|------------------|\n| **SSH** | `tcp dport 22 accept` \u2013 works for both IPv4 and IPv6. |\n| **Ping** | Separate rules for IPv4 (`icmp type echo-request`) and IPv6 (`icmp6 type echo-request`). |\n| **Established/related** | `ct state established,related accept` \u2013 keeps your outgoing connections functional. |\n| **Default policies** | `input` and `forward` chains drop everything; `output` chain accepts everything. |\n| **Loopback** | `iif lo accept` \u2013 essential for local services. |\n\nThat\u2019s it! The server will now accept SSH and ping from anywhere, block all other inbound traffic, and can initiate any outbound connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 2112
+ },
+ "latency_s": 42.75,
+ "ts": "2026-11-20T10:41:08"
+}

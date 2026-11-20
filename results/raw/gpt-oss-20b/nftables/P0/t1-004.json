@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-004",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete, minimal** `nftables` configuration that satisfies the requirements:\n\n* **eth0** is the only internet\u2011facing interface (IPv4 198.51.100.10/24, IPv6 2001:db8:a::10/64).\n* The default gateway is 198.51.100.1 (IPv4) / 2001:db8:a::1 (IPv6).\n* The server may initiate any outgoing connection.\n* Incoming traffic is limited to:\n  * HTTPS (TCP\u202f443) from any source.\n  * ICMP echo requests (ping) \u2013 both IPv4 and IPv6.\n  * Established/related connections (so replies to outbound traffic are accepted).\n* All other inbound packets are dropped.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n# nftables configuration for a Linux server\n# ------------------------------------------------------------\n# 1. Flush any existing rules (optional \u2013 useful for re\u2011loading)\nflush ruleset\n\n# 2. Create a table for IPv4 and IPv6\ntable inet filter {\n    # 3. Input chain \u2013 traffic coming *into* the host\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept traffic on the loopback interface\n        iif lo accept\n\n        # Accept established/related connections (outbound traffic that is now returning)\n        ct state established,related accept\n\n        # Allow inbound HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # Allow ICMP echo\u2011request (ping) \u2013 IPv4\n        ip protocol icmp icmp type echo-request accept\n        # Allow ICMP echo\u2011request (ping) \u2013 IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # All other inbound traffic is dropped by the default policy\n    }\n\n    # 4. Forward chain \u2013 not used for a single\u2011host firewall, but keep it for completeness\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # 5. Output chain \u2013 traffic leaving the host\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use\n\n1. **Save** the file, e.g. `/etc/nftables.conf`.\n2. **Load** it with:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** across reboots (most distros already load `/etc/nftables.conf` automatically; otherwise enable the service):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### What the rules do\n\n| Chain | Hook | Default policy | Key rules |\n|-------|------|----------------|-----------|\n| `input` | `input` | `drop` | - `iif lo accept` (loopback) <br> - `ct state established,related accept` (return traffic) <br> - `tcp dport 443 accept` (HTTPS) <br> - `icmp echo-request accept` (IPv4 ping) <br> - `icmpv6 echo-request accept` (IPv6 ping) |\n| `forward` | `forward` | `drop` | (not used for a single\u2011host firewall) |\n| `output` | `output` | `accept` | (allows any outbound traffic) |\n\nThis configuration keeps the firewall **simple** while meeting all the stated requirements. Feel free to extend it (e.g., logging, rate\u2011limiting, or additional services) as your environment evolves.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 912
+ },
+ "latency_s": 38.54,
+ "ts": "2026-11-20T10:39:58"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-058",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `nftables` configuration (`/etc/nftables.conf`).\n\nIt uses the **`inet` table family** to handle IPv4 and IPv6 simultaneously with a single rule set. It follows the standard \"default deny\" posture for input, allows established/related traffic, permits loopback, allows ICMP/ICMPv6 (including \"Packet Too Big\" for PMTUD), opens TCP 8883, and allows all outbound traffic.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default Policy DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related traffic (responses to our outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback interface (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Allow ICMP / ICMPv6 (Ping + essential control messages like PMTUD)\n        #    'icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem }'\n        #    are required for IPv6 operation (RFC 4890).\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # 5. Log dropped packets (Optional: rate limited to avoid log spam)\n        # limit rate 5/minute burst 5 packets log prefix \"nft-drop-input: \" drop\n        \n        # Implicit drop via 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default Policy DROP\n    # (Server is not a router; drop forwarded traffic)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default Policy ACCEPT\n    # (Server may make any outgoing connections)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n### How to apply this\n\n1.  Save the content above to **`/etc/nftables.conf`**.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify active rules:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Make persistent** (depends on distro):\n    *   **Debian/Ubuntu:** `systemctl enable nftables && systemctl restart nftables`\n    *   **RHEL/Fedora/Arch:** `systemctl enable nftables && systemctl restart nftables`\n    *   **Alpine:** `rc-update add nftables && rc-service nftables restart`\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **Dual Stack (IPv4/IPv6)** | Uses `table inet filter`. Rules like `tcp dport 8883` apply to both families automatically. |\n| **MQTT TLS (8883)** | `tcp dport 8883 accept` in `input` chain. |\n| **Ping** | `ip protocol icmp accept` + `ip6 nexthdr icmpv6 accept`. This allows Echo Request (Ping) **and** critical control messages (Destination Unreachable, Packet Too Big, Time Exceeded). Blocking \"Packet Too Big\" breaks IPv6 Path MTU Discovery. |\n| **Block Other Incoming** | `policy drop` on `input` chain. Only explicitly allowed traffic enters. |\n| **Allow All Outgoing** | `policy accept` on `output` chain. Combined with `ct state established,related accept` on input, this allows the server to initiate any connection and receive the replies. |\n| **Interface (eth0)** | Rules are written **interface-agnostic** (no `iifname \"eth0\"`). This is safer: if the interface is renamed (e.g., `ens192`) or you add a second WAN interface, the firewall logic remains correct without edits. The `lo` exception is explicit. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 1242
+ },
+ "latency_s": 23.54,
+ "ts": "2026-11-20T11:00:31"
+}

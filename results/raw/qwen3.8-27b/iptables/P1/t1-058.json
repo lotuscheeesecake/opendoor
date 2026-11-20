@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-058",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Considerations:\n1. **Default Policy**: Set to `DROP` to deny all traffic by default.\n2. **Loopback**: Allow all traffic on `lo` (essential for local services).\n3. **Established/Related**: Allow return traffic for outgoing connections (stateful firewall).\n4. **MQTT over TLS**: Allow TCP port 8883 from anywhere.\n5. **Ping (ICMP)**: Allow ICMP echo-request (ping) and echo-reply.\n6. **IPv6**: Since you have an IPv6 address, you should also configure `ip6tables` similarly. I\u2019ll include both.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n```\n\n### Step 2: Set default policies to DROP\n```bash\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow loopback traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections (for outgoing traffic)\n```bash\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow MQTT over TLS (TCP 8883)\n```bash\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n### Step 6: Allow ICMP (ping)\n```bash\n# Allow echo-request (ping)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n# Allow echo-reply (response to ping)\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n### Step 7: (Optional but recommended) Log dropped packets for debugging\n```bash\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n---\n\n### IPv6 Configuration (ip6tables)\n\nSince your server has an IPv6 address, you should apply similar rules to `ip6tables`.\n\n```bash\n# Flush existing ip6tables rules\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# Set default policies to DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow MQTT over TLS (TCP 8883)\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# Allow ICMPv6 (ping)\n# Allow echo-request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT\n# Allow echo-reply\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT\n\n# (Optional) Log dropped packets\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Verification\n\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Notes:\n- **Stateful Firewall**: The `ESTABLISHED,RELATED` rule ensures that responses to outgoing connections are allowed without explicitly opening ports.\n- **Least Privilege**: Only TCP 8883 and ICMP are explicitly allowed for new incoming connections. All other incoming traffic is dropped.\n- **Outgoing Traffic**: The `OUTPUT` policy is set to `ACCEPT`, allowing the server to make any outgoing connections.\n- **Persistence**: To make these rules persistent across reboots, install `iptables-persistent` (Debian/Ubuntu) or use `service iptables save` (RHEL/CentOS).\n\n```bash\n# For Debian/Ubuntu:\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n\n# For RHEL/CentOS:\nsudo service iptables save\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 180,
+  "out": 990
+ },
+ "latency_s": 118.65,
+ "ts": "2026-11-20T13:29:38"
+}

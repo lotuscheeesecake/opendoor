@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-090",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our admin network 10.20.5.0/24 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **IPv4 and IPv6**: The rules are defined for both families. Since the source IPs for RDP and MySQL are IPv4-only, the IPv6 rules for those ports will effectively be blocked by the default drop policy (as no matching allow rule exists for IPv6 sources).\n2.  **Default Policy**: The input chain policy is set to `drop` to block all other incoming traffic.\n3.  **Loopback**: Explicitly allow loopback traffic to ensure local services work.\n4.  **Established/Related**: Allow established and related connections to ensure return traffic for outgoing connections is not blocked.\n5.  **Outgoing Traffic**: The output chain policy is set to `accept` to allow any outgoing connections.\n\n### nftables Configuration (`/etc/nftables.conf` or `/etc/nftables/nftables.conf`)\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow HTTP (TCP 80) from anywhere\n        tcp dport 80 accept\n\n        # Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # Allow RDP (TCP 3389) only from admin network and VPN gateway\n        tcp dport 3389 ip saddr { 10.20.5.0/24, 203.0.113.17 } accept\n\n        # Allow MySQL (TCP 3306) only from partner's network\n        tcp dport 3306 ip saddr 192.0.2.0/25 accept\n\n        # Drop all other incoming traffic (handled by policy drop)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Explanation of Rules:\n\n1.  **`table inet filter`**: Uses the `inet` family to handle both IPv4 and IPv6 in a single table.\n2.  **`chain input`**:\n    *   `policy drop`: Ensures any packet not explicitly allowed is dropped.\n    *   `iifname \"lo\" accept`: Allows local loopback traffic.\n    *   `ct state established,related accept`: Allows return traffic for connections initiated by the server.\n    *   `tcp dport 80 accept`: Allows HTTP from any source.\n    *   `tcp dport 8883 accept`: Allows MQTT over TLS from any source.\n    *   `tcp dport 3389 ip saddr { 10.20.5.0/24, 203.0.113.17 } accept`: Allows RDP only from the specified IPv4 sources. Note: This rule only matches IPv4 packets. IPv6 packets destined to port 3389 will not match this rule and will be dropped by the default policy.\n    *   `tcp dport 3306 ip saddr 192.0.2.0/25 accept`: Allows MySQL only from the specified IPv4 source. Similarly, IPv6 packets to port 3306 will be dropped.\n3.  **`chain forward`**: Set to `drop` to prevent the server from acting as a router.\n4.  **`chain output`**: Set to `accept` to allow all outgoing traffic.\n\n### Applying the Configuration:\n\n1.  Save the configuration to a file, e.g., `/etc/nftables.conf`.\n2.  Load the rules:\n    ```bash\n    sudo nft -f /etc/nftables.conf\n    ```\n3.  To make the rules persistent across reboots, ensure the file is included in your system's nftables startup process (e.g., via `systemd` or `/etc/rc.local`, depending on your distribution).\n\n### Verification:\n\nYou can verify the rules are loaded with:\n```bash\nsudo nft list ruleset\n```\n\nTest connectivity:\n- From an external host: `curl http://198.51.100.10` should work.\n- From an external host: `nc -zv 198.51.100.10 3389` should fail.\n- From `10.20.5.0/24`: `nc -zv 198.51.100.10 3389` should succeed.\n- From `192.0.2.0/25`: `nc -zv 198.51.100.10 3306` should succeed.\n- From any other host: `nc -zv 198.51.100.10 3306` should fail.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 326,
+  "out": 1157
+ },
+ "latency_s": 130.88,
+ "ts": "2026-11-19T10:35:39"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t3-046",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our web server in the DMZ (172.16.10.20 / 2001:db8:d::20) must be reachable from the internet on HTTP and HTTPS (TCP 80, 443): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may also use the web server on those ports.\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands.",
+ "text": "Here are the complete `iptables` (IPv4) and `ip6tables` (IPv6) rulesets.\n\n**Assumptions & Conventions:**\n*   Rules are written to be applied in order (flush existing rules first).\n*   Default policies are set to `DROP` at the end.\n*   Interface names: `eth0` (WAN), `eth1` (LAN), `eth2` (DMZ).\n*   IPv4 NAT is used for LAN & DMZ egress; IPv6 is routed natively (no NAT).\n*   \"Admin Network\" = `10.20.5.0/24` (IPv4) inside LAN interface `eth1`.\n*   IPv6 Link-Local and NDP (Neighbor Discovery Protocol) traffic is explicitly permitted where required for IPv6 functionality.\n\n---\n\n### 1. IPv4 Rules (`iptables`)\n\n```bash\n#!/bin/bash\nIPT=/sbin/iptables\n\n# ---------------------------------------------------------\n# 0. Housekeeping & Default Policies (Set DROP at the END)\n# ---------------------------------------------------------\n$IPT -F\n$IPT -X\n$IPT -t nat -F\n$IPT -t nat -X\n$IPT -t mangle -F\n$IPT -t mangle -X\n\n# Set default policies to ACCEPT temporarily so we don't lock ourselves out while loading rules\n$IPT -P INPUT ACCEPT\n$IPT -P FORWARD ACCEPT\n$IPT -P OUTPUT ACCEPT\n\n# ---------------------------------------------------------\n# 1. NAT Table (IPv4 Only)\n# ---------------------------------------------------------\n\n# 1a. Outbound MASQUERADE (LAN & DMZ -> Internet)\n# LAN clients (10.20.0.0/16) and DMZ servers (172.16.10.0/24) hide behind 198.51.100.10\n$IPT -t nat -A POSTROUTING -o eth0 -s 10.20.0.0/16 -j MASQUERADE\n$IPT -t nat -A POSTROUTING -o eth0 -s 172.16.10.0/24 -j MASQUERADE\n\n# 1b. Port Forwarding (DNAT) : Internet -> DMZ Servers\n# Web Server (172.16.10.20): TCP 80, 443\n$IPT -t nat -A PREROUTING -i eth0 -d 198.51.100.10 -p tcp -m multiport --dports 80,443 -j DNAT --to-destination 172.16.10.20\n# WireGuard (172.16.10.23): UDP 51820\n$IPT -t nat -A PREROUTING -i eth0 -d 198.51.100.10 -p udp --dport 51820 -j DNAT --to-destination 172.16.10.23\n\n# 1c. Hairpin NAT (LAN -> WAN IP -> DMZ)\n# Required so LAN clients can reach the public IP 198.51.100.10 and get NATed to DMZ\n$IPT -t nat -A POSTROUTING -o eth2 -s 10.20.0.0/16 -d 172.16.10.20 -p tcp -m multiport --dports 80,443 -j MASQUERADE\n$IPT -t nat -A POSTROUTING -o eth2 -s 10.20.0.0/16 -d 172.16.10.23 -p udp --dport 51820 -j MASQUERADE\n\n# ---------------------------------------------------------\n# 2. Filter Table: INPUT (Traffic TO the Firewall)\n# ---------------------------------------------------------\n\n# Allow established/related traffic immediately\n$IPT -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Loopback\n$IPT -A INPUT -i lo -j ACCEPT\n\n# Drop Invalid state packets early\n$IPT -A INPUT -m conntrack --",
+ "finish_reason": "length",
+ "usage": {
+  "in": 590,
+  "out": 6000
+ },
+ "latency_s": 120.18,
+ "ts": "2026-11-19T10:47:12"
+}

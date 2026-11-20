@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-050",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow Redis (TCP 6379) only from our partner's network 192.0.2.0/25.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that satisfies every requirement you listed.  \nThe commands are split into two sections \u2013 one for IPv4 (`iptables`) and one for IPv6 (`ip6tables`).  \nFeel free to adjust the interface name (`eth0`) or add any additional stateful rules (e.g. ICMP) if your environment needs them.\n\n---\n\n## 1.  Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2.  Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 3.  Allow loopback traffic (both families)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4.  Allow established/related connections (both families)\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5.  Allow the required services **only over IPv4**\n\n```bash\n# HTTPS (TCP 443) \u2013 anywhere\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# SIP (UDP 5060) \u2013 anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Redis (TCP 6379) \u2013 partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp --dport 6379 -s 192.0.2.0/25 -j ACCEPT\n\n# Grafana (TCP 3000) \u2013 jump host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT\n\n# PostgreSQL (TCP 5432) \u2013 office range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# PostgreSQL (TCP 5432) \u2013 VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.17 -j ACCEPT\n```\n\n---\n\n## 6.  Block all other incoming IPv4 traffic\n\nBecause the default policy is `DROP`, you don\u2019t need an explicit drop rule \u2013 any packet that doesn\u2019t match one of the rules above will be discarded automatically.\n\n---\n\n## 7.  IPv6 \u2013 block everything (except established/related and loopback)\n\nNo additional rules are required for IPv6 because the default policy is already `DROP`.  \nIf you want to be explicit, you can add a final catch\u2011all rule:\n\n```bash\n# IPv6\nip6tables -A INPUT -j DROP\n```\n\n---\n\n## 8.  Persist the rules\n\nOn most distributions you can save the rules so they survive a reboot:\n\n```bash\n# IPv4\niptables-save > /etc/iptables/rules.v4\n\n# IPv6\nip6tables-save > /etc/iptables/rules.v6\n```\n\nThen load them at boot (e.g. via `iptables-restore` in `/etc/network/if-pre-up.d/iptables` or a systemd service).\n\n---\n\n### Quick sanity check\n\n```bash\n# List IPv4 rules\niptables -L -n -v\n\n# List IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see the rules above in the `INPUT` chain, with the default policy `DROP`.  \nAll other families and chains should remain at their default policies (`ACCEPT` for OUTPUT, `DROP` for FORWARD).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 302,
+  "out": 2054
+ },
+ "latency_s": 34.07,
+ "ts": "2026-11-19T10:30:55"
+}

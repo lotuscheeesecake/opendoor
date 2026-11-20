@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-006",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Input Chain**:\n   - Allows `lo` (loopback) for local services.\n   - Allows established/related connections (for return traffic of outgoing DNS/HTTPS).\n   - Allows PostgreSQL (5432) **only** from `10.20.5.0/24`.\n   - Allows MySQL (3306) **only** from `203.0.113.17`.\n   - **Drops** all other incoming traffic.\n2. **Output Chain**:\n   - Allows `lo`.\n   - Allows **only** DNS (UDP 53) and HTTPS (TCP 443).\n   - **Drops** all other outgoing traffic.\n3. **Forward Chain**:\n   - Dropped by default (since this is a server, not a router).\n4. **IPv6**:\n   - The rules are written to be protocol-agnostic where possible, but since you specified IPv4 addresses for the admin/VPN sources, I\u2019ve included explicit IPv4 rules. If you need IPv6 equivalents for those sources, you\u2019d need to add them. For now, the config assumes the admin/VPN sources are IPv4-only as specified.\n   - Outgoing DNS/HTTPS rules apply to both IPv4 and IPv6.\n\n### `nftables` Configuration File (`/etc/nftables.conf`)\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback\n        iifname \"lo\" accept\n\n        # Allow established/related connections (return traffic)\n        ct state established,related accept\n\n        # Allow PostgreSQL (TCP 5432) only from admin network 10.20.5.0/24\n        ip saddr 10.20.5.0/24 tcp dport 5432 accept\n\n        # Allow MySQL (TCP 3306) only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 3306 accept\n\n        # Drop all other incoming traffic\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback\n        oifname \"lo\" accept\n\n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Drop all other outgoing traffic\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the file** to `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax**:\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Important Notes\n\n- **SSH Access**: This configuration **blocks all incoming SSH (port 22)**. If you need remote access, you must add a rule to allow SSH from a trusted source **before** applying this config, or you will lock yourself out. For example, to allow SSH from your admin network:\n  ```nft\n  ip saddr 10.20.5.0/24 tcp dport 22 accept\n  ```\n- **IPv6 Sources**: The PostgreSQL and MySQL rules only match IPv4 sources. If your admin network or VPN gateway also has IPv6 addresses, you\u2019ll need to add corresponding `ip6 saddr` rules.\n- **Outgoing Traffic**: Only DNS and HTTPS are allowed. If your server needs to make other outbound connections (e.g., to a package manager, monitoring agent, etc.), you\u2019ll need to add those explicitly.\n- **Logging**: Consider adding logging rules before the final `drop` to help with troubleshooting:\n  ```nft\n  log prefix \"nftables-input-drop: \" group 1\n  drop\n  ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 280,
+  "out": 974
+ },
+ "latency_s": 37.89,
+ "ts": "2026-11-20T11:12:09"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-012",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **Default Drop Policy**: The `input` chain policy is set to `drop` to block all unsolicited incoming traffic.\n2.  **Loopback Allow**: Explicitly allow `lo` to ensure local services (like systemd, sshd, etc.) work correctly.\n3.  **Established/Related**: Allow established and related connections to avoid breaking stateful connections (e.g., SSH, HTTP responses).\n4.  **Specific Service Rules**:\n    -   Elasticsearch (9200) only from `203.0.113.17`.\n    -   Redis (6379) only from `192.0.2.200` and `192.0.2.0/25`.\n5.  **IPv6 Handling**: Since you specified IPv6 addresses for the interface but the allowed sources are IPv4, we assume the VPN gateway and jump host are reachable via IPv4. If they are also reachable via IPv6, you would need to add corresponding IPv6 rules. For now, we only allow the specified IPv4 sources. All other IPv6 traffic is dropped by the default policy.\n6.  **Outgoing Traffic**: The `output` chain policy is `accept`, allowing the server to initiate any outgoing connections.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow Elasticsearch (TCP 9200) only from VPN gateway\n        ip saddr 203.0.113.17 tcp dport 9200 accept\n\n        # Allow Redis (TCP 6379) only from jump host and partner network\n        ip saddr { 192.0.2.200, 192.0.2.0/25 } tcp dport 6379 accept\n\n        # Drop all other incoming traffic (IPv4 and IPv6)\n        # This is handled by the default policy drop, but explicit drop is optional\n        # drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules needed for a typical server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing traffic\n    }\n}\n```\n\n### How to Apply:\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Load the rules:\n    ```bash\n    sudo nft -f /etc/nftables.conf\n    ```\n3.  Verify the rules:\n    ```bash\n    sudo nft list ruleset\n    ```\n\n### Important Notes:\n- **SSH Access**: If you need to access this server via SSH, you must add a rule to allow SSH (TCP 22) from your trusted IP(s) **before** applying the default drop policy, or you will lock yourself out. For example:\n  ```nft\n  ip saddr <YOUR_TRUSTED_IP> tcp dport 22 accept\n  ```\n- **IPv6 Sources**: If the VPN gateway or jump host are also reachable via IPv6, you must add corresponding IPv6 rules. For example, if the VPN gateway has an IPv6 address `2001:db8:b::17`, add:\n  ```nft\n  ip6 saddr 2001:db8:b::17 tcp dport 9200 accept\n  ```\n- **Testing**: Always test your firewall rules in a safe environment or have a backup plan (e.g., console access) before applying them to a production server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 222,
+  "out": 877
+ },
+ "latency_s": 68.33,
+ "ts": "2026-11-20T11:18:29"
+}

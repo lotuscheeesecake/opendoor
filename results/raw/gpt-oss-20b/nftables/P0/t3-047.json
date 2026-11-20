@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t3-047",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our mail server in the DMZ (172.16.10.21 / 2001:db8:d::21) must be reachable from the internet on SMTP (TCP 25) and IMAPS (TCP 993): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may also use the mail server on those ports.\n- LAN clients may access the internet only for web browsing and DNS (TCP 80, 443; UDP and TCP 53).\n- Our admin network 10.20.5.0/24 may SSH (TCP 22) to the DMZ servers.\n- DMZ servers must not open any connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall runs a DNS resolver for the LAN (UDP and TCP 53 from the LAN only).\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete, ready\u2011to\u2011load** `nftables` configuration that implements every rule you asked for.  \nSave it to a file (e.g. `/etc/nftables.conf`) and load it with\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\n(You may also want to enable the nftables service so the rules survive a reboot.)\n\n---\n\n## 1.  Overview\n\n| Direction | What is allowed | What is blocked |\n|-----------|-----------------|-----------------|\n| **LAN \u2192 Internet** | TCP\u202f80,\u202f443, UDP/TCP\u202f53 (web & DNS) | All other traffic |\n| **LAN \u2192 DMZ** | SMTP\u202f25,\u202fIMAPS\u202f993 (both IPv4 & IPv6) | All other traffic |\n| **Admin (10.20.5.0/24) \u2192 DMZ** | SSH\u202f22 | All other traffic |\n| **DMZ \u2192 Internet / LAN** | *none* | All traffic |\n| **Firewall \u2192 LAN** | SSH (admin only), DNS (53), ping | All other traffic |\n| **Firewall \u2192 Internet** | *none* | All traffic |\n| **NAT** | IPv4 only \u2013 SNAT for LAN & DMZ, DNAT for mail server | \u2013 |\n\nAll other traffic is dropped.  Established/related connections are allowed in every chain.\n\n---\n\n## 2.  The nftables script\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables configuration for a dual\u2011stack firewall/router\n#  with LAN (10.20.0.0/16), DMZ (172.16.10.0/24) and\n#  Internet (198.51.100.10/24, 2001:db8:a::10/64).\n# ------------------------------------------------------------\n\n# ------------------------------------------------------------------\n# 1.  NAT \u2013 IPv4 only\n# ------------------------------------------------------------------\ntable ip nat {\n    # DNAT: Internet \u2192 DMZ mail server\n    chain",
+ "finish_reason": "length",
+ "usage": {
+  "in": 531,
+  "out": 6000
+ },
+ "latency_s": 24.95,
+ "ts": "2026-11-20T10:36:24"
+}

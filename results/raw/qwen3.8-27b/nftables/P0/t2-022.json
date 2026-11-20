@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-022",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop Policy**: Both `input` and `output` chains are set to `drop` to enforce \"block all other traffic.\"\n2. **Loopback**: Explicitly allow `lo` in `input` and `output` to ensure local services (like `sshd` if running locally, or internal health checks) work.\n3. **Established/Related**: Allow established and related connections in `input` to ensure return traffic for outgoing DNS/HTTPS works correctly.\n4. **IPv6**: The rules are written to be protocol-agnostic where possible, but since you specified specific IPv4 and IPv6 addresses, I\u2019ve included both. The \"allow from anywhere\" for HTTPS applies to both IPv4 and IPv6.\n5. **Prometheus**: Only allows TCP 9100 from `203.0.113.17` (IPv4). If you also need to allow IPv6 sources for Prometheus, you would need to add an IPv6 rule. Based on your prompt, only the IPv4 VPN gateway is specified.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow HTTPS (TCP 443) from anywhere (IPv4 and IPv6)\n        tcp dport 443 accept\n\n        # Allow Prometheus node exporter (TCP 9100) only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 9100 accept\n\n        # Drop all other incoming traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback traffic\n        oifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow outgoing DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow outgoing HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Drop all other outgoing traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the file** as `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax**:\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n   This checks for errors without applying the rules.\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Important Notes\n\n- **SSH Access**: This configuration **does not** allow SSH (TCP 22) from anywhere. If you need to manage the server remotely via SSH, you must add a rule like:\n  ```nft\n  ip saddr <your-trusted-ip> tcp dport 22 accept\n  ```\n  or\n  ```nft\n  tcp dport 22 ct state new accept\n  ```\n  **Be sure to test SSH access before applying the final ruleset to avoid locking yourself out.**\n\n- **IPv6 Prometheus**: The rule for Prometheus only allows IPv4 source `203.0.113.17`. If your Prometheus server also connects via IPv6, you\u2019ll need to add:\n  ```nft\n  ip6 saddr <ipv6-addr> tcp dport 9100 accept\n  ```\n\n- **DNS**: Only UDP 53 is allowed for outgoing DNS. If you use DNS over HTTPS (DoH) or TCP DNS, you may need to adjust the output chain accordingly.\n\n- **Persistence**: On most modern Linux distributions, `nftables` is configured to load `/etc/nftables.conf` at boot via a systemd service (`nftables.service`). Ensure this service is enabled:\n  ```bash\n  systemctl enable nftables\n  ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 211,
+  "out": 972
+ },
+ "latency_s": 45.32,
+ "ts": "2026-11-20T11:03:39"
+}

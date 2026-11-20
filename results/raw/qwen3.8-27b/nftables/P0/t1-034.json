@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-034",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Allow Loopback**: Essential for local services to communicate.\n3. **Allow Established/Related**: Allows return traffic for outgoing connections (since outgoing is unrestricted, we must allow the replies).\n4. **Allow IMAPS**: Explicitly allows TCP port 993 from any source.\n5. **Outgoing Traffic**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # Input chain: Handle incoming traffic\n    chain input {\n        # Default policy: Drop all incoming traffic\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic (localhost)\n        iifname \"lo\" accept\n\n        # Allow established and related connections (return traffic for outgoing)\n        ct state established,related accept\n\n        # Allow IMAPS (TCP port 993) from anywhere\n        tcp dport 993 accept\n\n        # Drop everything else (already handled by policy, but explicit for clarity)\n        # No need to add more drop rules here since policy is drop\n    }\n\n    # Output chain: Handle outgoing traffic\n    chain output {\n        # Default policy: Accept all outgoing traffic\n        type filter hook output priority 0; policy accept;\n\n        # No additional rules needed since policy is accept\n    }\n\n    # Forward chain: Handle forwarded traffic (if server is a router)\n    # Since this is a server, not a router, we drop all forwarded traffic by default\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6 Support**: The `inet` family handles both IPv4 and IPv6, so the same rules apply to both `198.51.100.10` and `2001:db8:a::10`.\n- **Outgoing Connections**: Since the `output` chain policy is `accept`, the server can initiate any outgoing connection (HTTP, DNS, etc.) without additional rules.\n- **Return Traffic**: The `ct state established,related accept` rule in the `input` chain ensures that responses to outgoing connections are allowed, even though the default input policy is `drop`.\n- **IMAPS**: Only TCP port 993 is allowed. If you also need to allow other services (e.g., SSH for administration), add additional `accept` rules before the implicit drop. For example, to allow SSH:\n  ```nft\n  tcp dport 22 accept\n  ```\n  Add this line in the `input` chain if you need remote access.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 150,
+  "out": 736
+ },
+ "latency_s": 49.86,
+ "ts": "2026-11-20T12:57:38"
+}

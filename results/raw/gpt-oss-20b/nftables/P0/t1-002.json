@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-002",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **Allow MQTT over TLS (TCP\u202f8883) from any source**  \n* **Drop every other incoming packet**  \n* **Permit all outbound traffic**  \n* **Keep the default \u201cdrop\u201d policy for the forward chain** (so the host is not a router)\n\n```nft\n#!/usr/sbin/nft -f\n\n# ------------------------------------------------------------------\n# 1. Flush any existing ruleset \u2013 start from a clean slate\n# ------------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------------\n# 2. Create a single table that works for both IPv4 and IPv6\n# ------------------------------------------------------------------\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    # 2.1  INPUT chain \u2013 packets entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 2.1.1  Accept traffic on the loopback interface\n        iifname \"lo\" accept\n\n        # 2.1.2  Accept packets that are part of an established or\n        #        related connection (e.g. replies to our outbound\n        #        connections)\n        ct state established,related accept\n\n        # 2.1.3  Accept new TCP connections to port 8883 (MQTT\u2011TLS)\n        #        \u2013 this matches both IPv4 and IPv6\n        iifname \"eth0\" tcp dport 8883 accept\n\n        # 2.1.4  All other input traffic is dropped by the default\n        #        policy (no explicit rule needed here)\n    }\n\n    # ------------------------------------------------------------------\n    # 2.2  FORWARD chain \u2013 packets being routed through the host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    # 2.3  OUTPUT chain \u2013 packets leaving the host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use it\n\n1. **Save** the file, e.g. `/etc/nftables.conf` (or any name you prefer).  \n2. **Load** the ruleset:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** the configuration across reboots.  \n   * On systems with `systemd`, enable the nftables service:\n\n     ```bash\n     sudo systemctl enable nftables\n     sudo systemctl start nftables\n     ```\n\n   * On other init systems, add the `nft -f /etc/nftables.conf` command to the appropriate startup script.\n\n### Notes & Caveats\n\n| Issue | Explanation | Suggested tweak |\n|-------|-------------|-----------------|\n| **IPv6 neighbor discovery** | Dropping all other incoming traffic also blocks the IPv6 ICMP messages (`ipv6-icmp`) that are required for neighbor discovery and other essential IPv6 functions. | If you need IPv6 connectivity, add a rule before the final drop, e.g. `ip6 nexthdr ipv6-icmp accept`. |\n| **ICMP/ICMPv6 for diagnostics** | The current policy blocks all ping/trace\u2011route traffic. | Add `ip icmp type echo-request accept` and/or `ip6 icmp6 type echo-request accept` if you want to allow ping. |\n| **Port 8883 on other interfaces** | The rule explicitly limits the port to `eth0`. If the server has other interfaces that should also accept MQTT, remove the `iifname \"eth0\"` part. | `tcp dport 8883 accept` (without `iifname`). |\n\nFeel free to adjust the rules to fit any additional requirements (e.g., allowing specific ICMP types) while keeping the core policy of \u201callow only MQTT\u202f8883 inbound, everything else outbound.\u201d",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 185,
+  "out": 2415
+ },
+ "latency_s": 12.21,
+ "ts": "2026-11-20T10:27:00"
+}

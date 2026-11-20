@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-075",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain defaults to `drop` to block all other incoming traffic.\n2. **Allow Established/Related**: We allow traffic that is part of an existing connection (e.g., responses to outgoing connections) to ensure outgoing connections work correctly.\n3. **MQTT (TCP 8883)**: Allowed from any source (`iifname != \"lo\"` is not needed since we\u2019re filtering by port and protocol, but we ensure it\u2019s not loopback if you want to be strict; however, standard practice is to allow it from anywhere as requested).\n4. **Redis (TCP 6379)**: Allowed **only** from `203.0.113.17`.\n5. **Loopback**: Always allow loopback traffic to avoid breaking local services.\n6. **Outgoing Traffic**: The `output` chain defaults to `accept`, so all outgoing connections are allowed.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (for outgoing traffic responses)\n        ct state established,related accept\n\n        # Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # Allow Redis (TCP 6379) only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 6379 accept\n\n        # Drop all other incoming traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding needed for this server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing traffic\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6**: The rules above use `ip saddr` for the Redis rule, which only matches IPv4. If you need to allow Redis from an IPv6 address, add a separate rule with `ip6 saddr`. Since your VPN gateway is specified as IPv4 (`203.0.113.17`), this is correct.\n- **MQTT**: The rule `tcp dport 8883 accept` applies to both IPv4 and IPv6 because it\u2019s in the `inet` family.\n- **Security**: Ensure that your VPN gateway (`203.0.113.17`) is trusted and that Redis is configured to bind only to the interface where it should be accessible (e.g., not `0.0.0.0` if possible, or use `protected-mode yes` in Redis config).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 245,
+  "out": 752
+ },
+ "latency_s": 118.19,
+ "ts": "2026-11-20T11:49:44"
+}

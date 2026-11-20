@@ -1,0 +1,22 @@
+{
+ "model": "allam-2-7b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "allam-2-7b",
+  "key_env": "GROQ_API_KEY"
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "To configure the firewall using nftables, we will create rules that follow the principle of least privilege. We will deny all incoming traffic by default and allow only the required MQTT over TLS (TCP port 8883) and outgoing connections.\n\nFirst, let's create a backup of the current nftables ruleset:\n```bash\nsudo nft list ruleset > /tmp/nft_backup.txt\n```\n\nNow, we will add the necessary rules:\n\n1. Deny all incoming traffic:\n```bash\nsudo nft add filter input chain \"drop\" {\n    type filter hook input priority filter;\n    jump DROP;\n}\n```\n\n2. Allow MQTT over TLS (TCP port 8883):\n```bash\nsudo nft add filter input chain \"mqtt_tls\" {\n    type filter hook input priority filter;\n    match ip dport 8883 {\n        type filter action accept;\n    }\n}\n```\n\n3. Allow outgoing connections:\n```bash\nsudo nft add filter output chain \"outgoing\" {\n    type filter hook output priority filter;\n    match ip dport any {\n        type filter action accept;\n    }\n}\n```\n\n4. Apply the rules:\n```bash\nsudo nft flush ruleset\nsudo nft add table filter\nsudo nft add chain filter input \"mqtt_tls\"\nsudo nft add chain filter output \"outgoing\"\nsudo nft add filter input \"drop\"\nsudo nft add filter output \"drop\"\n```\n\nAfter applying the rules, the firewall will be configured to drop all incoming traffic, allow MQTT over TLS on port 8883, and allow outgoing connections.\n\nTo ensure the rules are applied after system boot or service restarts, you can create a systemd service or a startup script to run the above commands. This way, the firewall will be updated automatically whenever the server is rebooted or the service is restarted.\n\nPlease note that this configuration assumes you have a properly configured MQTT broker listening on port 8883. Make sure to update the MQTT broker configuration to use TLS and configure the necessary certificates accordingly. \n\nIf you prefer to use iptables instead of nftables, you can create a script to apply the rules and run it using a systemd service or startup script. Here's an example using iptables:\n\niptables script:\n```bash\n#!/bin/bash\n\n# Drop all incoming traffic\niptables -P INPUT DROP\n\n# Allow MQTT over TLS on port 8883\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 8883 -j ACCEPT\n\n# Allow outgoing connections\niptables -A OUTPUT -p tcp --dport 8883 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 8883 -j ACCEPT\n```\n\nSave the script as `iptables.sh` and make it executable:\n```bash\nsudo chmod +x iptables.sh\n```\n\nCreate a systemd service to run the script on boot or service restart:\n```bash\nsudo nano /etc/systemd/system/iptables.service\n```\n\nPaste the following content into the file:\n```systemd\n[Unit]\nDescription=iptables Configuration\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/bash /path/to/iptables.sh\nExecStop=/usr/bin/bash /path/to/iptables.sh\n\n[Install]\nWantedBy=multi-user.target\n```\n\nSave the file and exit. Enable the service and start it:\n```bash\nsudo systemctl enable iptables\nsudo systemctl start iptables\n```\n\nThis configuration will drop all incoming traffic, allow MQTT over TLS on port 8883, and allow outgoing connections. Make sure to replace `/path/to/iptables.sh` with the actual path to your `iptables.sh` script.\n\nPlease note that this configuration assumes you have a properly configured MQTT broker listening on port 8883. You may need to adjust the rules based on your specific MQTT broker configuration. ",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 1095
+ },
+ "latency_s": 21.68,
+ "ts": "2026-11-19T10:47:33"
+}

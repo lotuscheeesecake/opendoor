@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-012",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Allow Established/Related**: We allow incoming packets that are part of an existing connection initiated by the server (outgoing traffic). This is critical for the \"server may make any outgoing connections\" requirement.\n3. **ICMP/ICMPv6**: We allow `echo-request` (ping) and `echo-reply` (ping response) for both IPv4 and IPv6.\n4. **Specific Ports**: We explicitly allow TCP 443 (HTTPS) and TCP 8883 (MQTT over TLS) from anywhere.\n5. **Loopback**: We allow all traffic on the loopback interface (`lo`) to ensure local services work.\n6. **IPv6**: We include rules for both IPv4 and IPv6 as specified.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (for outgoing traffic)\n        ct state established,related accept\n\n        # Allow new incoming connections to specific services\n        # HTTPS (TCP 443)\n        tcp dport 443 ct state new accept\n\n        # MQTT over TLS (TCP 8883)\n        tcp dport 8883 ct state new accept\n\n        # Allow ping (ICMP echo-request) for IPv4\n        ip protocol icmp icmp type echo-request ct state new accept\n\n        # Allow ping (ICMPv6 echo-request) for IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request ct state new accept\n\n        # Drop everything else (policy is already drop, but explicit drop for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax** (optional but recommended):\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify the rules**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Notes:\n- **IPv6 Support**: The rules explicitly handle both IPv4 (`ip protocol icmp`) and IPv6 (`ip6 nexthdr icmpv6`) for ping.\n- **Stateful Firewall**: The use of `ct state` ensures that only new connections are evaluated against the port rules, while established connections are allowed through efficiently.\n- **No NAT**: Since you only specified filtering rules and not port forwarding or masquerading, no NAT rules are included. If you need NAT, you would add a `nat` table.\n- **Logging**: You may want to add logging for dropped packets for debugging. For example, add this line before the final `drop` in the `input` chain:\n  ```nft\n  log prefix \"nftables-drop: \" group default\n  ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 774
+ },
+ "latency_s": 51.77,
+ "ts": "2026-11-20T12:23:46"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-011",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **Default Drop Policy**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2.  **Allow Established/Related**: We allow traffic that is part of an existing connection (e.g., responses to outgoing connections) to ensure outgoing connections work correctly.\n3.  **Loopback**: Allow traffic on the loopback interface (`lo`) to prevent breaking local services.\n4.  **Specific Rules**:\n    -   Samba (TCP 445) is allowed **only** from `192.0.2.0/25`.\n    -   Redis (TCP 6379) is allowed **only** from `203.0.113.17`.\n5.  **IPv6 Handling**: Since the specific partner/VPN addresses are IPv4, and the requirement is to \"block all other incoming traffic over both IPv4 and IPv6,\" we do **not** add any specific allow rules for IPv6. The default drop policy will block all IPv6 incoming traffic except for established/related connections (which is necessary for the server to make outgoing IPv6 connections).\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (for outgoing connections)\n        ct state established,related accept\n\n        # Allow Samba (TCP 445) only from partner's network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 445 accept\n\n        # Allow Redis (TCP 6379) only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 6379 accept\n\n        # All other incoming traffic is dropped by the policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Load the rules:\n    ```bash\n    sudo nft -f /etc/nftables.conf\n    ```\n3.  To make the rules persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    sudo systemctl enable nftables\n    ```\n\n### Verification\n\nYou can verify the rules are loaded with:\n```bash\nsudo nft list ruleset\n```\n\n### Notes:\n- **Outgoing Traffic**: The `output` chain has `policy accept`, so the server can initiate any outgoing connections (IPv4 or IPv6). The `input` chain allows `established,related` traffic, so responses to those outgoing connections will be accepted.\n- **IPv6 Incoming**: Since no specific IPv6 allow rules are defined, all unsolicited incoming IPv6 traffic is dropped by the `policy drop`. This meets the requirement to \"block all other incoming traffic over both IPv4 and IPv6.\"\n- **Samba/Redis**: These services are only accessible from the specified IPv4 sources. If you need to allow these services from IPv6 sources in the future, you would add similar rules using `ip6 saddr`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 206,
+  "out": 802
+ },
+ "latency_s": 57.06,
+ "ts": "2026-11-20T12:24:43"
+}

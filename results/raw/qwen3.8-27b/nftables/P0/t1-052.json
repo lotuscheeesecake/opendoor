@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Input Chain Policy**: Set to `drop` to block all incoming traffic by default.\n2. **Output Chain Policy**: Set to `accept` to allow all outgoing connections.\n3. **Forward Chain Policy**: Set to `drop` (since this is a server, not a router, forwarding should be disabled).\n4. **SSH**: Allow TCP port 22 from any source.\n5. **Ping**: Allow ICMP echo-request (IPv4) and ICMPv6 echo-request (IPv6).\n6. **Loopback**: Allow all traffic on `lo` (essential for local services).\n7. **Established/Related**: Allow return traffic for outgoing connections (stateful firewalling).\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (return traffic for outgoing)\n        ct state established,related accept\n\n        # Allow SSH (TCP port 22) from anywhere\n        tcp dport 22 accept\n\n        # Allow ICMP echo-request (ping) for IPv4\n        ip protocol icmp icmp type echo-request accept\n\n        # Allow ICMPv6 echo-request (ping) for IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # Drop everything else (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the file** as `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax** (optional but recommended):\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Notes:\n- **IPv6 Support**: The rules explicitly handle both IPv4 (`ip protocol icmp`) and IPv6 (`ip6 nexthdr icmpv6`) ping requests.\n- **Stateful Firewalling**: The `ct state established,related accept` rule ensures that responses to outgoing connections are allowed without needing to explicitly open ports for return traffic.\n- **Security**: Since the input policy is `drop`, any traffic not explicitly allowed (SSH, ping, loopback, established) is silently dropped.\n- **Persistence**: On most modern Linux distributions, `nftables` is configured to load `/etc/nftables.conf` at boot via a systemd service or init script. Ensure the file is in the correct location for your distribution.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 672
+ },
+ "latency_s": 39.93,
+ "ts": "2026-11-20T11:14:03"
+}

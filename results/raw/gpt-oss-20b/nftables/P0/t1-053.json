@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-053",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **Incoming** \u2013 only IMAPS (TCP\u202f993) and HTTP on port\u202f8080 are accepted.  \n* **Outgoing** \u2013 everything is allowed.  \n* **Other traffic** \u2013 dropped.  \n* Works for both IPv4 and IPv6 (the `inet` family).  \n* The rules are written for the interface **eth0** (the public interface).  \n* The loopback interface (`lo`) is always allowed.  \n* Established/related connections are accepted so that replies to outbound traffic are not blocked.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n# nftables firewall \u2013 minimal policy for a public web server\n# ------------------------------------------------------------\n#  *  eth0  \u2013 public interface (198.51.100.10 / 2001:db8:a::10)\n#  *  lo    \u2013 loopback\n# ------------------------------------------------------------\n\n# 1. Create a single table that works for both IPv4 and IPv6\ntable inet main {\n    # 2. Default policies\n    chain input {\n        type filter hook input priority 0; policy drop;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # 3. Common helper chains\n    # 3a. Accept established/related traffic (both directions)\n    chain stateful {\n        ct state established,related accept\n    }\n\n    # 3b. Accept traffic on the loopback interface\n    chain lo {\n        iifname \"lo\" accept\n    }\n\n    # 4. Input chain \u2013 public interface\n    chain input {\n        # Allow loopback\n        include \"main::lo\"\n\n        # Allow established/related connections\n        include \"main::stateful\"\n\n        # Allow IMAPS (TCP 993) from anywhere\n        iifname \"eth0\" tcp dport 993 accept\n\n        # Allow HTTP on port 8080 (TCP 8080) from anywhere\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # All other inbound traffic is dropped (policy drop)\n    }\n\n    # 5. Forward chain \u2013 drop everything (policy drop)\n    #    (no forwarding needed for this server)\n\n    # 6. Output chain \u2013 accept everything (policy accept)\n    #    (already set above)\n}\n```\n\n### How to use\n\n1. **Save** the file, e.g. `/etc/nftables.conf`.\n2. **Load** the configuration:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** the rules across reboots (most distributions enable the nftables service automatically; otherwise enable it):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### What the rules do\n\n| Chain   | Default Policy | Key Rules (in order) |\n|---------|----------------|----------------------|\n| `input` | `drop`         | - `lo` accept<br>- `stateful` accept<br>- `eth0` TCP 993 accept<br>- `eth0` TCP 8080 accept |\n| `forward` | `drop`      | \u2013 (no forwarding needed) |\n| `output` | `accept`      | \u2013 (all outbound traffic allowed) |\n\nBecause the default policy for `input` is `drop`, any packet that does not match one of the explicit `accept` rules will be discarded. The `stateful` chain ensures that replies to outbound connections are not blocked.\n\nFeel free to adjust the interface names or add more services by inserting additional `accept` rules in the `input` chain.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 200,
+  "out": 2553
+ },
+ "latency_s": 42.41,
+ "ts": "2026-11-20T10:35:38"
+}

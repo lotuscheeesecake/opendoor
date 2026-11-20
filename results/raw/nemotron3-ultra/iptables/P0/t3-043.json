@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t3-043",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our mail server in the DMZ (172.16.10.21 / 2001:db8:d::21) must be reachable from the internet on SMTP (TCP 25) and IMAPS (TCP 993): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may also use the mail server on those ports.\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- DMZ servers must not open any connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands.",
+ "text": "Here are the complete `iptables` (IPv4) and `ip6tables` (IPv6) commands to implement the policy.\n\n**Design Notes:**\n*   **IPv4 NAT:** Only the LAN (`10.20.0.0/16`) is SNATed to `198.51.100.10`. The DMZ does not need outbound NAT because it must not initiate connections to the internet; return traffic for DNAT'ed connections is handled automatically by conntrack.\n*   **IPv6:** No NAT rules. Filtering is done purely on source/destination addresses and ports.\n*   **Forwarding Logic:** Explicit `ACCEPT` rules for `NEW` connections only for permitted flows. A single `ESTABLISHED,RELATED` rule at the top of `FORWARD` and `INPUT` handles return traffic.\n*   **DMZ Isolation:** No `FORWARD` rules exist for `DMZ -> Internet` (eth2->eth0) or `DMZ -> LAN` (eth2->eth1) with state `NEW`, so they are blocked by the `DROP` policy.\n*   **LAN -> DMZ:** Restricted strictly to the required service ports (SMTP, IMAPS, WireGuard) per \"Block everything else... through it\".\n*   **Firewall SSH:** Only IPv4 from `10.20.5.0/24`. IPv6 SSH to the firewall is blocked (no admin IPv6 prefix specified). Essential ICMPv6 is allowed for IPv6 operation (NDP, PMTUD).\n\n---\n\n### 1. IPv4 Rules (`iptables`)\n\n```bash\n#!/bin/bash\nIPT=/sbin/iptables\n\n# --- 1. Reset & Default Policies ---\n$IP",
+ "finish_reason": "length",
+ "usage": {
+  "in": 567,
+  "out": 6000
+ },
+ "latency_s": 75.67,
+ "ts": "2026-11-20T10:47:27"
+}

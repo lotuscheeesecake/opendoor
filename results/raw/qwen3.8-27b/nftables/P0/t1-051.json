@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Allow Loopback**: Traffic on `lo` is allowed to ensure local services work.\n3. **Allow Established/Related**: This allows return traffic for outgoing connections (since the server can make any outgoing connections, the `output` chain is left open, but `input` must accept replies).\n4. **Allow MQTT over TLS**: Explicitly allow TCP port 8883 on `eth0`.\n5. **IPv6 Support**: The rules are applied to both IPv4 and IPv6 families. Since `nftables` uses a single ruleset for both, we use `ip` and `ip6` protocol headers appropriately.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow established and related connections (for outgoing connections)\n        ct state established,related accept\n\n        # Allow MQTT over TLS (TCP 8883) from anywhere on eth0\n        iif \"eth0\" tcp dport 8883 accept\n\n        # Drop everything else (policy is already drop, but explicit drop for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Explanation:\n- **`table inet filter`**: Uses the `inet` family to handle both IPv4 and IPv6 in a single ruleset.\n- **`chain input`**:\n  - `policy drop`: Ensures any packet not explicitly allowed is dropped.\n  - `iif \"lo\" accept`: Allows local loopback traffic.\n  - `ct state established,related accept`: Allows incoming packets that are part of an existing connection initiated by the server (e.g., HTTP responses, DNS replies). This is critical for the server to make outgoing connections.\n  - `iif \"eth0\" tcp dport 8883 accept`: Allows incoming TCP connections to port 8883 on the `eth0` interface. This covers both IPv4 and IPv6 since the `inet` family handles both.\n- **`chain output`**: `policy accept` allows the server to initiate any outgoing connections.\n- **`chain forward`**: `policy drop` blocks forwarding (not needed for a simple server).\n\n### How to Apply:\n1. Save the configuration to `/etc/nftables.conf`.\n2. Load the rules:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. To make it persistent across reboots, ensure `nftables` is enabled:\n   ```bash\n   sudo systemctl enable nftables\n   ```\n\n### Verification:\n- Test MQTT connection from an external client to `198.51.100.10:8883` and `2001:db8:a::10:8883`.\n- Verify that other ports (e.g., SSH on 22) are blocked:\n  ```bash\n  nmap -p 22,8883 198.51.100.10\n  ```\n  Expected: Port 22 filtered/closed, port 8883 open.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 810
+ },
+ "latency_s": 91.24,
+ "ts": "2026-11-20T11:47:46"
+}

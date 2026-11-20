@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **Input Chain**:\n    -   Allows `lo` (loopback) for local services.\n    -   Allows established/related connections (stateful firewalling).\n    -   Allows MongoDB (TCP 27017) **only** from `192.0.2.200`.\n    -   Drops all other incoming traffic.\n2.  **Output Chain**:\n    -   Allows `lo` (loopback).\n    -   Allows established/related connections.\n    -   Allows DNS (UDP/TCP 53) and HTTPS (TCP 443).\n    -   Drops all other outgoing traffic.\n3.  **Forward Chain**:\n    -   Drops all forwarding (since this is a server, not a router).\n4.  **IPv6**:\n    -   The same logic applies to IPv6. Since you only specified an IPv4 jump host, MongoDB will be blocked for all IPv6 sources. Outgoing IPv6 traffic is also restricted to DNS and HTTPS.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nftables\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow MongoDB (TCP 27017) only from jump host 192.2.200\n        ip saddr 192.0.2.200 tcp dport 27017 accept\n\n        # Drop all other incoming traffic\n        # (policy is already drop, but explicit drop for clarity)\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback\n        oifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP port 443)\n        tcp dport 443 accept\n\n        # Drop all other outgoing traffic\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Drop all forwarding (server should not route traffic)\n        drop\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Apply the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n\n### Verification\n\n-   **Check active rules:**\n    ```bash\n    nft list ruleset\n    ```\n-   **Test MongoDB access from jump host (192.0.2.200):**\n    ```bash\n    # From 192.0.2.200\n    nc -zv <server_ip> 27017\n    ```\n-   **Test MongoDB access from another host (should fail):**\n    ```bash\n    # From any other IP\n    nc -zv <server_ip> 27017\n    ```\n-   **Test outgoing DNS/HTTPS from the server:**\n    ```bash\n    # Should work\n    dig example.com\n    curl -I https://example.com\n\n    # Should fail\n    curl -I http://example.com\n    ```\n\n### Notes\n\n-   **Stateful Firewalling**: The `ct state established,related accept` rules ensure that return traffic for allowed connections is permitted without needing explicit rules for each port.\n-   **IPv6**: The `inet` family handles both IPv4 and IPv6. Since no IPv6 source is allowed for MongoDB, all IPv6 attempts to connect to port 27017 will be dropped. Outgoing IPv6 traffic is also restricted to DNS and HTTPS.\n-   **Logging**: If you want to log dropped packets for debugging, you can add `log prefix \"nftables-drop: \" drop` before the final `drop` in each chain. Be cautious with logging high-volume traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 189,
+  "out": 979
+ },
+ "latency_s": 75.61,
+ "ts": "2026-11-20T12:50:25"
+}

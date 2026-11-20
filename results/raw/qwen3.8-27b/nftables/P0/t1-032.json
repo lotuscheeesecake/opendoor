@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Allow Loopback**: Essential for local services to communicate.\n3. **Allow Established/Related**: Allows return traffic for outgoing connections (since outgoing is unrestricted, this ensures those connections work).\n4. **Allow DNS**: Explicitly allows UDP and TCP port 53 from anywhere.\n5. **Outgoing Traffic**: The `output` chain policy is set to `accept`, allowing the server to initiate any outgoing connection.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # Input chain: Handle incoming traffic\n    chain input {\n        # Default policy: Drop all incoming traffic\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic (localhost)\n        iifname \"lo\" accept\n\n        # Allow established and related connections (return traffic for outgoing)\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # (Optional) Allow ICMP for diagnostics (ping, traceroute)\n        # Uncomment if you want to allow ping:\n        # icmp type echo-request accept\n        # icmpv6 type echo-request accept\n\n        # Drop everything else (already handled by policy, but explicit drop is clear)\n        drop\n    }\n\n    # Output chain: Handle outgoing traffic\n    chain output {\n        # Default policy: Accept all outgoing traffic\n        type filter hook output priority 0; policy accept;\n    }\n\n    # Forward chain: Handle forwarded traffic (if server is a router)\n    # Since this is a server, not a router, we drop all forwarded traffic.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax** (optional but recommended):\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify the rules**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Notes:\n- **IPv6**: The rules above apply to both IPv4 and IPv6 because we used the `inet` family. The `udp dport 53` and `tcp dport 53` rules will match both IPv4 and IPv6 DNS traffic.\n- **ICMP**: I included commented-out lines for ICMP. If you need to ping the server or use traceroute, uncomment those lines. Otherwise, they remain blocked by the default drop policy.\n- **Outgoing Traffic**: Since the `output` chain policy is `accept`, the server can initiate any connection (HTTP, SSH, etc.) without additional rules. The `ct state established,related accept` in the `input` chain ensures that the return packets for those connections are allowed in.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 150,
+  "out": 741
+ },
+ "latency_s": 361.01,
+ "ts": "2026-11-20T13:22:14"
+}

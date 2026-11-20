@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-086",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Loopback**: Explicitly allow `lo` to ensure local services work.\n3. **Established/Related**: Allow established and related connections to avoid breaking stateful connections (e.g., SSH, HTTP responses).\n4. **ICMP**: Allow ICMP echo-request (ping) for basic connectivity testing (optional, but recommended).\n5. **Grafana & PostgreSQL**: Allow TCP ports 3000 and 5432 **only** from `203.0.113.0/28`.\n6. **Outgoing Traffic**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n7. **Forwarding**: The `forward` chain policy is set to `drop` since this is a server, not a router.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow ICMP echo-request (ping)\n        ip protocol icmp icmp type echo-request accept\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # Allow Grafana (TCP 3000) only from office public range\n        ip saddr 203.0.113.0/28 tcp dport 3000 accept\n\n        # Allow PostgreSQL (TCP 5432) only from office public range\n        ip saddr 203.0.113.0/28 tcp dport 5432 accept\n\n        # Drop all other incoming traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf`.\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6**: The rules above only specify IPv4 source addresses (`203.0.113.0/28`). If your office also has an IPv6 public range that should be allowed, add similar rules for IPv6. For example:\n  ```nft\n  ip6 saddr 2001:db8:office::/64 tcp dport 3000 accept\n  ip6 saddr 2001:db8:office::/64 tcp dport 5432 accept\n  ```\n- **SSH Access**: If you need to access the server via SSH from outside the office range, you must add a rule for SSH (TCP 22) from your specific IP or range. Otherwise, SSH will be blocked.\n- **Persistence**: On most modern Linux distributions, `nftables` is persistent by default if the configuration is in `/etc/nftables.conf` and the service is enabled. You can enable it with:\n  ```bash\n  sudo systemctl enable nftables\n  ```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 268,
+  "out": 810
+ },
+ "latency_s": 38.04,
+ "ts": "2026-11-20T10:55:29"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-014",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Policy**: The `input` chain policy is set to `drop` to block all other incoming traffic.\n2. **Outgoing Traffic**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n3. **Stateful Inspection**: We use `ct state` to allow established and related connections, which is critical for performance and correctness (e.g., allowing return traffic for DNS/OpenVPN).\n4. **ICMP/ICMPv6**: We allow both IPv4 and IPv6 ping (echo-request) and also allow ICMPv6 neighbor discovery (NDP) and router solicitation/advertisement, which are essential for IPv6 connectivity.\n5. **DNS & OpenVPN**: Explicitly allowed on UDP/TCP 53 and UDP 1194.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow invalid packets to be dropped (optional but good practice)\n        ct state invalid drop\n\n        # Allow DNS (UDP and TCP port 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow OpenVPN (UDP port 1194)\n        udp dport 1194 accept\n\n        # Allow ICMP (IPv4 ping)\n        ip protocol icmp icmp type echo-request accept\n\n        # Allow ICMPv6 (IPv6 ping and essential neighbor discovery)\n        ip6 nexthdr icmpv6 {\n            icmpv6 type echo-request accept\n            icmpv6 type neighbor-solicitation accept\n            icmpv6 type neighbor-advertisement accept\n            icmpv6 type router-solicitation accept\n            icmpv6 type router-advertisement accept\n        }\n\n        # Drop everything else (policy is already drop, but explicit drop for clarity)\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the file** as `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax** (optional but recommended):\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Notes:\n- **IPv6 Neighbor Discovery**: The rules for `neighbor-solicitation`, `neighbor-advertisement`, `router-solicitation`, and `router-advertisement` are critical for IPv6 to function properly. Without them, your server may not be able to communicate with its gateway or other hosts on the local IPv6 network.\n- **Loopback**: Allowing `iif \"lo\"` is standard practice to ensure local services can communicate.\n- **Forward Chain**: Set to `drop` since this is a server, not a router. If you need to forward traffic, you would need to enable IP forwarding and adjust this chain.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 768
+ },
+ "latency_s": 73.18,
+ "ts": "2026-11-20T11:17:20"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-056",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete, ready\u2011to\u2011use** `nftables` configuration that satisfies all of the requirements:\n\n* **eth0** is the only interface that receives traffic from the Internet.  \n* **HTTP (TCP\u202f80)** is allowed from any source.  \n* **ICMP** (IPv4 echo\u2011request / reply, IPv6 echo\u2011request / reply) is allowed \u2013 this gives you \u201cping\u201d from anywhere.  \n* All other inbound traffic is dropped.  \n* Outbound traffic is unrestricted (the default policy on the `output` chain is `accept`).  \n* Established/related connections are accepted automatically so that replies to your outgoing connections are not blocked.\n\n> **NOTE**  \n> Replace `eth0` with the actual interface name if it differs.  \n> The file can be saved as `/etc/nftables.conf` (or any name you prefer) and loaded with `nft -f /etc/nftables.conf` or by enabling the `nftables` service.\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------------------\n#  nftables configuration for a single Internet\u2011facing host\n#  - eth0: 198.51.100.10/24  (IPv4)\n#          2001:db8:a::10/64 (IPv6)\n#  - Default gateway: 198.51.100.1 / 2001:db8:a::1\n# -------------------------------------------------------------\n\n# ------------------------------------------------------------------\n# 1. Create a single table that works for both IPv4 and IPv6\n# ------------------------------------------------------------------\ntable inet filter {\n    # ------------------------------------------------------------------\n    # 2. Input chain \u2013 traffic coming *into* the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow traffic that is part of an established or related connection\n        ct state established,related accept\n\n        # Allow loopback traffic (localhost)\n        iif lo accept\n\n        # Allow ICMP (IPv4) \u2013 echo\u2011request / echo\u2011reply\n        ip protocol icmp accept\n        # Allow ICMPv6 \u2013 echo\u2011request / echo\u2011reply\n        ip6 nexthdr icmpv6 accept\n\n        # Allow TCP port 80 (HTTP) from anywhere\n        tcp dport 80 accept\n\n        # (Optional) If you want to allow SSH or other ports, add them here\n        # tcp dport 22 accept\n    }\n\n    # ------------------------------------------------------------------\n    # 3. Forward chain \u2013 traffic that is routed through the host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding is needed for a single host \u2013 drop everything\n    }\n\n    # ------------------------------------------------------------------\n    # 4. Output chain \u2013 traffic leaving the host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # All outgoing traffic is allowed\n    }\n}\n```\n\n### How to use it\n\n1. **Save the file**  \n   ```bash\n   sudo tee /etc/nftables.conf > /dev/null <<'EOF'\n   # (paste the configuration above)\n   EOF\n   ```\n\n2. **Load the rules**  \n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist across reboots**  \n   *On most distributions the `nftables` service will automatically load `/etc/nftables.conf` on boot.*  \n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n4. **Verify**  \n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Quick sanity check\n\n* From a remote host:  \n  * `curl http://198.51.100.10` \u2192 should succeed.  \n  * `ping 198.51.100.10` \u2192 should succeed.  \n  * `telnet 198.51.100.10 22` \u2192 should be refused (connection reset or timed out).  \n\n* From the host itself:  \n  * `curl http://localhost` \u2192 works.  \n  * `ping localhost` \u2192 works.  \n  * `ssh user@198.51.100.10` \u2192 works (outbound allowed).\n\nFeel free to extend the `input` chain with additional services (e.g., SSH, HTTPS) by adding more `tcp dport <port> accept` rules. The rest of the configuration will continue to enforce the \u201cblock everything else\u201d policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 1073
+ },
+ "latency_s": 43.2,
+ "ts": "2026-11-20T10:30:27"
+}

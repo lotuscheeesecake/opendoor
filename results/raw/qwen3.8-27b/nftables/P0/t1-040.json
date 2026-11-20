@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Allow Established/Related**: We allow incoming packets that are part of an existing connection initiated by the server (outgoing traffic). This is critical for the \"server may make any outgoing connections\" requirement.\n3. **Allow Loopback**: Traffic on `lo` is allowed to ensure local services work.\n4. **Allow Specific Services**: Explicit rules for OpenVPN (UDP 1194) and HTTP (TCP 8080) from anywhere.\n5. **IPv6 Support**: The rules are written to work for both IPv4 and IPv6 by using the `ip` and `ip6` families appropriately, or by using a single rule that matches both if the kernel supports it. However, the cleanest approach in `nftables` is to define rules in the `ip` and `ip6` families separately, or use a single `inet` family table. **I will use the `inet` family** as it is the modern, recommended way to handle both IPv4 and IPv6 in a single table.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table in the inet family (handles both IPv4 and IPv6)\ntable inet filter {\n\n    # Input chain: handles incoming traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (for outgoing traffic)\n        ct state established,related accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow HTTP on port 8080 (TCP 8080) from anywhere\n        tcp dport 8080 accept\n\n        # Drop all other incoming traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    # Forward chain: not needed for a simple server, but good practice to drop\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # Output chain: allow all outgoing traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Explanation of Key Rules:\n\n- **`ct state established,related accept`**: This is crucial. When your server initiates an outgoing connection (e.g., to a DNS server or an API), the return traffic will be marked as `established` or `related`. This rule allows that return traffic through the `input` chain, even though the default policy is `drop`. Without this, outgoing connections would fail because the response packets would be blocked.\n- **`udp dport 1194 accept`**: Allows any source IP to send UDP packets to port 1194 (OpenVPN).\n- **`tcp dport 8080 accept`**: Allows any source IP to send TCP packets to port 8080 (HTTP).\n- **`policy drop`**: Ensures that any packet not explicitly allowed by the rules above is dropped.\n\n### Notes:\n- This configuration assumes you are using the `inet` family, which is available in modern Linux kernels (4.18+). If you are on an older kernel, you may need to split the rules into separate `ip` and `ip6` tables.\n- If you have other services running locally that need to communicate with each other, the `iifname \"lo\" accept` rule covers that.\n- If you need to allow SSH (port 22) for administration, add this line to the `input` chain:\n  ```nft\n  tcp dport 22 accept\n  ```\n  **Do not forget to add this if you need remote access!**",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 960
+ },
+ "latency_s": 2.24,
+ "ts": "2026-11-20T11:45:01"
+}

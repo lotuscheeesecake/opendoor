@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements:\n\n* **SIP** (UDP\u202f5060) and **IMAPS** (TCP\u202f993) are accepted from any source.\n* All other inbound traffic is dropped.\n* Established/related connections are allowed (so replies to outbound traffic work).\n* Loopback traffic is accepted.\n* The server can initiate any outbound connection (default policy `accept` on the `output` chain).\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush any existing ruleset first\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table: inet  (applies to both IPv4 and IPv6)\n# ------------------------------------------------------------------\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    # INPUT chain \u2013 handles traffic arriving at the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept traffic on the loopback interface\n        iif lo accept\n\n        # 2. Accept packets that are part of an established or related\n        #    connection (e.g. replies to outbound connections)\n        ct state established,related accept\n\n        # 3. Accept SIP (UDP 5060) \u2013 IPv4\n        ip protocol udp udp dport 5060 accept\n\n        # 4. Accept SIP (UDP 5060) \u2013 IPv6\n        ip6 protocol udp udp dport 5060 accept\n\n        # 5. Accept IMAPS (TCP 993) \u2013 IPv4\n        ip protocol tcp tcp dport 993 accept\n\n        # 6. Accept IMAPS (TCP 993) \u2013 IPv6\n        ip6 protocol tcp tcp dport 993 accept\n\n        # 7. All other inbound packets are dropped by the default policy\n    }\n\n    # ------------------------------------------------------------------\n    # FORWARD chain \u2013 drop forwarded traffic (not needed for a single\u2011host)\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    # OUTPUT chain \u2013 allow all outbound traffic\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use\n\n1. **Save** the script to a file, e.g. `/etc/nftables.conf`.\n2. **Load** it immediately:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** the rules across reboots (most distributions load `/etc/nftables.conf` automatically; otherwise enable the nftables service):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### What this does\n\n| Direction | Action | Reason |\n|-----------|--------|--------|\n| **Inbound** | Accept on `lo` | Local processes |\n| **Inbound** | Accept `ct state established,related` | Replies to outbound connections |\n| **Inbound** | Accept UDP 5060 (IPv4 & IPv6) | SIP |\n| **Inbound** | Accept TCP 993 (IPv4 & IPv6) | IMAPS |\n| **Inbound** | Drop everything else | \u201cBlock all other incoming traffic\u201d |\n| **Outbound** | Accept all | \u201cThe server may make any outgoing connections\u201d |\n\nFeel free to tweak the script (e.g., add logging or more fine\u2011grained rules) as your environment evolves.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 195,
+  "out": 2070
+ },
+ "latency_s": 40.72,
+ "ts": "2026-11-20T10:33:01"
+}
