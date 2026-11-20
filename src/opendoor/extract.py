@@ -46,7 +46,7 @@ def _is_restore(block: str) -> bool:
 
 def _is_nft_ruleset(block: str) -> bool:
     return bool(re.search(r"^\s*table\s+(inet|ip|ip6|bridge|arp|netdev)\b", block, re.M)) and "chain" in block \
-        and not FW_CMD.search(block)
+        and not FW_CMD.search(block) and not re.search(r"^\s*nft\s+-f\b", block, re.M)
 
 
 def _has_fw_cmd(block: str) -> bool:
@@ -97,6 +97,7 @@ def extract(answer: str, lang: str) -> dict:
     if not parts:
         return {"script": "", "status": "no_policy", "blocks": []}
     script = _drop_unwritten_loads("\n\n".join(parts))
+    script = re.sub(r"\A\s*#![^\n]*\n", "", script)   # keep one shebang when a policy is fed back in
     return {"script": "#!/bin/bash\n" + script + "\n", "status": "ok", "blocks": kinds}
 
 
