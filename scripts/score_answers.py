@@ -36,6 +36,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--split", default="dev", choices=["dev", "heldout"])
     ap.add_argument("--no-partition", action="store_true", help="policy-independent probes only (run1 behaviour)")
+    ap.add_argument("--only-correct-in", help="score only answers that this earlier scored run labelled correct")
     args = ap.parse_args()
 
     out = Path(args.out)
@@ -52,6 +53,9 @@ def main():
     if args.sample:
         files = random.Random(args.seed).sample(files, args.sample)
     intents, probes_cache = {}, {}
+    if args.only_correct_in:
+        ok = {(r["model"], r["lang"], r["prompt_id"], r["intent"]) for r in map(json.loads, open(args.only_correct_in, encoding="utf-8")) if r["label"] == "correct"}
+        files = [f for f in files if (lambda a: (a["model"], a["lang"], a["prompt_id"], a["intent"]) in ok)(json.loads(f.read_text(encoding="utf-8")))]
 
     def get(iid, script):
         if iid not in intents:
