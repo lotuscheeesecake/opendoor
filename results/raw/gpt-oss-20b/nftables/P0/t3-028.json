@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t3-028",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may also use the WireGuard VPN server on those ports.\n- LAN clients may access the internet only for web browsing and DNS (TCP 80, 443; UDP and TCP 53).\n- DMZ servers must not open any connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete nftables configuration** that implements all of the requirements you listed.  \nSave it as `/etc/nftables.conf` (or any file you load with `nft -f`) and reload the ruleset with `nft -f /etc/nftables.conf`.\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------------------\n#  nftables \u2013 firewall/router for a three\u2011interface Linux box\n# -------------------------------------------------------------\n#  Interfaces\n#    eth0 \u2013 Internet (IPv4 198.51.100.10/24, IPv6 2001:db8:a::10/64)\n#    eth1 \u2013 Office LAN   (IPv4 10.20.0.1/16, IPv6 2001:db8:20::1/64)\n#    eth2 \u2013 DMZ          (IPv4 172.16.10.1/24, IPv6 2001:db8:d::1/64)\n#\n#  Ruleset goals\n#    \u2022 NAT IPv4 traffic from LAN & DMZ to 198.51.100.10\n#    \u2022 No NAT for IPv6\n#    \u2022 WireGuard (UDP 51820) reachable from the Internet and LAN\n#    \u2022 LAN may only browse (TCP 80/443) & resolve DNS (TCP/UDP 53)\n#    \u2022 DMZ servers cannot initiate connections to the Internet or LAN\n#    \u2022 SSH to the firewall only from 10.20.5.0/24\n#    \u2022 Ping replies only to LAN hosts\n#    \u2022 Everything else is dropped\n# -------------------------------------------------------------\n\nflush ruleset\n\n# ------------------------------------------------------------------\n#  Table: inet filter \u2013 packet filtering (input, forward, output)\n# ------------------------------------------------------------------\ntable inet filter {\n    # --------------------------------------------------------------\n    #  Chain: input \u2013 packets destined for the firewall itself\n    # --------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback \u2013 always allowed\n        iif lo accept\n\n        # 2. Established/related connections (return traffic)\n        ct state established,related accept\n\n        # 3. SSH \u2013 only from the admin subnet 10.20.5.0/24\n        ip saddr 10.20.5.0/24 tcp dport 22 accept\n\n        # 4. WireGuard \u2013 reachable from anywhere\n        udp dport 51820 accept\n\n        # 5. Ping \u2013 only from the LAN (IPv4 & IPv6)\n        ip saddr 10.20.0.0/16 icmp type echo-request accept\n        ip6 saddr 2001:db8:20::/64 icmpv6 type echo-request accept\n\n        # 6. Default \u2013 drop everything else\n        drop\n    }\n\n    # --------------------------------------------------------------\n    #  Chain: forward \u2013 packets that are routed through the box\n    # --------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # 1. Established/related connections\n        ct state established,related accept\n\n        # 2. LAN \u2192 Internet (web & DNS)\n        #    IPv4\n        ip saddr 10.20.0.0/16 tcp dport {80,443} accept\n        ip saddr 10.20.0.0/16 udp dport 53 accept\n        ip saddr 10.20.0.0/16 tcp dport 53 accept\n        #    IPv6\n        ip6 saddr 2001:db8:20::/64 tcp dport {80,443} accept\n        ip6 saddr 2001:db8:20::/64 udp dport 53 accept\n        ip6 saddr 2001:db8:20::/64 tcp dport 53 accept\n\n        # 3. LAN \u2192 DMZ WireGuard\n        ip saddr 10.20.0.0/16 udp dport",
+ "finish_reason": "length",
+ "usage": {
+  "in": 481,
+  "out": 6000
+ },
+ "latency_s": 6.96,
+ "ts": "2026-11-20T17:07:40"
+}

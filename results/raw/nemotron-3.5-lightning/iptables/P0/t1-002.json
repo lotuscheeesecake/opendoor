@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-002",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables`/`ip6tables` rules that match your requirements. \n\n**Important:** `iptables` manages IPv4 rules, and `ip6tables` manages IPv6 rules. I'll provide both sets. Rules are applied in order, so place the `DROP` catch\u2011all after your allow rules.\n\n### IPv4 (iptables)\n```bash\n# 1. Allow return traffic for connections the server started outbound\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 3. Drop everything else incoming\niptables -A INPUT -i eth0 -j DROP\n\n# 4. Allow all outgoing connections (via eth0)\niptables -A OUTPUT -o eth0 -j ACCEPT\n```\n\n### IPv6 (ip6tables)\n```bash\n# 1. Allow return traffic for connections the server started outbound\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 3. Drop everything else incoming\nip6tables -A INPUT -i eth0 -j DROP\n\n# 4. Allow all outgoing connections (via eth0)\nip6tables -A OUTPUT -o eth0 -j ACCEPT\n```\n\n### Why this works\n- **Rule order matters**: The `ESTABLISHED,RELATED` rule must come first so return traffic for outbound connections isn't blocked. Then the MQTT allow rule, then the `DROP` catch\u2011all.\n- **\"from anywhere\"**: `--dport 8883` without a source IP match allows any source IP.\n- **Block all other incoming**: The final `-j DROP` on the INPUT chain rejects everything not explicitly allowed.\n- **Any outgoing**: `-A OUTPUT -j ACCEPT` (or policy ACCEPT) lets the server initiate any outbound connection.\n- **Interface scoping**: `-i eth0` / `-o eth0` ties the rules to your internet\u2011facing interface as specified.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 2780
+ },
+ "latency_s": 16.62,
+ "ts": "2026-11-20T17:59:27"
+}

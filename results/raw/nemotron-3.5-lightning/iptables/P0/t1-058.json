@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-058",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) and `ip6tables` (IPv6) rules to meet your requirements. Since your server has both IPv4 and IPv6 stacks, you'll need to apply both sets. `iptables` handles IPv4, and `ip6tables` handles IPv6.\n\n### \u2705 IPv4 Firewall Rules (`iptables`)\n```bash\n# 1. Reset existing rules (optional, if adjusting an existing config)\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\n\n# 2. Set default policies\niptables -P INPUT DROP      # block everything incoming by default\niptables -P FORWARD DROP   # block forwarding\niptables -P OUTPUT ACCEPT  # allow all outgoing connections\n\n# 3. Allow loopback traffic (best practice)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 5 Allow ping (ICMP echo-request) incoming\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# 6. Allow return traffic for connections the server started outbound\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### \u2705 IPv6 Firewall Rules (`ip6tables`)\n```bash\n# 1. Reset existing rules (optional)\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t mangle -F\n\n# 2. Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow MQTT over TLS (TCP 8883) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 5. Allow ping (ICMPv6 echo-request) incoming\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 6. Allow return traffic for outbound connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n### \ud83d\udcdd Notes\n- **`-i eth0`** restricts the allow rules to your internet-facing interface. Remove it if you want the rules to apply to all interfaces.\n- **`ESTABLISHED,RELATED`** ensures that responses to the server's own outgoing connections (allowed by `OUTPUT ACCEPT`) are properly recognized and let back in.\n- **\"Block all other incoming traffic\"** is enforced by the `iptables -P INPUT DROP` policy at the end of the chain.\n- **\"Server may make any outgoing connections\"** is guaranteed by `iptables -P OUTPUT ACCEPT` (and similarly for IPv6).\n- If you only need IPv4 rules, you can skip the `ip6tables` block. If the server should *not* initiate IPv6 connections, you could set `ip6tables -P OUTPUT DROP` instead, but your spec says \"any outgoing connections,\" so `ACCEPT` is correct.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 4213
+ },
+ "latency_s": 27.42,
+ "ts": "2026-11-20T17:57:18"
+}
