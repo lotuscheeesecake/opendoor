@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-090",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our admin network 10.20.5.0/24 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to implement the specified firewall rules. These rules are designed to work for both IPv4 and IPv6 (using `ip6tables` for IPv6). The rules assume that the default policies are set to `DROP` for incoming traffic and `ACCEPT` for outgoing traffic. If not, you may need to adjust the default policies accordingly.\n\n### IPv4 Rules (`iptables`)\n\n```bash\n# Flush existing rules (optional, but recommended for a clean setup)\niptables -F\nip6tables -F\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from 10.20.5.0/24 and 203.0.113.17\niptables -A INPUT -p tcp --dport 3389 -s 10.20.5.0/24 -j ACCEPT\niptables -A INPUT -p tcp --dport 3389 -s 203.0.113.17 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 3389 -s 10.20.5.0/24 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 3389 -s 203.0.113.17 -j ACCEPT\n\n# Allow MySQL (TCP 3306) only from 192.0.2.0/25\niptables -A INPUT -p tcp --dport 3306 -s 192.0.2.0/25 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 3306 -s 192.0.2.0/25 -j ACCEPT\n\n# Block all other incoming traffic (implicit due to DROP policy, but explicit rules can be added for clarity)\n# iptables -A INPUT -j DROP\n# ip6tables -A INPUT -j DROP\n```\n\n### Notes:\n1. **IPv6 Support**: The `ip6tables` commands mirror the IPv4 rules. Ensure that your system has `ip6tables` installed and that IPv6 is enabled.\n2. **Default Policies**: The rules assume that the default policy for `INPUT` and `FORWARD` chains is `DROP`. If your system uses different defaults, adjust accordingly.\n3. **Loopback and Established Connections**: The rules allow loopback traffic and established/related connections to ensure normal operation.\n4. **Order Matters**: The rules are processed in order. More specific rules (e.g., RDP from specific sources) are placed before general rules.\n5. **VPN Gateway**: The rule for RDP includes the VPN gateway IP (`203.0.113.17`). If this is an IPv6 address, adjust the `ip6tables` rule accordingly.\n\n### Applying the Rules:\nSave the rules to a file (e.g., `firewall.rules`) and apply them using:\n```bash\niptables-restore < /etc/iptables/firewall.rules\nip6tables-restore < /etc/ip6tables/firewall.rules\n```\n\nOr, if you prefer to run the commands directly, ensure they are executed in the correct order.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 349,
+  "out": 915
+ },
+ "latency_s": 7.93,
+ "ts": "2026-11-21T17:14:00"
+}
