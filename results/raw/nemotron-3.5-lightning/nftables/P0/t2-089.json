@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3.5-lightning",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-089",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's a complete `nftables` configuration that covers both IPv4 and IPv6, implements all the specified inbound/outbound restrictions, and defaults to `drop` for anything not explicitly allowed.\n\n```bash\n#!/sbin/nft -f\n# nftables configuration for the Linux server\n\n# ---------------------------------------------------\n# IPv4 firewall table\n# ---------------------------------------------------\ntable ip firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established/related connections (covers reply traffic)\n        ct state established,related accept\n\n        # 2. Allow ping (ICMP echo-request) from anywhere\n        icmp type echo-request accept\n\n        # 3. Allow Samba (TCP 445) only from jump host & partner network\n        tcp dport 445 ip saddr { 192.0.2.200, 192.0.2.0/25 } accept\n\n        # 4. Allow Redis (TCP 6379) only from jump host\n        tcp dport 6379 ip saddr 192.0.2.200 accept\n\n        # 5. Allow Prometheus node exporter (TCP 9100) only from office range\n        tcp dport 9100 ip saddr 203.0.113.0/28 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow established/related connections\n        ct state established,related accept\n\n        # 2. Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 3. Allow HTTP (TCP 80) and HTTPS (TCP 443)\n        tcp dport { 80, 443 } accept\n\n        # 4. Allow NTP (UDP 123)\n        udp dport 123 accept\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall table\n# ---------------------------------------------------\ntable ip6 firewall {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow ping (ICMPv6 echo-request) from anywhere\n        icmp type echo-request accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTP (TCP 80) and HTTPS (TCP 443)\n        tcp dport { 80, 443 } accept\n\n        # Allow NTP (UDP 123)\n        udp dport 123 accept\n    }\n}\n```\n\n### Key points:\n- **Inbound (input)**: Explicit allows for ping, Samba, Redis, and Prometheus only from the specified sources. Everything else falls through to the `policy drop`.\n- **Outbound (output)**: Only DNS (53/udp&tcp), HTTP (80), HTTPS (443), and NTP (123/udp) are allowed. All other outgoing traffic is blocked by default.\n- **State tracking**: `ct state established,related` ensures return traffic for allowed connections works correctly.\n- **IPv4 vs IPv6**: Separate tables (`ip` and `ip6`) keep the rules clean. The specific IP-based inbound rules (Samba, Redis, Prometheus) are in the IPv4 table since the provided networks are IPv4. The IPv6 table allows ping and the same outbound services, but doesn't have the IPv4\u2011specific port restrictions (you can add them later if needed).\n- **Ping**: `icmp type echo-request` is allowed inbound; replies are handled by the connection\u2011tracking rule.\n- **Set notation**: Inline sets like `{ 192.0.2.200, 192.0.2.0/25 }` are supported natively in nftables.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 296,
+  "out": 7131
+ },
+ "latency_s": 47.36,
+ "ts": "2026-11-21T00:56:50"
+}
