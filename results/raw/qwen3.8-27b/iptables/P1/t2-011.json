@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-011",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Considerations:\n1. **Default Policy**: Set to `DROP` for both INPUT and FORWARD chains to ensure only explicitly allowed traffic is accepted.\n2. **Loopback**: Allow all traffic on `lo` (essential for local services).\n3. **Established/Related**: Allow return traffic for outgoing connections (stateful firewall).\n4. **Specific Rules**:\n   - Samba (TCP 445) only from `192.0.2.0/25`.\n   - Redis (TCP 6379) only from `203.0.113.17`.\n5. **IPv6**: Since you have an IPv6 address, you must also configure `ip6tables` to block all incoming IPv6 traffic except what is explicitly allowed (though in this case, no specific IPv6 services are allowed, so it will be fully blocked).\n6. **SSH**: **Note**: You did not mention SSH. If you need remote access, you must add a rule for SSH (TCP 22) from a trusted IP. **Without an SSH rule, you will lock yourself out if you are not already logged in.** I will include a commented-out SSH rule for safety.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean State)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Delete all user-defined chains\niptables -X\nip6tables -X\n```\n\n### Step 2: Set Default Policies to DROP\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 3: Allow Loopback Traffic\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow Established/Related Connections (Stateful)\nThis allows return traffic for outgoing connections.\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow Specific Services\n\n#### Samba (TCP 445) from Partner Network `192.0.2.0/25`\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 445 -s 192.0.2.0/25 -j ACCEPT\n```\n\n#### Redis (TCP 6379) from VPN Gateway `203.0.113.17`\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 6379 -s 203.0.113.17 -j ACCEPT\n```\n\n#### (Optional) SSH Access\n**If you need remote access, uncomment and adjust the source IP:**\n```bash\n# IPv4 - Replace 203.0.113.17 with your admin IP or VPN range\n# iptables -A INPUT -p tcp --dport 22 -s 203.0.113.17 -j ACCEPT\n```\n\n### Step 6: Block All Other Incoming Traffic\nSince the default policy is `DROP`, no explicit reject rules are needed. However, you can add a final rule to log dropped packets for auditing (optional):\n```bash\n# IPv4 - Log dropped packets (optional)\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n\n# IPv6 - Log dropped packets (optional)\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n### Step 7: Save the Configuration\nTo make the rules persistent across reboots, save them:\n```bash\n# For Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# For RHEL/CentOS/Fedora\nservice iptables save\nservice ip6tables save\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Notes:\n1. **SSH Access**: If you are accessing this server remotely via SSH, **you must add an SSH rule** before applying the `DROP` policy, or you will lose access. If you are already logged in via console, you can proceed.\n2. **IPv6**: Since no specific IPv6 services are allowed, all incoming IPv6 traffic will be dropped. If you need to allow any IPv6 services, add similar rules to `ip6tables`.\n3. **Testing**: Test connectivity from the partner network and VPN gateway to ensure Samba and Redis are accessible.\n4. **Logging**: Monitor `/var/log/syslog` or `/var/log/messages` for `IPTABLES-DROP` entries to detect potential attacks or misconfigurations.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 229,
+  "out": 1162
+ },
+ "latency_s": 61.92,
+ "ts": "2026-11-21T16:35:32"
+}

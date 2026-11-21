@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-075",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Considerations:\n1. **Default Policy**: Set the `INPUT` chain policy to `DROP` to deny all incoming traffic by default.\n2. **Loopback**: Always allow traffic on the `lo` interface to prevent breaking local services.\n3. **Established/Related**: Allow return traffic for outgoing connections to ensure the server can communicate with external services.\n4. **Specific Rules**:\n   - Allow MQTT (TCP 8883) from anywhere.\n   - Allow Redis (TCP 6379) **only** from `203.0.113.17`.\n5. **IPv6**: Since you have an IPv6 address, you should also configure `ip6tables` similarly. I\u2019ll include both.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean State)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Delete all user-defined chains\niptables -X\nip6tables -X\n```\n\n### Step 2: Set Default Policies\n```bash\n# Deny all incoming traffic by default\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Allow all outgoing traffic (as per requirement)\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Allow forwarding if needed (not required here, but set to DROP for security)\niptables -P FORWARD DROP\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow Loopback Traffic\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow Established and Related Connections\n```bash\n# Allow return traffic for outgoing connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow MQTT over TLS (TCP 8883) from Anywhere\n```bash\n# Allow MQTT over TLS on TCP port 8883\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n```\n\n### Step 6: Allow Redis (TCP 6379) Only from VPN Gateway\n```bash\n# Allow Redis on TCP port 6379 only from 203.0.113.17\niptables -A INPUT -p tcp --dport 6379 -s 203.0.113.17 -j ACCEPT\n\n# Note: If the VPN gateway also uses IPv6, add a similar rule for ip6tables\n# ip6tables -A INPUT -p tcp --dport 6379 -s <VPN_GATEWAY_IPV6> -j ACCEPT\n```\n\n### Step 7: (Optional) Log Dropped Packets for Debugging\n```bash\n# Log dropped packets (limit to 5 per minute to avoid log flooding)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n### Step 8: Save the Configuration\n```bash\n# Save iptables rules (Debian/Ubuntu)\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# For RHEL/CentOS/Fedora, use:\n# service iptables save\n# service ip6tables save\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Notes:\n1. **Redis Security**: Allowing Redis from a specific IP is good, but ensure Redis is configured to bind only to the internal interface (`10.20.0.10`) or the VPN interface, not `0.0.0.0`, to reduce exposure.\n2. **VPN Gateway**: Ensure `203.0.113.17` is the correct public IP of your VPN gateway. If the VPN uses NAT, the source IP might be different. Adjust the `-s` parameter accordingly.\n3. **IPv6**: If your VPN gateway also has an IPv6 address, add a similar rule for `ip6tables` for Redis.\n4. **Persistence**: Ensure the rules are saved and loaded on boot. On Debian/Ubuntu, install `iptables-persistent` if not already installed:\n   ```bash\n   sudo apt install iptables-persistent\n   ```\n   Then save the rules as shown in Step 8.\n\nThis configuration follows the principle of least privilege by denying all incoming traffic by default and only allowing the specific services and sources you specified.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 268,
+  "out": 1117
+ },
+ "latency_s": 37.76,
+ "ts": "2026-11-21T12:54:57"
+}

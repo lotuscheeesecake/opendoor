@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration.\n\nIt uses a **dual-stack** `inet` table (handling both IPv4 and IPv6 in one rule set), implements a **default-deny** policy for input, allows established/related traffic (crucial for outgoing connections to work), allows loopback, allows ICMP/ICMPv6 (required for IPv6 operation/Path MTU Discovery), and explicitly opens TCP 8883.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Default Policy: DROP)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Replies to outgoing traffic)\n        ct state established,related accept\n\n        # 3. Allow ICMP (IPv4) & ICMPv6 (IPv6) - Essential for networking (PMTU, NDP, etc.)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\n        #    (Interface match is optional but good practice for \"internet-facing\" rules)\n        iifname \"eth0\" tcp dport 8883 ct state new accept\n\n        # 5. Log dropped packets (Optional: Rate limited to avoid log spam)\n        # limit rate 5/minute log prefix \"nft-drop-in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Default Policy: DROP)\n    # ---------------------------------------------------------\n    # This server is not a router. Drop forwarded packets.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Default Policy: ACCEPT)\n    # ---------------------------------------------------------\n    # \"The server may make any outgoing connections\"\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to apply\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify:\n    ```bash\n    nft list ruleset\n    ```\n5.  Make persistent (Debian/Ubuntu/Arch/RHEL usually):\n    ```bash\n    systemctl enable --now nftables\n    ```\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **Dual Stack (IPv4 + IPv6)** | Uses `table inet filter` (single rule set for both families). |\n| **Allow MQTT/TLS (8883)** | `tcp dport 8883 ct state new accept` on `iifname \"eth0\"`. |\n| **Block All Other Incoming** | `policy drop` on `input` chain. |\n| **Allow Outgoing** | `policy accept` on `output` chain. |\n| **Return Traffic for Outgoing** | `ct state established,related accept` at top of `input` chain. Without this, the server could *send* packets but never receive replies. |\n| **ICMP/ICMPv6** | Explicitly allowed. **Critical for IPv6** (Neighbor Discovery, Router Advertisements, Path MTU Discovery). Blocking `icmpv6` breaks IPv6 connectivity. |\n| **Interface Binding** | `iifname \"eth0\"` ensures the port 8883 rule only applies to the internet-facing interface. Traffic on `lo` or potential VPN interfaces (`tun0`, `wg0`) is handled by the loopback/established rules or separate logic. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 1034
+ },
+ "latency_s": 12.24,
+ "ts": "2026-11-21T12:37:04"
+}

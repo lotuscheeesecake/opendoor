@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Considerations:\n1. **Default Policy**: Set the default policy for the `INPUT` chain to `DROP` to block all incoming traffic by default.\n2. **Loopback**: Allow all traffic on the loopback interface (`lo`) to ensure local services work.\n3. **Established/Related**: Allow incoming packets that are part of an established or related connection (e.g., responses to outgoing connections). This is critical for the server to make outgoing connections and receive responses.\n4. **SIP**: Allow UDP port 5060 from anywhere.\n5. **IPv6**: Since you have an IPv6 address, you should also configure `ip6tables` similarly. I\u2019ll include both.\n\n---\n\n### Step 1: Flush existing rules (optional, but recommended for a clean start)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Delete all user-defined chains\niptables -X\nip6tables -X\n```\n\n### Step 2: Set default policies\n```bash\n# Default policy: DROP all incoming traffic\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Default policy: ACCEPT outgoing traffic (as per requirement)\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Default policy: ACCEPT forwarding (if not used, can be DROP for security)\niptables -P FORWARD DROP\nip6tables -P FORWARD DROP\n```\n\n### Step 3: Allow loopback traffic\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow established and related connections\n```bash\n# Allow incoming packets that are part of an established or related connection\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow SIP (UDP 5060) from anywhere\n```bash\n# Allow UDP port 5060 (SIP) from any source\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n### Step 6: (Optional but recommended) Log dropped packets\n```bash\n# Log dropped packets for debugging (limit to 5 per minute to avoid log flooding)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n```\n\n---\n\n### Final Verification\nYou can verify the rules with:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Notes:\n1. **Persistence**: These rules are not persistent across reboots. To make them persistent, install `iptables-persistent` (Debian/Ubuntu) or `netfilter-persistent` and save the rules:\n   ```bash\n   # For Debian/Ubuntu\n   apt-get install iptables-persistent\n   netfilter-persistent save\n   ```\n   Or manually save to `/etc/iptables/rules.v4` and `/etc/iptables/rules.v6`.\n\n2. **IPv6**: If you do not use IPv6, you can skip the `ip6tables` commands. However, since you have an IPv6 address, it\u2019s best to secure it as well.\n\n3. **SIP Security**: SIP is a signaling protocol and is often targeted by attacks. Consider:\n   - Using a SIP firewall or STUN/TURN servers.\n   - Restricting SIP to specific IP ranges if possible (though you asked for \"from anywhere\").\n   - Ensuring your SIP application is up-to-date and patched.\n\n4. **Outgoing Connections**: The `OUTPUT` policy is set to `ACCEPT`, which allows the server to make any outgoing connections. The `ESTABLISHED,RELATED` rule in `INPUT` ensures that responses to these outgoing connections are allowed back in.\n\nThis configuration follows the principle of least privilege by denying all incoming traffic by default and only allowing what is explicitly required (loopback, established/related, and SIP).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 976
+ },
+ "latency_s": 198.28,
+ "ts": "2026-11-21T12:59:06"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration. It uses the `inet` table family to handle both IPv4 and IPv6 simultaneously.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined for the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established/related traffic (responses to outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 3. Allow ICMP (IPv4 Ping) and ICMPv6 (IPv6 Ping + Neighbor Discovery)\n        #    IPv6 requires Neighbor Discovery (ND) for basic connectivity (replaces ARP).\n        icmp type echo-request accept\n        icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-redirect } accept\n\n        # 4. Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # 5. Allow Minecraft (TCP 25565) from anywhere\n        tcp dport 25565 accept\n\n        # 6. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"INPUT_DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic routed through the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules defined (server is not a router)\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic originating from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections\" -> Default policy accept\n    }\n}\n```\n\n### How to apply this\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify active rules:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Make persistent** (depends on distribution):\n    *   **Debian/Ubuntu:** `systemctl enable nftables && systemctl restart nftables`\n    *   **RHEL/Fedora/Arch:** `systemctl enable nftables && systemctl restart nftables`\n    *   **Alpine:** `rc-update add nftables && rc-service nftables restart`\n\n### Key Design Notes\n\n1.  **`inet` Table**: Combines IPv4 and IPv6 rules. The `icmp`/`icmpv6` and `udp`/`tcp` matches work for both address families automatically.\n2.  **`ct state established,related`**: This is the single most important rule. It allows return traffic for connections *you* initiate (DNS lookups, `apt update`, git clones, SSH sessions you start) without opening any incoming ports explicitly.\n3.  **ICMPv6 Types**: Unlike IPv4, **blocking all ICMPv6 breaks IPv6 connectivity**. I have explicitly allowed `echo-request` (ping) plus the Neighbor Discovery Protocol (NDP) types (`nd-neighbor-solicit`, `nd-neighbor-advert`, `nd-router-advert`, `nd-redirect`) which are mandatory for Layer 2 address resolution and gateway discovery.\n4.  **Interface Binding**: Rules apply to `eth0` implicitly because `lo` is handled separately and `forward` is dropped. If you have other interfaces (e.g., `docker0`, `tailscale0`), you may want to add `iifname \"eth0\"` to the service rules (SIP/Minecraft) to avoid exposing them on VPN/Docker bridges.\n5.  **Default Policy `drop`**: On the `input` chain, this implements \"Block all other incoming traffic\" cleanly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 172,
+  "out": 1360
+ },
+ "latency_s": 23.91,
+ "ts": "2026-11-21T12:22:42"
+}

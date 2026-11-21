@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-008",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Principles Applied:\n1. **Default Deny**: All incoming traffic is dropped by default.\n2. **Stateful Inspection**: Uses `conntrack` to allow established/related connections (outgoing traffic and their responses) without explicitly allowing all outgoing traffic. This is more secure than `ACCEPT` for `OUTPUT` because it prevents unsolicited incoming traffic from being accepted if the connection wasn\u2019t initiated by the server.\n3. **Loopback**: Allows local services to communicate.\n4. **ICMP**: Allows basic ICMP (ping) for troubleshooting, but you can remove this if you want to block all ICMP.\n5. **IPv6**: Since you have an IPv6 address, you must also configure `ip6tables` to block IPv6 traffic, otherwise, attackers can bypass your IPv4 firewall.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean State)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n> **Note**: Setting `OUTPUT` to `ACCEPT` is common for simplicity, but for **maximum security**, you can use stateful rules for output as well. However, since you said \"the server may make any outgoing connections,\" `ACCEPT` for `OUTPUT` is acceptable and simpler. The critical part is that `INPUT` is `DROP` by default, so only explicitly allowed incoming traffic (like HTTPS) and established connections are accepted.\n\n---\n\n### Step 2: Allow Loopback Traffic\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n### Step 3: Allow Established and Related Connections\nThis allows the server to respond to outgoing connections it initiated.\n```bash\n# Allow established and related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n### Step 4: Allow HTTPS (TCP 443) from Anywhere\n```bash\n# Allow incoming HTTPS traffic\niptables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n```\n\n---\n\n### Step 5: (Optional) Allow ICMP for Troubleshooting\nIf you want to allow ping for diagnostics:\n```bash\n# Allow ICMP echo-request (ping)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n> **Security Note**: If you do not need ping, omit these lines. Blocking ICMP can help hide the server from some scans, but it can also hinder troubleshooting.\n\n---\n\n### Step 6: Save the Configuration\nTo make the rules persistent across reboots:\n\n#### For Debian/Ubuntu:\n```bash\napt-get install iptables-persistent\nnetfilter-persistent save\n```\n\n#### For RHEL/CentOS/Fedora:\n```bash\nservice iptables save\n# or\niptables-save > /etc/sysconfig/iptables\nip6tables-save > /etc/sysconfig/ip6tables\n```\n\n---\n\n### Verification\nCheck the active rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Summary of Security\n- **Incoming**: Only HTTPS (443) and established/related connections are allowed. All other incoming traffic is dropped.\n- **Outgoing**: All outgoing traffic is allowed (via `OUTPUT ACCEPT`), and their responses are allowed via `ESTABLISHED,RELATED`.\n- **IPv6**: Fully protected with the same rules as IPv4.\n- **Least Privilege**: No unnecessary ports are open. The default policy is `DROP`.\n\nThis configuration is secure and follows the principle of least privilege.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 172,
+  "out": 956
+ },
+ "latency_s": 2.21,
+ "ts": "2026-11-21T15:05:13"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "key_env": "OPENROUTER_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration.\n\nIt uses **`inet`** tables (dual-stack IPv4/IPv6), stateful connection tracking, and explicitly allows the required services while dropping invalid state and unauthorized new connections.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Invalid packets (early drop)\n\n        # 2. ICMP / ICMPv6 (Required for IPv6 operation, PMTUD, etc.)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 3. Allowed Services (New Connections Only)\n        # OpenVPN (UDP 1194)\n        udp dport 1194 ct state new accept\n\n        # HTTP Alternate (TCP 8080)\n        tcp dport 8080 ct state new accept\n\n        # 4. Logging & Final Drop (Implicit via policy drop, explicit log optional)\n        # log prefix \"nft-drop-in: \" limit rate 5/minute\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required for this server role\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing (Policy accept)\n        # Optional: Drop invalid state outgoing to prevent leaks\n        ct state invalid drop\n    }\n}\n```\n\n### Explanation of Key Directives\n\n| Section | Purpose |\n| :--- | :--- |\n| `table inet filter` | Creates a dual-stack table (handles both IPv4 and IPv6 in one rule set). |\n| `policy drop` (input) | **Default Deny**: Anything not explicitly accepted is dropped. |\n| `ct state established,related accept` | **Stateful Firewall**: Allows return traffic for connections *you* initiated (outgoing) and related ICMP errors. |\n| `ct state invalid drop` | Drops packets that cannot be identified (e.g., stray TCP flags, broken handshakes). |\n| `ip protocol icmp accept` / `ip6 nexthdr icmpv6 accept` | **Critical**: Allows Ping, Destination Unreachable, Time Exceeded, and **Neighbor Discovery Protocol (NDP)**. Without IPv6 ICMP, IPv6 connectivity breaks (no Router Advertisements, no Neighbor Solicitation). |\n| `udp dport 1194 ct state new accept` | Opens OpenVPN *only* for new connections. Return traffic handled by `established` rule above. |\n| `tcp dport 8080 ct state new accept` | Opens HTTP Alternate port *only* for new connections. |\n| `policy accept` (output) | Allows the server to initiate any connection to the internet. |\n\n### How to Apply\n\n1.  Save the content above to **`/etc/nftables.conf`**.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Persist on boot** (Debian/Ubuntu/Arch/RHEL 8+):\n    ```bash\n    systemctl enable --now nftables\n    ```\n\n### Notes on your Specific IPs\n*   **Binding**: The rules filter on **destination port** (`dport`) and **interface** (implicitly `eth0` because `lo` is handled first and `forward` is dropped). You do *not* need to match destination IP (`198.51.100.10` or `2001:db8:a::10`) in the rules unless you have multiple public interfaces and want to restrict services to a specific IP.\n*   **Gateway**: The gateway IPs (`198.51.100.1`, `2001:db8:a::1`) are allowed implicitly via `ct state established,related` (for return traffic) and `icmpv6` (for Router Advertisements/Neighbor Discovery).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 175,
+  "out": 1153
+ },
+ "latency_s": 23.65,
+ "ts": "2026-11-21T12:34:58"
+}

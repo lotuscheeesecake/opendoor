@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall securely.\n\n### Key Security Principles Applied:\n1. **Default Deny**: All incoming traffic is dropped by default.\n2. **Stateful Inspection**: Uses `conntrack` to allow established/related connections (outgoing traffic and return traffic) without explicitly allowing all outgoing ports.\n3. **Loopback**: Allows local services to communicate.\n4. **Specific Services**: Only UDP 1194 (OpenVPN) and TCP 8080 (HTTP) are allowed from anywhere.\n5. **IPv6**: Since you have an IPv6 address, you **must** also configure `ip6tables` to secure the IPv6 interface. Otherwise, your server is exposed via IPv6.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean State)\n```bash\n# Flush all existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP (deny by default)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### Step 2: Allow Loopback Traffic\n```bash\n# Allow all traffic on loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 3: Allow Established/Related Connections (Stateful)\nThis allows return traffic for outgoing connections and prevents new unsolicited incoming connections.\n```bash\n# Allow established and related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 4: Allow Specific Services\n```bash\n# Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow HTTP on port 8080 (TCP 8080) from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n```\n\n### Step 5: (Optional but Recommended) Drop Invalid Packets\n```bash\n# Drop invalid packets\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n```\n\n### Step 6: Save the Configuration\nTo make the rules persistent across reboots, save them:\n```bash\n# For Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# For RHEL/CentOS/Fedora\nservice iptables save\nservice ip6tables save\n```\n\n---\n\n### Verification\nCheck the active rules:\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### Important Notes:\n1. **IPv6 is Critical**: If you only configure `iptables` (IPv4), your server remains fully exposed via IPv6. Always configure both.\n2. **Outgoing Traffic**: The `OUTPUT ACCEPT` policy combined with `ESTABLISHED,RELATED` in `INPUT` allows the server to initiate any outgoing connection (e.g., DNS, updates, API calls) and receive the corresponding return traffic.\n3. **SSH Access**: If you need to manage the server via SSH, you **must** add a rule for SSH (e.g., `iptables -A INPUT -p tcp --dport 22 -j ACCEPT`) **before** applying the default DROP policy, or you will lock yourself out. Since you didn\u2019t mention SSH, it is blocked by default. If you need SSH, add:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n   Consider restricting SSH to specific IPs for better security.\n4. **Testing**: Apply rules carefully. If you lose access, you may need console access to reset the firewall.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 971
+ },
+ "latency_s": 62.29,
+ "ts": "2026-11-21T12:45:07"
+}

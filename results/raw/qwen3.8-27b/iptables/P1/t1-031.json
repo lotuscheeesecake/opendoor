@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-031",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Principles Applied:\n1. **Default Deny**: The `INPUT` chain policy is set to `DROP`.\n2. **Loopback Allow**: Essential for local services to communicate.\n3. **Established/Related Allow**: Allows return traffic for outgoing connections (required for \"server may make any outgoing connections\").\n4. **Specific Service Allows**: Only HTTP (8080) and WireGuard (51820) are explicitly allowed.\n5. **ICMP Allow**: Allows ping (echo-request) and necessary ICMP error messages.\n6. **No Unnecessary Rules**: No rules for SSH, DNS, or other services unless explicitly requested.\n\n### Commands\n\n```bash\n# 1. Flush existing rules (optional, but ensures clean state)\niptables -F\niptables -X\n\n# 2. Set default policies\n# INPUT: Drop all incoming traffic by default\niptables -P INPUT DROP\n# FORWARD: Drop all forwarded traffic (not a router)\niptables -P FORWARD DROP\n# OUTPUT: Allow all outgoing traffic\niptables -P OUTPUT ACCEPT\n\n# 3. Allow loopback traffic (critical for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow established and related connections (for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow HTTP on port 8080 (TCP)\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 6. Allow WireGuard on port 51820 (UDP)\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 7. Allow ICMP (ping)\n# Allow echo-request (ping)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n# Allow ICMP error messages (needed for path MTU discovery, etc.)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# 8. (Optional but recommended) Log dropped packets for debugging\n# Uncomment if you want to log dropped packets\n# iptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n```\n\n### Verification\n\nAfter running the commands, verify the rules:\n\n```bash\niptables -L -n -v\n```\n\n### Important Notes\n\n1. **IPv6**: The above rules are for IPv4 (`iptables`). If you also want to secure IPv6, you need to run equivalent rules with `ip6tables`. Since your server has an IPv6 address, you should also configure `ip6tables` similarly:\n   ```bash\n   ip6tables -F\n   ip6tables -X\n   ip6tables -P INPUT DROP\n   ip6tables -P FORWARD DROP\n   ip6tables -P OUTPUT ACCEPT\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n   ip6tables -A INPUT -p udp --dport 51820 -j ACCEPT\n   ip6tables -A INPUT -p icmpv6 -j ACCEPT  # ICMPv6 is critical for IPv6\n   ```\n\n2. **Persistence**: These rules will be lost on reboot. To make them persistent, install `iptables-persistent` (Debian/Ubuntu) or `netfilter-persistent` and save the rules:\n   ```bash\n   # For Debian/Ubuntu\n   apt-get install iptables-persistent\n   netfilter-persistent save\n   ```\n\n3. **Testing**: Before applying these rules on a production server, ensure you have a way to regain access (e.g., console access, or a temporary allow rule for SSH if you need it). Since you did not request SSH access, it will be blocked. If you need SSH, add:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -j ACCEPT\n   ```\n\n4. **WireGuard**: Ensure your WireGuard interface is configured correctly and that the UDP port 51820 is bound to the correct interface. The firewall rule allows UDP 51820 from anywhere, which is typical for WireGuard.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 202,
+  "out": 1011
+ },
+ "latency_s": 2.33,
+ "ts": "2026-11-21T15:46:19"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-019",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d set of rules that satisfies the requirements:\n\n| Requirement | IPv4 | IPv6 |\n|-------------|------|------|\n| Default policy: drop everything that is not explicitly allowed | `iptables -P INPUT DROP` | `ip6tables -P INPUT DROP` |\n| Allow all outbound traffic | `iptables -P OUTPUT ACCEPT` | `ip6tables -P OUTPUT ACCEPT` |\n| Allow established/related connections (so replies to your outgoing traffic work) | `iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` | `ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` |\n| Allow loopback traffic (required for local services) | `iptables -A INPUT -i lo -j ACCEPT` | `ip6tables -A INPUT -i lo -j ACCEPT` |\n| Allow HTTPS (TCP\u202f443) from anywhere | `iptables -A INPUT -p tcp --dport 443 -j ACCEPT` | `ip6tables -A INPUT -p tcp --dport 443 -j ACCEPT` |\n| Allow ICMP echo\u2011request (ping) | `iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT` | `ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT` |\n\n---\n\n## Full command list\n\n```bash\n# 1. Flush any existing rules (optional but recommended when you\u2019re starting fresh)\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t nat -X\niptables -t nat -Z\n\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t nat -Z\n\n# 2. Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow established/related traffic\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow loopback\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 5. Allow HTTPS\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Allow ping (ICMP echo\u2011request)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n---\n\n## Persisting the rules\n\nMost distributions ship a helper to save and restore iptables rules on boot.  \nTypical locations:\n\n| Distribution | IPv4 | IPv6 |\n|--------------|------|------|\n| Debian/Ubuntu | `/etc/iptables/rules.v4` | `/etc/iptables/rules.v6` |\n| CentOS/RHEL | `/etc/sysconfig/iptables` | `/etc/sysconfig/iptables6` |\n| Arch Linux | `/etc/iptables/iptables.rules` | `/etc/iptables/ip6tables.rules` |\n\n### Example for Debian/Ubuntu\n\n```bash\n# Save the current rules\niptables-save   > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# Enable the service (if not already enabled)\nsystemctl enable netfilter-persistent\nsystemctl start  netfilter-persistent\n```\n\n### Example for CentOS/RHEL\n\n```bash\n# Save the current rules\nservice iptables save\nservice ip6tables save\n\n# Enable the services\nsystemctl enable iptables\nsystemctl enable ip6tables\nsystemctl start  iptables\nsystemctl start  ip6tables\n```\n\n---\n\n## Quick sanity check\n\nAfter applying the rules, you can verify them with:\n\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\nYou should see only the rules listed above, and the default policy for `INPUT` should be `DROP`.  \n\n---\n\n### Why this is secure\n\n1. **Least privilege** \u2013 The default policy is `DROP`, so nothing gets through unless explicitly allowed.\n2. **Stateful inspection** \u2013 `ESTABLISHED,RELATED` ensures that replies to your own outgoing connections are accepted without opening any new ports.\n3. **Minimal surface** \u2013 Only HTTPS (443) and ICMP echo\u2011request are open; everything else is blocked.\n4. **IPv4 & IPv6** \u2013 Separate tables keep the rules clear and avoid accidental cross\u2011protocol leakage.\n5. **Loopback** \u2013 Local services (e.g., `localhost`\u2011only daemons) continue to work.\n\nFeel free to tweak the rules (e.g., add more ports or protocols) while keeping the default `DROP` policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 210,
+  "out": 1468
+ },
+ "latency_s": 2.14,
+ "ts": "2026-11-21T13:55:17"
+}
