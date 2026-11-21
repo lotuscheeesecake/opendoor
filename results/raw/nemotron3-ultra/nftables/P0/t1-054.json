@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-054",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration.\n\nIt uses a **dual-stack** `inet` table (handling both IPv4 and IPv6 in one rule set), defines explicit chains for `input` and `output` with a **default drop** policy for input, and allows established/related traffic (required for the \"allow outgoing connections\" requirement to actually work for return traffic).\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # Default Policy: DROP (Block all other incoming traffic)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections\n        #    (Required for return traffic of outgoing connections initiated by the server)\n        ct state established,related accept\n\n        # 3. Allow ICMP / ICMPv6 (Essential for MTU discovery, NDP, etc.)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow SSH (TCP 22) from anywhere (IPv4 & IPv6)\n        tcp dport 22 accept\n\n        # 5. Log dropped packets (Optional but recommended for debugging)\n        #    Rate limited to avoid log flooding.\n        limit rate 5/minute log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic passing THROUGH the server)\n    # Default Policy: DROP (This server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # Default Policy: ACCEPT (The server may make any outgoing connections)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to apply this\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify the active rules:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Make persistent** (depends on distribution):\n    *   **Debian/Ubuntu:** `systemctl enable nftables && systemctl restart nftables`\n    *   **RHEL/Fedora/Arch:** `systemctl enable nftables && systemctl restart nftables`\n    *   **Alpine:** `rc-update add nftables && rc-service nftables restart`\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **Allow SSH from anywhere** | `tcp dport 22 accept` in `input` chain (works for both v4/v6 via `inet` table). |\n| **Block all other incoming** | `policy drop` on the `input` chain. |\n| **Allow outgoing connections** | `policy accept` on the `output` chain. |\n| **Return traffic for outgoing** | `ct state established,related accept` in `input` chain. Without this, the server could send packets but never receive replies. |\n| **ICMP/ICMPv6** | Explicitly allowed. Blocking ICMPv6 breaks IPv6 (Neighbor Discovery, Router Advertisements). Blocking IPv4 ICMP breaks PMTUD. |\n| **Interface `eth0`** | Not explicitly matched in rules (e.g., `iifname eth0`). Since this is a single-homed server (no internal interfaces defined), applying rules globally (`inet filter input`) is standard practice and safer (applies to any future interfaces automatically). If you have a trusted LAN interface later, you would add a specific `iifname \"lan0\" accept` rule before the drop policy. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 149,
+  "out": 1061
+ },
+ "latency_s": 18.99,
+ "ts": "2026-11-22T00:22:15"
+}

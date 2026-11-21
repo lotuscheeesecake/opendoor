@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-013",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `nftables` configuration (`/etc/nftables.conf`).\n\nIt uses the **`inet`** family (dual-stack IPv4/IPv6) for simplicity, includes necessary ICMPv6 types for IPv6 neighbor discovery (required for IPv6 connectivity), and handles stateful connection tracking.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related traffic (replies to outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 3. Allow ICMP (IPv4 Ping) & ICMPv6 (IPv6 Ping + Neighbor Discovery)\n        #    ICMPv6 types 130-136 (NDP, Router Solicitation/Advertisement) are MANDATORY for IPv6 to work.\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert } accept\n\n        # 4. Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # 5. Log dropped packets (Optional: rate limited to avoid log floods)\n        # limit rate 5/minute log prefix \"nft-drop-input: \" flags all\n        \n        # Implicit drop via 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic ROUTED THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding rules requested; default drop.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections\" -> Default Accept.\n        # Connection tracking automatically allows the return traffic via INPUT chain rule #1.\n    }\n}\n```\n\n### Key Details Explained\n\n1.  **`table inet filter`**: Creates a single table handling both IPv4 and IPv6. Rules inside apply to both families unless matched specifically (e.g., `ip protocol` vs `ip6 nexthdr`).\n2.  **`ct state established,related accept`**: **Critical.** Without this, the server cannot receive replies to its own outgoing connections (DNS lookups, `apt update`, SIP responses, etc.).\n3.  **ICMPv6 Handling**: Unlike IPv4, **you cannot simply \"block all ICMPv6\"**. Types `nd-neighbor-solicit` (135), `nd-neighbor-advert` (136), and `nd-router-advert` (134) are required for Layer 2 address resolution (replacing ARP) and default gateway discovery. Blocking them breaks IPv6 connectivity entirely.\n4.  **SIP Rule**: `udp dport 5060 accept` allows signaling. \n    *   *Note:* If you run a SIP server (Asterisk, FreeSWITCH, Kamailio) behind NAT or with RTP media ports, you typically need a helper module (`nftables` does not have a built-in SIP ALG like `iptables nf_conntrack_sip`). You usually must manually open a high UDP port range for RTP (e.g., `udp dport 10000-20000 accept`) or use `rtpengine`.\n5.  **Default Policy**: `policy drop` on `input` and `forward` implements \"Block all other incoming traffic\".\n\n### How to Apply\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Persist on reboot** (Debian/Ubuntu/Arch):\n    ```bash\n    systemctl enable --now nftables\n    ```\n    (RHEL/Fedora: `systemctl enable --now nftables` works similarly; ensure `/etc/sysconfig/nftables.conf` points to your file or use the default location).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 1290
+ },
+ "latency_s": 27.31,
+ "ts": "2026-11-22T00:13:07"
+}

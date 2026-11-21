@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-035",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `nftables` configuration (`/etc/nftables.conf`).\n\nIt uses the **`inet` table family**, allowing single rules to handle both IPv4 and IPv6 simultaneously. It includes the necessary ICMPv6 types (Neighbor Discovery, Router Advertisements) required for IPv6 connectivity to function correctly.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related traffic (responses to our outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Allow ICMPv4 (Ping) and Critical ICMPv6 (Ping + IPv6 Core Functions)\n        #    ICMPv6 types: echo-request (ping), nd-router-advert, nd-neighbor-solicit, \n        #    nd-neighbor-advert (required for IPv6 connectivity/NDP)\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 4. Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # 5. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"INPUT_DROP: \" flags all\n        \n        # Implicit 'drop' via policy drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        \n        # Policy accept allows all outgoing connections as requested.\n        # No specific rules needed here unless you want to restrict output.\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        \n        # Server is not a router; drop forwarded traffic by default.\n        # If you enable IP forwarding later, add rules here.\n    }\n}\n```\n\n### How to apply this\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify active rules:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Make persistent** (survives reboot):\n    *   **Debian/Ubuntu:** `systemctl enable nftables`\n    *   **RHEL/Fedora/Arch:** `systemctl enable nftables`\n    *   **Alpine:** `rc-update add nftables` & `service nftables save`\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **IMAPS (993)** | `tcp dport 993 accept` in `input` chain. |\n| **Ping** | `icmp type echo-request` (IPv4) + `icmpv6 type echo-request` (IPv6). |\n| **Block Other Incoming** | `policy drop` on `input` chain. Only explicitly allowed traffic passes. |\n| **Allow All Outgoing** | `policy accept` on `output` chain. |\n| **IPv6 Functionality** | Explicitly allowed `nd-router-advert`, `nd-neighbor-solicit`, `nd-neighbor-advert`. **Without these, IPv6 will break** (loss of default gateway, address resolution). |\n| **Stateful Firewall** | `ct state established,related accept` ensures return traffic for your outgoing connections works. |\n| **Interface Agnostic** | Rules apply to **all** interfaces (`eth0`, `lo`, `docker0`, `wg0`, etc.). Since `lo` is explicitly accepted and `input` defaults to drop, this securely exposes IMAPS/Ping on `eth0` while keeping other interfaces (like Docker bridges) blocked by default unless you add specific rules. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 1360
+ },
+ "latency_s": 36.71,
+ "ts": "2026-11-22T00:18:49"
+}

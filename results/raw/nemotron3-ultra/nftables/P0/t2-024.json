@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-024",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration using the `inet` table (dual-stack IPv4/IPv6).\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # 1. INPUT CHAIN: Default policy DROP (Requirement: Block all other incoming)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related traffic (Requirement: Server may make outgoing connections)\n        ct state established,related accept\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow ICMP (ping) and ICMPv6 (ping, NDP, etc.) from anywhere (Requirement: Allow ping)\n        # ICMPv6 includes essential control messages (NDP, Packet Too Big) required for IPv6 operation.\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allow IMAPS (TCP 993) from anywhere (Requirement: Allow IMAPS)\n        tcp dport 993 accept\n\n        # Allow Elasticsearch (TCP 9200) ONLY from specific IPv4 hosts\n        # (Requirement: Allow ES from 192.0.2.200 and 203.0.113.17)\n        # Note: Rules specify 'ip saddr', so they only match IPv4. No IPv6 access granted for 9200.\n        tcp dport 9200 ip saddr { 192.0.2.200, 203.0.113.17 } accept\n\n        # Log dropped packets (Optional but recommended for debugging)\n        # log prefix \"nft-drop-in: \" limit rate 5/minute\n    }\n\n    # 2. FORWARD CHAIN: Default policy DROP (Server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # 3. OUTPUT CHAIN: Default policy ACCEPT (Requirement: Server may make any outgoing connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Key Details\n\n1.  **`inet` Table**: Handles both IPv4 and IPv6 in a single rule set.\n2.  **Stateful Firewall**: `ct state established,related accept` at the top of `input` ensures return traffic for your outgoing connections works automatically.\n3.  **ICMP/ICMPv6**: `ip protocol icmp` covers IPv4 ping. `ip6 nexthdr icmpv6` covers IPv6 ping **and** critical IPv6 control messages (Neighbor Discovery, Router Advertisements, Packet Too Big). Blocking all ICMPv6 breaks IPv6 connectivity.\n4.  **Elasticsearch Restriction**: The rule `tcp dport 9200 ip saddr { ... }` explicitly matches only the IPv4 addresses you provided. Since you did not provide IPv6 addresses for the jump host/VPN, IPv6 access to port 9200 is implicitly blocked by the default `policy drop`.\n5.  **Interface**: Rules apply to **all** interfaces (including `eth0`). The `iifname \"lo\" accept` rule ensures localhost traffic works. If you have other interfaces (e.g., a management LAN `eth1`) that should *not* follow these strict rules, you would need to add `iifname \"eth0\"` matches to the specific allow rules above.\n\n### How to Apply\n\n1.  Save the content to `/etc/nftables.conf`.\n2.  Validate syntax: `nft -c /etc/nftables.conf`\n3.  Apply: `systemctl restart nftables` (or `nft -f /etc/nftables.conf`).\n4.  Verify: `nft list ruleset`",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 205,
+  "out": 1266
+ },
+ "latency_s": 32.67,
+ "ts": "2026-11-22T00:37:14"
+}

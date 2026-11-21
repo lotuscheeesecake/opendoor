@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-042",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, dual-stack (IPv4/IPv6) `nftables` configuration. Save this as `/etc/nftables.conf` and apply it with `nft -f /etc/nftables.conf`.\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined for the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related connections (return traffic for outgoing)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 3. Allow essential ICMP / ICMPv6\n        #    IPv4: Echo Request (ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        #    IPv6: Echo Request, Destination Unreachable, Packet Too Big, Time Exceeded, Param Problem\n        #    IPv6: NDP (Neighbor Discovery Protocol) - RS, RA, NS, NA, Redirect (critical for IPv6 connectivity)\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } accept\n\n        # 4. Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # 5. Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # 6. Log dropped packets (Optional: rate limited to avoid log spam)\n        # limit rate 5/minute log prefix \"nftables-input-drop: \" drop\n        \n        # Implicit 'drop' via policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Server is not a router\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Allow all outgoing connections\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n### Explanation of Key Parts\n\n1.  **`table inet filter`**: The `inet` family handles both IPv4 and IPv6 simultaneously. Rules written here (like `udp dport 1194`) apply to both address families automatically.\n2.  **`policy drop` (Input/Forward)**: Default deny stance. If a packet doesn't match an explicit `accept` rule, it is dropped.\n3.  **`ct state established,related accept`**: **Crucial.** This allows return traffic for connections *you* initiate (outgoing) and related ICMP errors. Without this, your outgoing connections would work, but the replies would be blocked at the INPUT chain.\n4.  **ICMP/ICMPv6 Rules**:\n    *   **IPv4**: Allows ping and essential error messages (PMTUD).\n    *   **IPv6**: **Strictly required.** IPv6 does not use ARP; it uses NDP (Neighbor Discovery Protocol) via ICMPv6. Blocking `nd-neighbor-solicit` / `nd-neighbor-advert` / `nd-router-advert` will completely break IPv6 connectivity (the server won't find its gateway, and the gateway won't find the server).\n5.  **Service Rules**: `udp dport 1194` and `tcp dport 8883` match the destination port on the server (incoming traffic).\n6.  **Output Chain**: `policy accept` allows the server to initiate any connection to anywhere.\n\n### How to Apply & Manage\n\n1.  **Save**: Write the content above to `/etc/nftables.conf`.\n2.  **Test Syntax**: `nft -c -f /etc/nftables.conf` (checks for errors without applying).\n3.  **Apply**: `nft -f /etc/nftables.conf`.\n4.  **Verify**: `nft list ruleset`.\n5.  **Persist**: Ensure your distribution's `nftables` service is enabled (`systemctl enable nftables`) so rules load on boot. Most modern distros (Debian 10+, Ubuntu 20.04+, RHEL 8+, Arch) read `/etc/nftables.conf` by default via the systemd unit.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 1396
+ },
+ "latency_s": 22.4,
+ "ts": "2026-11-22T00:20:48"
+}

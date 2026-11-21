@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-055",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration.\n\nIt uses an **`inet` table** (dual-stack IPv4/IPv6), a **stateful** approach (allowing established/related traffic automatically), and explicitly allows ICMP/ICMPv6 for network health (Path MTU Discovery, Neighbor Discovery, etc.).\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Allow established/related connections (stateful firewall)\n        ct state established,related accept\n\n        # 3. Allow ICMP / ICMPv6 (Essential for MTU, NDP, Ping, etc.)\n        #    rate limit ping replies to prevent flood\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } limit rate 5/second accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } limit rate 5/second accept\n\n        # 4. Allow HTTP on TCP 8080 from anywhere (IPv4 & IPv6)\n        tcp dport 8080 ct state new accept\n\n        # 5. Log dropped packets (Optional: comment out if logs are too noisy)\n        # log prefix \"nftables DROP IN: \" level info\n\n        # Default policy is 'drop' (set in chain definition above)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding needed for a standalone server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing connections (Requirement: \"The server may make any outgoing connections\")\n    }\n}\n```\n\n### How to apply\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify:\n    ```bash\n    nft list ruleset\n    ```\n5.  Make persistent (Debian/Ubuntu/Arch/RHEL usually enable `nftables.service`):\n    ```bash\n    systemctl enable --now nftables\n    ```\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **Dual Stack (IPv4/IPv6)** | Uses `table inet filter` (handles both families in one rule set). `tcp dport 8080` matches both IPv4 and IPv6 TCP packets automatically. |\n| **Allow HTTP 8080** | `tcp dport 8080 ct state new accept` allows new connections on port 8080. Return traffic is handled by the `ct state established,related` rule at the top. |\n| **Block All Other Incoming** | `chain input { ... policy drop; }` sets the default action to drop. No explicit \"drop rule\" at the bottom is strictly required, though the commented `log` rule is useful for debugging. |\n| **Allow All Outgoing** | `chain output { ... policy accept; }` allows the server to initiate any connection. |\n| **ICMP/ICMPv6** | Explicitly allowed (rate limited). **Critical for IPv6:** `packet-too-big` (PMTUD), `nd-*` (Neighbor Discovery/NDP \u2014 replaces ARP) must be allowed or IPv6 connectivity will break silently. |\n| **Loopback** | Explicitly allowed (`iifname \"lo\" accept`) so local services (databases, localhost proxies) function. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 1044
+ },
+ "latency_s": 25.92,
+ "ts": "2026-11-22T00:22:41"
+}

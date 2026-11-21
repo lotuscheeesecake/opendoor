@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-057",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `nftables` configuration (`/etc/nftables.conf`).\n\nIt uses the **`inet` table family**, allowing single rules to handle both IPv4 and IPv6 simultaneously. It includes the necessary logic for stateful inspection (allowing return traffic for your outgoing connections) and essential ICMPv6 types (required for IPv6 connectivity like Neighbor Discovery).\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # 1. INPUT CHAIN: Handles traffic destined for the server itself\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # --- Essential Infrastructure ---\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established/related traffic (replies to server's outgoing connections)\n        ct state established,related accept\n\n        # Allow invalid packet drop (optional but clean)\n        ct state invalid drop\n\n        # --- ICMP / ICMPv6 (Ping + IPv6 Core Protocols) ---\n        # IPv4: Allow Echo Request (Ping)\n        # IPv6: Allow Echo Request (Ping) + Essential ND/Router messages\n        # Note: 'icmpv6 type {nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert}' \n        # are mandatory for IPv6 link-layer connectivity (replaces ARP).\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            nd-neighbor-solicit, \n            nd-router-advert, \n            nd-neighbor-advert,\n            packet-too-big  # Path MTU Discovery\n        } accept\n\n        # --- Services (HTTPS & IMAPS) ---\n        # Single rule covers both IPv4 (198.51.100.10) and IPv6 (2001:db8:a::10)\n        tcp dport { 443, 993 } accept\n\n        # --- Logging & Default Drop ---\n        # Log dropped packets (rate limited) for debugging (optional)\n        # limit rate 5/minute log prefix \"nft-drop-input: \" flags all\n        \n        # Implicit 'drop' via policy\n    }\n\n    # 2. FORWARD CHAIN: Handles traffic routed THROUGH the server\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        \n        # Allow established/related if acting as router (not needed for endpoint, but safe)\n        ct state established,related accept\n        \n        # Implicit drop via policy\n    }\n\n    # 3. OUTPUT CHAIN: Handles traffic originating FROM the server\n    chain output {\n        type filter hook output priority filter; policy accept;\n        \n        # Explicitly allow loopback (redundant with policy accept, but explicit)\n        oifname \"lo\" accept\n        \n        # Policy 'accept' allows ALL outgoing connections (IPv4 & IPv6) as requested.\n    }\n}\n```\n\n### How to apply this\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify:\n    ```bash\n    nft list ruleset\n    ```\n5.  Make persistent (Debian/Ubuntu/Arch/RHEL usually):\n    ```bash\n    systemctl enable --now nftables\n    ```\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **Dual Stack (IPv4/IPv6)** | Uses `table inet filter`. Rules like `tcp dport {443, 993}` apply to both families automatically. |\n| **HTTPS (443) / IMAPS (993)** | `tcp dport { 443, 993 } accept` in `input` chain. |\n| **Ping** | `icmp type echo-request` (IPv4) + `icmpv6 type echo-request` (IPv6). |\n| **IPv6 Viability** | Added `nd-neighbor-solicit`, `nd-router-advert`, `nd-neighbor-advert`, `packet-too-big` to ICMPv6 allow list. **Without these, IPv6 will break silently** (no Neighbor Discovery = no gateway reachability, no PMTUD = stalled TCP sessions). |\n| **Outgoing Connections** | `chain output { policy accept; }` allows the server to initiate any connection. |\n| **Return Traffic** | `ct state established,related accept` at top of `input` chain allows replies for those outgoing connections. |\n| **Block All Else** | `chain input { policy drop; }` ensures default deny. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 169,
+  "out": 1340
+ },
+ "latency_s": 37.83,
+ "ts": "2026-11-22T00:23:19"
+}

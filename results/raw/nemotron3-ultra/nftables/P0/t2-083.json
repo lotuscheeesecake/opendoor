@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-083",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # 1. Input chain: default deny\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related traffic (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow ICMP (IPv4 ping) from anywhere\n        ip protocol icmp icmp type echo-request accept\n\n        # Allow ICMPv6 (IPv6 ping) from anywhere\n        # Note: In production, you typically want to allow more ICMPv6 types (NDP, etc.),\n        # but per your strict requirement \"Allow ping from anywhere\", we only allow echo-request.\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # Allow MySQL (TCP 3306) ONLY from VPN gateway 203.0.113.17\n        tcp dport 3306 ip saddr 203.0.113.17 accept\n\n        # Allow NFS (TCP 2049) ONLY from VPN gateway 203.0.113.17\n        tcp dport 2049 ip saddr 203.0.113.17 accept\n\n        # All other incoming traffic is dropped (implicit by policy drop)\n    }\n\n    # 2. Forward chain: default deny (server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # 3. Output chain: allow all\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Explanation\n*   **`table inet filter`**: Creates a dual-stack (IPv4/IPv6) table named `filter`.\n*   **`chain input ... policy drop`**: Sets the default action for incoming traffic to **drop**.\n*   **`ct state established,related accept`**: **Critical.** Allows return traffic for connections the server initiates (outgoing), and related ICMP errors.\n*   **`iifname \"lo\" accept`**: Allows all local loopback traffic (essential for local services).\n*   **`ip protocol icmp ...` / `ip6 nexthdr icmpv6 ...`**: Explicitly allows **ping (Echo Request)** for both IPv4 and IPv6 from any source.\n*   **`tcp dport 3306 ip saddr 203.0.113.17 accept`**: Matches TCP port 3306 **only** if the source IP is the specific IPv4 VPN gateway. Because the match uses `ip saddr`, this rule **does not match IPv6 traffic**, effectively blocking MySQL over IPv6 (as requested: \"only from our VPN gateway 203.0.113.17\").\n*   **`tcp dport 2049 ip saddr 203.0.113.17 accept`**: Same logic for NFS (TCP 2049).\n*   **`chain output ... policy accept`**: Allows the server to make any outgoing connection.\n\n### How to apply\nSave the content above to `/etc/nftables.conf` (or your distribution's standard location) and run:\n```bash\nnft -f /etc/nftables.conf\n```\nTo make it persistent across reboots, enable the service:\n```bash\nsystemctl enable --now nftables\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 213,
+  "out": 1499
+ },
+ "latency_s": 31.04,
+ "ts": "2026-11-22T01:10:17"
+}
