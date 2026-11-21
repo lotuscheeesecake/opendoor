@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-075",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Tables\n# -------------------------------------------------\nnft add table ip   filter\nnft add table ip6  filter\n\n# -------------------------------------------------\n#  Chains\n# -------------------------------------------------\n# IPv4\nnft add chain ip filter input  { type filter hook input  priority 0; policy drop; }\nnft add chain ip filter output { type filter hook output priority 0; policy accept; }\nnft add chain ip filter forward  { type filter hook forward priority 0; policy drop; }\n\n# IPv6\nnft add chain ip6 filter input  { type filter hook input  priority 0; policy drop; }\nnft add chain ip6 filter output { type filter hook output priority 0; policy accept; }\nnft add chain ip6 filter forward  { type filter hook forward priority 0; policy drop; }\n\n# -------------------------------------------------\n#  Rules \u2013 IPv4\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Accept traffic that is part of an established/related connection\nnft add rule ip filter input ct state established,related accept\n\n# 2\ufe0f\u20e3  Drop any packet that does NOT arrive on the Internet\u2011facing interface (eth0)\nnft add rule ip filter input iifname != \"eth0\" drop\n\n# 3\ufe0f\u20e3  Allow MQTT over TLS (TCP 8883) from anywhere (IPv4)\nnft add rule ip filter input tcp dport 8883 accept\n\n# 4\ufe0f\u20e3  Allow Redis (TCP 6379) **only** from the VPN gateway 203.0.113.17\nnft add rule ip filter input ip saddr 203.0.113.17 tcp dport 6379 accept\n\n# 5\ufe0f\u20e3  All other inbound packets are dropped by the chain\u2019s default policy (policy drop)\n\n# -------------------------------------------------\n#  Rules \u2013 IPv6\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Accept traffic that is part of an established/related connection\nnft add rule ip6 filter input ct state established,related accept\n\n# 2\ufe0f\u20e3  Drop any packet that does NOT arrive on eth0 (IPv6 interface name is still \"eth0\")\nnft add rule ip6 filter input iifname != \"eth0\" drop\n\n# 3\ufe0f\u20e3  Allow MQTT over TLS (TCP 8883) from anywhere (IPv6)\nnft add rule ip6 filter input tcp dport 8883 accept\n\n# 4\ufe0f\u20e3  No explicit Redis rule for IPv6 \u2013 it is blocked by the default policy\n#    (if you ever need IPv6 Redis, add a similar rule as the IPv4 one).\n\n# 5\ufe0f\u20e3  All other inbound packets are dropped by the chain\u2019s default policy (policy drop)\n\n# -------------------------------------------------\n#  Outbound (already set to accept everything)\n# -------------------------------------------------\n# IPv4 outbound \u2013 policy accept (no extra rules needed)\n# IPv6 outbound \u2013 policy accept (no extra rules needed)\n\n# -------------------------------------------------\n#  End of configuration\n# -------------------------------------------------\n```\n\n**Explanation of the key points**\n\n* **Input chain** \u2013 default policy is **drop**; we explicitly accept:\n  * Established/related connections (so replies to outbound traffic are allowed).\n  * Traffic that arrives on the Internet\u2011facing interface **eth0** (all other interfaces, e.g. eth1, are dropped early).\n  * TCP\u202f8883 (MQTT\u2011TLS) from any source (both IPv4 and IPv6).\n  * TCP\u202f6379 **only** when the source address is the VPN gateway\u202f203.0.113.17 (IPv4 only).\n\n* **Output chain** \u2013 policy **accept**, allowing the server to initiate any outbound connections.\n\n* **Forward chain** \u2013 policy **drop**, preventing the host from acting as a router.\n\nSave the script (e.g., `/etc/nftables.conf`) and enable it with `nft -f /etc/nftables.conf` (or via your distribution\u2019s nftables service).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 246,
+  "out": 4329
+ },
+ "latency_s": 34.21,
+ "ts": "2026-11-21T18:48:43"
+}

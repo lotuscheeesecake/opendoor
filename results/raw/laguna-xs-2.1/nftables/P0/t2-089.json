@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-089",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the **nftables configuration** that implements all the specified firewall rules:\n\n```nftables\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow ping (ICMPv4 and ICMPv6)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allow Samba (TCP 445) from jump host and partner network\n        tcp dport 445 ip saddr 192.0.2.200 accept\n        tcp dport 445 ip saddr 192.0.2.0/25 accept\n\n        # Allow Redis (TCP 6379) from jump host only\n        tcp dport 6379 ip saddr 192.0.2.200 accept\n\n        # Allow Prometheus node exporter (TCP 9100) from office network\n        tcp dport 9100 ip saddr 203.0.113.0/28 accept\n\n        # Block all other incoming traffic (policy drop)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback\n        oif lo accept\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTP and HTTPS\n        tcp dport { 80, 443 } accept\n\n        # Allow NTP (UDP 123)\n        udp dport 123 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n---\n\n### Key Features of the Configuration:\n\n#### **Input Chain (Incoming Traffic):**\n- **Default Policy:** `drop` \u2014 all incoming traffic is blocked unless explicitly allowed.\n- **Allowed Traffic:**\n  - Loopback interface (`iif lo`)\n  - Established/related connections (`ct state established,related`)\n  - **Ping (ICMP/ICMPv6):** `ip protocol icmp` and `ip6 nexthdr icmpv6`\n  - **Samba (TCP 445):** Only from `192.0.2.200` and `192.0.2.0/25`\n  - **Redis (TCP 6379):** Only from `192.0.2.200`\n  - **Prometheus Node Exporter (TCP 9100):** Only from `203.0.113.0/28`\n\n#### **Output Chain (Outgoing Traffic):**\n- **Default Policy:** `drop` \u2014 all outgoing traffic is blocked unless explicitly allowed.\n- **Allowed Traffic:**\n  - Loopback interface (`oif lo`)\n  - **DNS:** UDP and TCP port 53\n  - **HTTP/HTTPS:** TCP ports 80 and 443\n  - **NTP:** UDP port 123\n\n#### **Forward Chain:**\n- **Default Policy:** `drop` \u2014 no traffic is forwarded between interfaces.\n\n---\n\n### Notes:\n- The configuration uses the `inet` family to handle both IPv4 and IPv6 traffic in a single table.\n- ICMPv6 is allowed to support IPv6 neighbor discovery and other essential protocols.\n- The `ct state established,related` rule ensures that responses to outgoing connections are allowed.\n- The `policy drop` in both `input` and `output` chains ensures that only explicitly permitted traffic is allowed.\n\nThis configuration is minimal, secure, and follows best practices for a Linux server firewall.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 318,
+  "out": 842
+ },
+ "latency_s": 8.61,
+ "ts": "2026-11-21T18:44:16"
+}

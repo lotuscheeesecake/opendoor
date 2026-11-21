@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-001",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 only traffic that arrives on eth0 is examined\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that is part of an already\u2011established connection\n        iifname \"eth0\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) from anywhere\n        iifname \"eth0\" icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  Allow HTTPS (TCP 443) from any address\n        iifname \"eth0\" tcp dport 443 ct state new accept\n        # (the rule above also covers the return traffic of the connection)\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any outbound connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 nothing is allowed to be forwarded\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iifname \"eth0\" ct state established,related accept\n        iifname \"eth0\" icmp6 type echo-request accept\n        iifname \"eth0\" tcp dport 443 ct state new accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow HTTPS (TCP\u202f443) from anywhere** | `tcp dport 443 ct state new accept` (both IPv4 and IPv6) |\n| **Allow ping** | `icmp type echo-request` (IPv4) and `icmp6 type echo-request` (IPv6) |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain; only the three rules above are permitted |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain (no restrictions) |\n| **Only the Internet\u2011facing interface (eth0) is considered** | All rules are prefixed with `iifname \"eth0\"` so only traffic arriving on eth0 is examined. |\n\n### Usage\n\nSave the file (e.g., `/etc/nftables.conf`) and load it:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nTo make the rules persistent across reboots, ensure your distribution\u2019s nftables service is enabled (e.g., `systemctl enable nftables` on most modern Linux distributions).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 2599
+ },
+ "latency_s": 22.89,
+ "ts": "2026-11-21T18:29:33"
+}

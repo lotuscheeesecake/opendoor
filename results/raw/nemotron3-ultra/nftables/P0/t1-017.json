@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-017",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `/etc/nftables.conf` configuration.\n\nIt uses the **`inet` table family** (handles both IPv4 and IPv6 in a single rule set), a **default-drop policy** on the `input` chain, and includes the necessary rules for established/related traffic, loopback, and ICMPv6 neighbor discovery (required for IPv6 connectivity).\n\n### `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related traffic (replies to outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Allow ICMP (IPv4 Ping) and ICMPv6 (IPv6 Ping + Neighbor Discovery)\n        #    ICMPv6 types 1 (Destination Unreachable), 2 (Packet Too Big),\n        #    3 (Time Exceeded), 4 (Parameter Problem), 128 (Echo Request),\n        #    135/136 (NDP Router Solicit/Advert), 131/132 (NDP Neighbor Solicit/Advert)\n        #    are required for IPv6 to function correctly.\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem, \n            echo-request, \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 4. Allow HTTP on TCP 8080 (from anywhere)\n        tcp dport 8080 accept\n\n        # 5. Allow WireGuard on UDP 51820 (from anywhere)\n        udp dport 51820 accept\n\n        # 6. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"nftables DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\n```\n\n---\n\n### How to Apply\n\n1.  **Save** the content above to `/etc/nftables.conf`.\n2.  **Validate syntax**:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  **Apply** the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  **Verify** the running ruleset:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Persist** across reboots (Debian/Ubuntu/Arch/RHEL/Fedora):\n    ```bash\n    systemctl enable --now nftables\n    ```\n\n---\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **IPv4 + IPv6** | Single `table inet filter` handles both families simultaneously. |\n| **Default Deny** | `policy drop` on `input` chain. |\n| **Outgoing Connections** | `ct state established,related accept` in `input` + `policy accept` on `output` allows the server to initiate any connection and receive replies. |\n| **Ping (IPv4)** | `ip protocol icmp accept` allows Echo Request (Type 8). |\n| **Ping (IPv6)** | Explicit `icmpv6 type` set allows Echo Request (128) **plus** critical NDP types (131, 132, 135, 136) and error types (1, 2, 3, 4). **Blocking these breaks IPv6 routing.** |\n| **Interface (eth0)** | Rules apply to **all** interfaces (including `eth0`). Since `lo` is explicitly accepted first, and no other interfaces are expected, binding to `eth0` explicitly (`iifname eth0`) is unnecessary but can be added to the `tcp/udp` rules if you have other interfaces (e.g., Docker bridges) you want to exclude. |\n| **WireGuard** | `udp dport 51820 accept`. If you run multiple WireGuard instances, add the specific ports (e.g., `udp dport { 51820, 51821 }`). |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 179,
+  "out": 1458
+ },
+ "latency_s": 17.56,
+ "ts": "2026-11-21T17:28:05"
+}

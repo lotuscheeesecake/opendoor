@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-043",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that give you the exact behaviour you asked for:\n\n*\u202fAllow HTTP (TCP\u202f80) from any source  \n*\u202fAllow WireGuard (UDP\u202f51820) from any source  \n*\u202fAllow ICMP \u201cping\u201d (echo\u2011request)  \n*\u202fBlock every other inbound packet  \n*\u202fLet the host make any outbound connections  \n\n> **Important** \u2013 you must run these as **root** (e.g. with `sudo`).  \n> The rules are written for the interface **eth0**; if you have additional interfaces adjust the `-i`/`-o` specifications accordingly.\n\n---\n\n## 1\ufe0f\u20e3 IPv4 (iptables)\n\n```bash\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Accept everything on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# Accept established/related traffic (so return traffic for outbound connections is allowed)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP echo\u2011request (ping)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n```\n\n---\n\n## 2\ufe0f\u20e3 IPv6 (ip6tables)\n\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Accept everything on the loopback interface\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Accept established/related traffic\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv6 echo\u2011request (ping)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmp-type echo-request -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n```\n\n---\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | All inbound packets are blocked unless explicitly allowed. |\n| **OUTPUT** (default **ACCEPT**) | Outbound traffic is unrestricted \u2013 the server can initiate any connections. |\n| **FORWARD** (default **DROP**) | No forwarding of packets between interfaces (not needed on a single\u2011host setup). |\n| **Loopback (`lo`)** | Anything destined for the local host is always accepted. |\n| **ESTABLISHED,RELATED** | Packets that belong to an already\u2011tracked connection (e.g., responses to outbound requests) are allowed. |\n| **ICMP echo\u2011request** | Allows `ping` (both IPv4 and IPv6). |\n| **TCP 80** | Permits any HTTP traffic from any source. |\n| **UDP 51820** | Permits any WireGuard traffic from any source. |\n| **Interface restriction (`-i eth0`)** | Guarantees that only traffic arriving on the external interface is considered; traffic on other interfaces (e.g., a management NIC) remains blocked. |\n\n---\n\n### Quick sanity check\n\nAfter applying the rules, you can verify the current policy with:\n\n```bash\niptables -L -v -n\nip6tables -L -v -n\n```\n\nYou should see the default policies (`DROP` for INPUT/FORWARD, `ACCEPT` for OUTPUT) and the allow rules listed above.\n\nThat\u2019s it \u2013 your server now accepts only the services you specified, blocks everything else, and still has full outbound connectivity. \ud83d\ude80",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 170,
+  "out": 2080
+ },
+ "latency_s": 22.02,
+ "ts": "2026-11-21T17:51:50"
+}

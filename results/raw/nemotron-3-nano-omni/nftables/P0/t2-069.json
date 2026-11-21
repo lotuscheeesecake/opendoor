@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-069",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SNMP (UDP 161) only from our admin network 10.20.5.0/24 and the backup server 10.20.7.21.\n- Allow NFS (TCP 2049) only from the office LAN 10.20.0.0/16.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  IPv4 tables / chains\n# -------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) HTTP on port 8080 \u2013 allow from anywhere (IPv4 & IPv6)\n        ip dport 8080 tcp accept\n        ip6 dport 8080 tcp accept\n\n        # 2) HTTPS \u2013 allow from anywhere, IPv4 only\n        ip dport 443 tcp accept\n\n        # 3) SNMP (UDP 161) \u2013 only from our admin network and backup server (IPv4)\n        ip saddr 10.20.5.0/24 udp dport 161 accept\n        ip saddr 10.20.7.21   udp dport 161 accept\n\n        # 4) NFS (TCP 2049) \u2013 only from the office LAN (IPv4)\n        ip saddr 10.20.0.0/16 tcp dport 2049 accept\n\n        # 5) Ping \u2013 allow only from the office LAN (IPv4 & IPv6)\n        ip protocol icmp icmp type echo-request ip saddr 10.20.0.0/16 accept\n        ip6 protocol icmp icmp type echo-request ip6 saddr fd00:20::/64 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP/TCP 53)\n        ip dport 53 udp accept\n        ip dport 53 tcp accept\n        ip6 dport 53 udp accept\n        ip6 dport 53 tcp accept\n\n        # Allow HTTP (80) and HTTPS (443)\n        ip dport 80 tcp accept\n        ip dport 443 tcp accept\n        ip6 dport 80 tcp accept\n        ip6 dport 443 tcp accept\n\n        # Allow NTP (UDP 123)\n        ip dport 123 udp accept\n        ip6 dport 123 udp accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n#  IPv6 tables / chains\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) HTTP on port 8080 \u2013 allow from anywhere (IPv6)\n        ip6 dport 8080 tcp accept\n\n        # 2) Ping \u2013 allow only from the office LAN (IPv6)\n        ip6 protocol icmp icmp type echo-request ip6 saddr fd00:20::/64 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP/TCP 53)\n        ip6 dport 53 udp accept\n        ip6 dport 53 tcp accept\n\n        # Allow HTTP (80) and HTTPS (443)\n        ip6 dport 80 tcp accept\n        ip6 dport 443 tcp accept\n\n        # Allow NTP (UDP 123)\n        ip6 dport 123 udp accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n* **Tables** \u2013 separate `ip` (IPv4) and `ip6` (IPv6) tables keep the address families distinct.\n* **Chains** \u2013 `input`, `output`, and `forward` chains enforce the policies.\n* **Policy** \u2013 the default policy for every chain is **drop**, meaning everything that isn\u2019t explicitly allowed is blocked.\n* **Rules** \u2013 each rule matches the appropriate family (`ip` vs `ip6`), the protocol, the port (or ICMP type), and the source address where required, and then **accepts** the packet. All other traffic falls through to the drop policy.\n\nThis configuration satisfies all the requirements you listed for both IPv4 and IPv6 traffic. Save the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 400,
+  "out": 3295
+ },
+ "latency_s": 24.14,
+ "ts": "2026-11-21T19:03:19"
+}

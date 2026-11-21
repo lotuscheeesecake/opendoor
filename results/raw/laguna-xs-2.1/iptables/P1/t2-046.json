@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-046",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17 and our office's public range 203.0.113.0/28.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure iptables configuration following the principle of least privilege. The rules are organized for clarity and security:\n\n```bash\n# Flush existing rules and chains\niptables -F\nip6tables -F\niptables -X\nip6tables -X\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow SNMP (UDP 161) from specific sources\niptables -A INPUT -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -p udp --dport 161 -s 203.0.113.0/28 -j ACCEPT\nip6tables -A INPUT -p udp --dport 161 -s 2001:db8:1::17 -j ACCEPT\nip6tables -A INPUT -p udp --dport 161 -s 2001:db8:1::/124 -j ACCEPT\n\n# Allow Prometheus node exporter (TCP 9100) from office LAN\niptables -A INPUT -p tcp --dport 9100 -s 10.20.0.0/16 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 9100 -s fd00:20::/64 -j ACCEPT\n\n# Allow ICMP from office LAN\niptables -A INPUT -p icmp --icmp-type echo-request -s 10.20.0.0/16 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -s fd00:20::/64 -j ACCEPT\n\n# Allow outgoing DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Log dropped packets (optional but recommended for debugging)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6Tables-Dropped: \" --log-level 4\n```\n\nKey security considerations:\n1. Default policies are set to DROP for all chains\n2. Explicit rules for required services only\n3. Connection tracking allows return traffic for established connections\n4. Loopback traffic is explicitly allowed\n5. ICMP is restricted to office networks only\n6. IPv6 rules mirror IPv4 functionality with appropriate address families\n7. Logging helps with troubleshooting while maintaining security\n\nNote: This configuration assumes:\n- The VPN gateway has IPv6 address 2001:db8:1::17\n- The office public range is 203.0.113.0/28 (IPv4) and 2001:db8:1::/124 (IPv6)\n- You may need to adjust IPv6 addresses based on your actual network topology\n- Consider adding time-based restrictions if needed\n- Test thoroughly in a non-production environment first",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 403,
+  "out": 906
+ },
+ "latency_s": 7.35,
+ "ts": "2026-11-21T17:57:31"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-011",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (deny\u2011by\u2011default, allow\u2011only\u2011what\u2011is\u2011required)**  \n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table: filter (family: inet \u2013 handles both IPv4 and IPv6)\ntable inet filter {\n    # --------------------------------------------------------------\n    # INPUT chain \u2013 default policy DROP (least\u2011privilege)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that is part of an already\u2011established connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Samba (TCP 445) \u2013 only from partner network 192.0.2.0/25 (IPv4)\n        ip saddr 192.0.2.0/25 tcp dport 445 accept\n\n        # 3\ufe0f\u20e3  Redis (TCP 6379) \u2013 only from VPN gateway 203.0.113.17 (IPv4)\n        ip saddr 203.0.113.17 tcp dport 6379 accept\n\n        # (Optional) If the VPN gateway also has an IPv6 address, uncomment:\n        # ip6 saddr 2001:db8:a::17 tcp dport 6379 accept\n    }\n\n    # --------------------------------------------------------------\n    # OUTPUT chain \u2013 default policy ACCEPT (server may make any outbound)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # --------------------------------------------------------------\n    # FORWARD chain \u2013 we do not want the server to act as a router\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n# ------------------------------------------------------------------\n```\n\n### Why this is secure  \n\n| Rule | What it does | Why it\u2019s needed |\n|------|--------------|-----------------|\n| `ct state established,related accept` | Lets return traffic for any outbound connection (e.g., the TCP handshake for Samba or Redis) and ICMP error messages. | Without it, outbound connections would be \u201cclosed\u201d because the reply would be dropped. |\n| `ip saddr 192.0.2.0/25 tcp dport 445 accept` | Allows Samba traffic **only** from the partner\u2019s IPv4 subnet. | Implements the \u201cpartner network\u201d requirement while keeping everything else blocked. |\n| `ip saddr 203.0.113.17 tcp dport 6379 accept` | Allows Redis traffic **only** from the VPN gateway\u2019s IPv4 address. | Implements the \u201cVPN gateway\u201d requirement. |\n| `policy drop` on `input` (and `forward`) | Denies **all** other inbound packets (both IPv4 and IPv6). | Enforces the \u201cblock everything else\u201d rule. |\n| `policy accept` on `output` | Allows the server to initiate any outbound connections. | Satisfies the \u201cserver may make any outgoing connections\u201d requirement. |\n| Separate `forward` chain with `drop` | Prevents the host from forwarding packets for other clients. | Keeps the server itself from being used as a router, reducing attack surface. |\n\nThe configuration follows **least\u2011privilege**: everything is denied unless an explicit `accept` rule matches. It works for both IPv4 (`eth0`) and IPv6 (the default gateway address is present, but no inbound IPv6 traffic is allowed except what is explicitly permitted).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 229,
+  "out": 3090
+ },
+ "latency_s": 38.29,
+ "ts": "2026-11-21T21:07:45"
+}

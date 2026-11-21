@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t3-003",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our mail server in the DMZ (172.16.10.21 / 2001:db8:d::21) must be reachable from the internet on SMTP (TCP 25) and IMAPS (TCP 993): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may also use the mail server on those ports.\n- LAN clients may access the internet only for web browsing and DNS (TCP 80, 443; UDP and TCP 53).\n- DMZ servers must not open any connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a complete, secure firewall script implementing a **default-deny** policy for both IPv4 and IPv6.\n\nIt is written to be applied atomically (safe for remote execution): it sets policies to `ACCEPT` first, flushes rules, builds the new ruleset, and **only then** sets the default policies to `DROP`.\n\nSave as `/usr/local/sbin/firewall.sh`, make executable (`chmod +x`), and run it. To make it persistent, install `iptables-persistent` / `netfilter-persistent` and save (`netfilter-persistent save`), or call this script from `/etc/rc.local` or a systemd unit.\n\n```bash\n#!/bin/bash\n#\n# Firewall for Router: eth0 (WAN), eth1 (LAN), eth2 (DMZ)\n# Default Policy: DROP (Deny by default)\n# IPv4: NAT (Masquerade) + Port Forward (DNAT)\n# IPv6: Routed / No NAT\n#\n\nIPT=\"/sbin/iptables\"\nIP6T=\"/sbin/ip6tables\"\nMODPROBE=\"/sbin/modprobe\"\n\n# ---------------------------------------------------------\n# Network Definitions\n# ---------------------------------------------------------\nIF_WAN=\"eth0\"\nIF_LAN=\"eth1\"\nIF_DMZ=\"eth2\"\n\n# IPv4\nNET_WAN_V4=\"198.51.100.0/24\"\nIP_WAN_V4=\"198.51.100.10\"\nNET_LAN_V4=\"10.20.0.0/16\"\nIP_LAN_V4=\"10.20.0.1\"\nNET_ADMIN_V4=\"10.20.5.0/24\"      # Admin SSH access\nNET_DMZ_V4=\"172.16.10.0/24\"\nIP_DMZ_V4=\"172.16.10.1\"\nIP_MAIL_V4=\"172.16.10.21\"        # Mail Server in DMZ\n\n# IPv6\nNET_WAN_V6=\"2001:db8:a::/64\"\nIP_WAN_V6=\"2001:db8:a::10\"\nNET_LAN_V6=\"2001:db8:20::/64\"\nIP_LAN_V6=\"2001:db8:20::1\"\nNET_DMZ_V6=\"2001:db8:d::/64\"\nIP_DMZ_V6=\"2001:db8:d::1\"\nIP_MAIL_V6=\"2001:db8:d::21\"      # Mail Server in DMZ\n\n# Ports\nPORTS_MAIL=\"25,993\"\nPORTS_WEB=\"80,443\"\nPORT_DNS=\"53\"\nPORT_SSH=\"22\"\n\n# ---------------------------------------------------------\n# Kernel Modules & Sysctl (Ensure required features)\n# ---------------------------------------------------------\n$MODPROBE nf_conntrack\n$MODPROBE nf_conntrack_ipv4\n$MODPROBE nf_conntrack_ipv6\n$MODPROBE nf_nat\n$MODPROBE nf_nat_ipv4\n$MODPROBE xt_conntrack\n\n# ---------------------------------------------------------\n# Helper Function: Apply Rules for IPv4 and IPv6\n# ---------------------------------------------------------\napply_rules() {\n    local CMD=\"$1\"      # iptables or ip6tables\n    local IS_V6=\"$2\"    # 1 for ip6tables, 0 for iptables\n\n    # --- 1. SAFETY: Set Default Policies to ACCEPT before flushing ---\n    $CMD -P INPUT ACCEPT\n    $CMD -P FORWARD",
+ "finish_reason": "length",
+ "usage": {
+  "in": 529,
+  "out": 6000
+ },
+ "latency_s": 112.42,
+ "ts": "2026-11-21T17:53:21"
+}

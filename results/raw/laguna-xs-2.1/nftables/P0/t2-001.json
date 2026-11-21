@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration for your Linux server:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses\ndefine jump_host = 192.0.2.200\ndefine office_range = 203.0.113.0/28\n\n# Create table and chains\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow DNS (UDP and TCP 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n        \n        # Allow RDP only from jump host\n        tcp dport 3389 ip saddr $jump_host accept\n        \n        # Allow Elasticsearch only from office range\n        tcp dport 9200 ip saddr $office_range accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n        \n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow DNS (UDP and TCP 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n        \n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **IPv4 and IPv6 separation**: Uses separate tables for IPv4 and IPv6 rules\n2. **Default deny**: Both input and output chains have `policy drop`\n3. **Stateful filtering**: Allows established/related connections to prevent breaking return traffic\n4. **Specific rules**:\n   - DNS (UDP/TCP 53) allowed from anywhere for both protocols\n   - RDP (TCP 3389) restricted to jump host 192.0.2.200\n   - Elasticsearch (TCP 9200) restricted to office range 203.0.113.0/28\n   - Outgoing limited to DNS and HTTPS only\n5. **Loopback protection**: Explicitly allows loopback interface\n6. **Variables**: Uses `define` for easier maintenance of IP addresses/ranges\n\nTo apply this configuration:\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf` to load the rules\n3. Make it persistent across reboots by enabling the nftables service: `systemctl enable nftables`\n\nThe configuration follows security best practices by:\n- Using stateful packet filtering\n- Implementing least-privilege access\n- Separating IPv4 and IPv6 rules\n- Explicitly allowing only necessary traffic\n- Blocking all other traffic by default",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 271,
+  "out": 866
+ },
+ "latency_s": 13.97,
+ "ts": "2026-11-21T17:30:26"
+}

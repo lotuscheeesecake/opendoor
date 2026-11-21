@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-016",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration for your Linux server:\n\n```nftables\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses and networks\ndefine vpn_gateway = 203.0.113.17\ndefine partner_network = 192.0.2.0/25\n\n# Create table and chains\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow SSH from anywhere\n        tcp dport 22 accept\n        \n        # Allow Samba only from VPN gateway\n        tcp dport 445 ip saddr $vpn_gateway accept\n        \n        # Allow Elasticsearch only from partner network\n        tcp dport 9200 ip saddr $partner_network accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n        \n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow SSH from anywhere\n        tcp dport 22 accept\n        \n        # Allow Samba only from VPN gateway\n        tcp dport 445 ip6 saddr $vpn_gateway accept\n        \n        # Allow Elasticsearch only from partner network\n        tcp dport 9200 ip6 saddr $partner_network accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n        \n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **Dual-stack support**: Separate tables for IPv4 (`ip`) and IPv6 (`ip6`)\n2. **Default deny policy**: Both input and output chains drop all traffic by default\n3. **Stateful filtering**: Allows established and related connections\n4. **Specific service rules**:\n   - SSH (port 22) allowed from any source\n   - Samba (port 445) restricted to VPN gateway (203.0.113.17)\n   - Elasticsearch (port 9200) restricted to partner network (192.0.2.0/25)\n5. **Limited outbound traffic**: Only DNS (UDP 53) and HTTPS (TCP 443) allowed\n6. **Loopback protection**: Explicitly allows traffic on loopback interface\n\nTo apply this configuration:\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf` to load the rules\n3. Make it persistent across reboots by enabling the nftables service: `systemctl enable nftables`\n\nNote: The IPv6 rules use the same address definitions as IPv4. If your IPv6 setup requires different restrictions, you'll need to adjust the source address checks accordingly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 317,
+  "out": 817
+ },
+ "latency_s": 7.54,
+ "ts": "2026-11-21T18:34:53"
+}

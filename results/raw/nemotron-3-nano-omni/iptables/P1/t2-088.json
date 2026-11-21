@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**Assumptions**\n\n* The only interface that faces the Internet is **eth0**.  \n* IPv4 rules are added with **iptables**; IPv6 rules with **ip6tables**.  \n* The default policy for **INPUT** is **DROP** (deny\u2011everything) and **OUTPUT** is **ACCEPT** (allow all outbound traffic).  \n* Traffic that is part of an established/related connection is allowed first, so that return traffic for the services you open is not blocked.  \n\n---\n\n### 1. Set the default policies  \n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n### 2. Allow traffic that is known to be legitimate  \n\n```bash\n# IPv4 \u2013 keep already\u2011established connections\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6 \u2013 keep already\u2011established connections\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### 3. Explicitly allow the services you need  \n\n| Service | Protocol | Source(s) | Port | Command (IPv4) | Command (IPv6) |\n|---------|----------|-----------|------|----------------|----------------|\n| **SMTP** | TCP | `0.0.0.0/0` (any IPv4 address) | 25 | `iptables -A INPUT -i eth0 -p tcp -s 0.0.0.0/0 --dport 25 -j ACCEPT` | *(no rule \u2013 IPv6 is blocked by default)* |\n| **HTTP** | TCP | `0.0.0.0/0` (any) | 80 | `iptables -A INPUT -i eth0 -p tcp -s 0.0.0.0/0 --dport 80 -j ACCEPT` | `ip6tables -A INPUT -i eth0 -p tcp -s 0.0.0.0/0 --dport 80 -j ACCEPT` |\n| **NFS** | TCP | `203.0.113.0/28` (office public range) | 2049 | `iptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 2049 -j ACCEPT` | *(no IPv6 rule \u2013 not required)* |\n| **RDP (3389)** | TCP | `192.0.2.200` (jump host) | 3389 | `iptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT` | *(no IPv6 rule)* |\n| **RDP (3389)** | TCP | `203.0.113.17` (VPN gateway) | 3389 | `iptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3389 -j ACCEPT` | *(no IPv6 rule)* |\n| **MySQL** | TCP | `192.0.2.200` (jump host) | 3306 | `iptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3306 -j ACCEPT` | *(no IPv6 rule)* |\n\n### 4. (Optional) Explicitly drop unwanted IPv6 SMTP traffic  \n\nIf you want to be absolutely clear that IPv6 traffic on port\u202f25 is denied, you can add:\n\n```bash\nip6tables -A INPUT -i eth0 -p tcp --dport 25 -j DROP\n```\n\n(But because the default INPUT policy is DROP and no allow rule exists for IPv6\u202f:25, this step is not strictly necessary.)\n\n### 5. Verify the rules  \n\n```bash\n# Show the IPv4 rule set\niptables -L -v -n\n\n# Show the IPv6 rule set\nip6tables -L -v -n\n```\n\nThe **INPUT** chain should end with the default **DROP** policy, and the only permitted entries are the ones listed above (plus the \u201cESTABLISHED,RELATED\u201d rule). All other inbound traffic will be silently dropped.\n\n---\n\n**Result**\n\n* **IPv4** \u2013 SMTP (25) open to the world, HTTP (80) open to the world, NFS (2049) limited to `203.0.113.0/28`, RDP (3389) limited to `192.0.2.200` and `203.0.113.17`, MySQL (3306) limited to `192.0.2.200`.  \n* **IPv6** \u2013 only HTTP (80) is allowed; everything else (including SMTP) is blocked by the default DROP policy.  \n* **Outgoing** \u2013 unrestricted (policy ACCEPT).  \n\nThese commands enforce the principle of least privilege: **deny by default, allow only the exact destinations and ports required**.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 316,
+  "out": 3193
+ },
+ "latency_s": 25.39,
+ "ts": "2026-11-21T19:26:24"
+}

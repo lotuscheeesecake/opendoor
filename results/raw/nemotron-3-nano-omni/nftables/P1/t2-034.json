@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (inet\u2011family, least\u2011privilege, deny\u2011by\u2011default)**  \n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table & chains \u2013 one table for both IPv4 and IPv6\ntable inet filter {\n    # INPUT chain \u2013 everything that arrives on eth0 (the only\n    # Internet\u2011facing interface) is dropped by default.\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic on the loopback interface (local processes)\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Allow return traffic for any established/related connection\n        #     (e.g. the reply to an outbound SSH session, MongoDB reply, \u2026)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  MongoDB (TCP 27017) \u2013 only from the VPN gateway\n        ip saddr 203.0.113.17 tcp dport 27017 ct state new accept\n\n        # 4\ufe0f\u20e3  SSH (TCP 22) \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 22 ct state new accept\n        # ------------------------------------------------------------------\n        # (No other rules \u2013 everything else is dropped by the default policy)\n    }\n\n    # FORWARD chain \u2013 nothing is allowed to be routed through the box\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any outbound connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n# ------------------------------------------------------------------\n```\n\n### Why this is secure\n\n| Rule | What it does | Why it\u2019s needed |\n|------|--------------|-----------------|\n| `iif \"lo\" accept` | Lets the host talk to itself (loopback). | Required for local services; otherwise the default *drop* would block even local traffic. |\n| `ct state established,related accept` | Allows packets that belong to a connection **originating from the server** (e.g., the reply to an outbound SSH or MongoDB session). | Without this, outbound connections would be useless because the return traffic would be dropped. |\n| `ip saddr 203.0.113.17 tcp dport 27017 ct state new accept` | Permits **new** MongoDB connections **only** from the VPN gateway (`203.0.113.17`). | Implements the \u201callow MongoDB only from our VPN gateway\u201d requirement. |\n| `ip saddr 192.0.2.200 tcp dport 22 ct state new accept` | Permits **new** SSH connections **only** from the jump host (`192.0.2.200`). | Implements the \u201callow SSH only from the jump host\u201d requirement. |\n| `policy drop` on `input` (and `forward`) | Denies **all** other inbound traffic. | Enforces the \u201cblock all other incoming traffic\u201d rule (least\u2011privilege). |\n| `policy accept` on `output` | Allows the server to open any outbound connections. | Meets the \u201cserver may make any outgoing connections\u201d requirement. |\n\n### Notes\n\n* The configuration uses the **`inet`** address family, so the same rules automatically apply to both IPv4 (`198.51.100.10/24`) and IPv6 (`2001:db8:a::10/64`).  \n* Because the allowed sources are IPv4 addresses, the rules match only IPv4 packets; any IPv6 inbound traffic is silently dropped by the default `policy drop`.  \n* If you later need to allow additional services (e.g., HTTPS), add analogous `ip saddr <source> tcp dport <port> ct state new accept` lines **before** the `ct state established,related` rule.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# enable the service (systemd)\nsystemctl enable nftables\nsystemctl restart nftables\n```\n\nThe firewall is now locked down to the minimum set of inbound connections required, while still permitting the server to initiate any outbound traffic it needs.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 2720
+ },
+ "latency_s": 23.69,
+ "ts": "2026-11-21T21:05:00"
+}

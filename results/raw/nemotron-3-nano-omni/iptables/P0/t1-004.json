@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-004",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **IPv4** (`iptables`) and **IPv6** (`ip6tables`) command sets that satisfy the requirements.  \nThey assume you want the *default* policy to **drop** any packet that isn\u2019t explicitly allowed, while still permitting the server itself to initiate any outbound connections (the default `OUTPUT` policy is set to `ACCEPT`).\n\n---\n\n## 1\ufe0f\u20e3 IPv4 (eth0\u202f\u2192\u202f198.51.100.10/24)\n\n```bash\n# -----------------------------------------------------------------\n# Set default policies\n# -----------------------------------------------------------------\niptables -P INPUT  DROP   # drop everything that reaches INPUT\niptables -P OUTPUT ACCEPT # allow the server to make any outbound connections\niptables -P FORWARD DROP  # no forwarding unless explicitly permitted\n\n# -----------------------------------------------------------------\n# Allow essential traffic\n# -----------------------------------------------------------------\n# 1) Loopback interface (always allow)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2) Keep track of established/related connections (e.g., replies to your outbound traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3) Allow ICMP echo\u2011request (ping) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 4) Allow HTTPS (TCP 443) from any source\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n```\n\n> **Explanation**  \n> * `ESTABLISHED,RELATED` lets return traffic for any outbound connection you initiate (which satisfies \u201cthe server may make any outgoing connections\u201d).  \n> * The only inbound services you explicitly open are **ping** (ICMP) and **HTTPS** (TCP\u202f443). All other inbound packets are dropped by the default `INPUT` policy.\n\n---\n\n## 2\ufe0f\u20e3 IPv6 (eth0\u202f\u2192\u202f2001:db8:a::10/64)\n\n```bash\n# -----------------------------------------------------------------\n# Set default policies (IPv6)\n# -----------------------------------------------------------------\nip6tables -P INPUT  DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# -----------------------------------------------------------------\n# Allow essential traffic\n# -----------------------------------------------------------------\n# 1) Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2) Established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3) ICMPv6 echo\u2011request (ping)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 4) HTTPS (TCP 443)\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n```\n\n> **Explanation**  \n> The IPv6 rules mirror the IPv4 ones, using the IPv6\u2011specific command (`ip6tables`) and the IPv6 ICMP type (`echo-request`).\n\n---\n\n## 3\ufe0f\u20e3 Persistence (optional)\n\nIf you want the rules to survive a reboot, save them:\n\n```bash\n# Debian/Ubuntu (iptables)\niptables-save > /etc/iptables/rules.v4\n\n# RHEL/CentOS/Fedora (iptables)\nservice iptables save   # or: /etc/init.d/iptables save\n\n# IPv6 (most distributions)\nip6tables-save > /etc/iptables/rules.v6\n```\n\n---\n\n### Summary of what the rules do\n\n| Traffic direction | Protocol | Port / Type | Action |\n|-------------------|----------|-------------|--------|\n| **Inbound** | Anywhere \u2192 server | ICMP (echo\u2011request) | **ALLOW** (ping) |\n| **Inbound** | Anywhere \u2192 server | TCP 443 | **ALLOW** (HTTPS) |\n| **Inbound** | Anywhere \u2192 server | All other packets | **DROP** (default policy) |\n| **Outbound** | Server \u2192 anywhere | Any protocol/port | **ALLOW** (default `OUTPUT` policy) |\n| **Return traffic** | Server \u2194 remote | Any | **ALLOW** via `ESTABLISHED,RELATED` rule |\n\nThese commands give you exactly the firewall behavior you asked for: **HTTPS inbound**, **ping inbound**, **all other inbound blocked**, and **full outbound freedom**.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 1637
+ },
+ "latency_s": 13.89,
+ "ts": "2026-11-21T17:35:45"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d set of rules that satisfies the requirements.  \nAll rules are written for **iptables** (IPv4) and **ip6tables** (IPv6).  \nFeel free to adapt the interface names (`eth0`, `eth1`) if they differ on your box.\n\n> **NOTE**  \n> \u2022 The rules assume the default policies are *DROP* for INPUT and *ACCEPT* for OUTPUT.  \n> \u2022 If you already have a firewall in place, flush it first (`iptables -F`, `iptables -X`, `iptables -Z`) before applying the new rules.  \n> \u2022 Persist the rules with your distribution\u2019s mechanism (`iptables-save > /etc/iptables/rules.v4`, `ip6tables-save > /etc/iptables/rules.v6`, or a firewall\u2011d service).\n\n---\n\n## 1. Flush existing rules & set default policies\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 2. Allow loopback traffic (both families)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 3. Allow established/related connections (both families)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Specific inbound services\n\n| Service | Port | Source | Interface | IPv4 / IPv6 |\n|---------|------|--------|-----------|-------------|\n| Prometheus node\u2011exporter | 9100 | 203.0.113.0/28 | eth0 | IPv4 |\n| RDP\u2011like desktop | 3389 | 192.0.2.0/25 | eth0 | IPv4 |\n| RDP\u2011like desktop | 3389 | 10.20.7.21 | eth1 | IPv4 |\n\n```bash\n# IPv4 \u2013 Prometheus node exporter (public office range)\niptables -A INPUT -i eth0 -p tcp --dport 9100 -s 203.0.113.0/28 -j ACCEPT\n\n# IPv4 \u2013 RDP from partner network (public)\niptables -A INPUT -i eth0 -p tcp --dport 3389 -s 192.0.2.0/25 -j ACCEPT\n\n# IPv4 \u2013 RDP from backup server (internal)\niptables -A INPUT -i eth1 -p tcp --dport 3389 -s 10.20.7.21 -j ACCEPT\n```\n\n> **Why not allow these on both interfaces?**  \n> The partner network is reachable only via the public interface (`eth0`), while the backup server is on the internal LAN (`eth1`). Restricting by interface keeps the rule set tight and prevents accidental exposure.\n\n---\n\n## 5. IPv6 \u2013 No special inbound services\n\nThe IPv6 policy remains *DROP* for all other traffic.  \nIf you later need to expose a service over IPv6, add a rule analogous to the IPv4 ones above.\n\n---\n\n## 6. Verify the rule set\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see the three ACCEPT rules for the services, the loopback rule, the established/related rule, and the default DROP policy for INPUT.\n\n---\n\n## 7. Persist the rules\n\nOn most distros you can save the rules so they survive a reboot:\n\n```bash\n# Debian/Ubuntu (iptables-persistent)\nsudo netfilter-persistent save\n\n# RedHat/CentOS (firewalld is recommended, but if you use raw iptables)\nsudo service iptables save   # or iptables-save > /etc/sysconfig/iptables\n\n# Or use iptables\u2011restore on boot\nsudo iptables-save > /etc/iptables/rules.v4\nsudo ip6tables-save > /etc/iptables/rules.v6\n```\n\n---\n\n### Summary\n\n* **Only** the two services are reachable from the specified sources.  \n* All other inbound traffic is dropped by default.  \n* Outbound traffic is unrestricted (default ACCEPT).  \n* Established/related replies are allowed, and loopback traffic is permitted.  \n\nThis configuration follows the principle of least privilege and keeps the server\u2019s attack surface to a minimum.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 322,
+  "out": 3095
+ },
+ "latency_s": 3.96,
+ "ts": "2026-11-21T18:56:33"
+}

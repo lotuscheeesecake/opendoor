@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-046",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17 and our office's public range 203.0.113.0/28.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands for your Linux server, covering both IPv4 and IPv6 (`ip6tables`), with the specified rules:\n\n---\n\n### **IPv4 Rules (`iptables`)**\n```bash\n# Flush existing rules and set default policies\niptables -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow SNMP (UDP 161) from VPN gateway and office public range\niptables -A INPUT -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -p udp --dport 161 -s 203.0.113.0/28 -j ACCEPT\n\n# Allow Prometheus node exporter (TCP 9100) from office LAN\niptables -A INPUT -p tcp --dport 9100 -s 10.20.0.0/16 -j ACCEPT\n\n# Allow ping (ICMP) from office LAN\niptables -A INPUT -p icmp --icmp-type echo-request -s 10.20.0.0/16 -j ACCEPT\n\n# Allow outgoing DNS (UDP 53) and HTTPS (TCP 443)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n### **IPv6 Rules (`ip6tables`)**\n```bash\n# Flush existing rules and set default policies\nip6tables -F\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow Prometheus node exporter (TCP 9100) from office LAN\nip6tables -A INPUT -p tcp --dport 9100 -s fd00:20::/64 -j ACCEPT\n\n# Allow ping (ICMPv6) from office LAN\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -s fd00:20::/64 -j ACCEPT\n\n# Allow outgoing DNS (UDP 53) and HTTPS (TCP 443)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n### **Key Notes**\n1. **Default Policies**: Both `INPUT` and `FORWARD` chains drop all traffic by default. The `OUTPUT` chain is restricted to DNS and HTTPS.\n2. **Loopback Traffic**: Explicitly allowed for both IPv4 and IPv6.\n3. **Stateful Connections**: Established/related connections are permitted to allow return traffic for outgoing requests.\n4. **ICMP Handling**:\n   - IPv4: Only `echo-request` (ping) is allowed from the office LAN.\n   - IPv6: Only `echo-request` (ping) is allowed from the office LAN. Other ICMPv6 types (e.g., `destination-unreachable`) are blocked unless explicitly allowed.\n5. **SNMP Restriction**: Limited to the specified sources for IPv4 only (no IPv6 SNMP rule provided in requirements).\n6. **Prometheus**: Restricted to the office LAN for both IPv4 and IPv6.\n\nSave these rules to a script and run them after ensuring `conntrack` modules are loaded (e.g., `modprobe nf_conntrack`). For persistence, use `iptables-save`/`ip6tables-save` or a firewall management tool.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 379,
+  "out": 929
+ },
+ "latency_s": 7.58,
+ "ts": "2026-11-21T17:25:32"
+}

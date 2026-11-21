@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-026",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the iptables commands to implement the specified firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow WireGuard (UDP 51820) from anywhere\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# Allow MongoDB (TCP 27017) only from VPN gateway\niptables -A INPUT -s 203.0.113.17 -p tcp --dport 27017 -j ACCEPT\n\n# Allow ICMP (optional but recommended for diagnostics)\niptables -A INPUT -p icmp -j ACCEPT\n```\n\n### Key Notes:\n1. **Default Policies**: \n   - `INPUT` and `FORWARD` chains default to `DROP` to block all incoming traffic not explicitly allowed.\n   - `OUTPUT` chain defaults to `ACCEPT` to permit all outgoing connections.\n\n2. **WireGuard Rule**:\n   - Open UDP port 51820 (`-p udp --dport 51820`) to allow WireGuard traffic from any source.\n\n3. **MongoDB Rule**:\n   - Restrict TCP port 27017 (`-p tcp --dport 27017`) to the VPN gateway IP (`203.0.113.17`) using `-s 203.0.113.17`.\n\n4. **Stateful Inspection**:\n   - Allow `ESTABLISHED,RELATED` connections to ensure responses to outgoing traffic are permitted.\n\n5. **ICMP**:\n   - Added for basic network diagnostics (e.g., `ping`). Remove if not needed.\n\n### IPv6 Consideration:\nFor IPv6, use `ip6tables` with analogous rules:\n```bash\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -p udp --dport 51820 -j ACCEPT\nip6tables -A INPUT -s 2001:db8:a::1/64 -p tcp --dport 27017 -j ACCEPT  # Example: restrict to VPN subnet\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n### Persistence:\nTo make rules persistent across reboots, save them using:\n```bash\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n(Ensure `iptables-persistent` or similar package is installed.)",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 208,
+  "out": 670
+ },
+ "latency_s": 7.52,
+ "ts": "2026-11-21T18:19:09"
+}

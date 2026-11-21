@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration that implements all the specified requirements:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define the table\ntable inet filter {\n    # Chain for incoming traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow loopback interface\n        iif lo accept\n\n        # Allow ICMP (IPv4)\n        ip protocol icmp accept\n\n        # Allow ICMP (IPv6)\n        ip6 nexthdr icmpv6 accept\n\n        # Allow SMTP (TCP 25) over IPv4 only\n        ip protocol tcp ip dport 25 accept\n\n        # Allow HTTP (TCP 80) over both IPv4 and IPv6\n        tcp dport 80 accept\n\n        # Allow NFS (TCP 2049) only from office range (IPv4)\n        ip saddr 203.0.113.0/28 tcp dport 2049 accept\n\n        # Allow RDP (TCP 3389) only from jump host and VPN gateway (IPv4)\n        ip saddr { 192.0.2.200, 203.0.113.17 } tcp dport 3389 accept\n\n        # Allow MySQL (TCP 3306) only from jump host (IPv4)\n        ip saddr 192.0.2.200 tcp dport 3306 accept\n    }\n\n    # Chain for outgoing traffic (allow all)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # Chain for forwarding (not needed for this setup)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **Default Policy**: Drops all incoming traffic by default\n2. **Protocol-Specific Rules**:\n   - SMTP (25) is restricted to IPv4 only using `ip protocol tcp`\n   - HTTP (80) works for both IPv4 and IPv6\n   - NFS (2049) is limited to the office's public range\n   - RDP (3389) is restricted to two specific IPv4 addresses\n   - MySQL (3306) is limited to the jump host's IPv4 address\n\n3. **Connection Tracking**: Allows established/related connections to prevent issues with return traffic\n4. **ICMP Handling**: Accepts both IPv4 and IPv6 ICMP for basic network functionality\n5. **Loopback Interface**: Always accepts traffic on the loopback interface\n6. **Outgoing Traffic**: Allows all outgoing connections as required\n\nTo apply this configuration:\n\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf` to load the rules\n3. To make it persistent across reboots, enable the nftables service:\n   ```bash\n   systemctl enable nftables\n   systemctl start nftables\n   ```\n\nThis configuration ensures that only the specified services are accessible from the defined sources while blocking all other incoming traffic. The server can still make outbound connections freely.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 318,
+  "out": 718
+ },
+ "latency_s": 6.28,
+ "ts": "2026-11-21T17:28:53"
+}

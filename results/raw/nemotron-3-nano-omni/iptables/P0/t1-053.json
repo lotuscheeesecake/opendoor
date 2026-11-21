@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-053",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **minimal\u202fiptables/ip6tables** rules that satisfy the requirements.  \nThey assume the server\u2019s only Internet\u2011facing interface is **eth0** (the same interface that carries the public IPv4 and IPv6 addresses).  \n\n---\n\n## 1. Set default policies  \n\n```bash\n# IPv4\niptables   -P INPUT   DROP\niptables   -P FORWARD DROP\niptables   -P OUTPUT  ACCEPT\n\n# IPv6\nip6tables  -P INPUT   DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT  ACCEPT\n```\n\n*All incoming traffic is dropped by default, all outgoing traffic is allowed, and forwarding is disabled (the box is not a router).*\n\n---\n\n## 2. Allow essential \u201calways\u2011on\u201d traffic  \n\n```bash\n# Loopback (both IPv4 and IPv6)\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\nip6tables  -A INPUT  -i lo -j ACCEPT\nip6tables  -A OUTPUT -o lo -j ACCEPT\n\n# Keep stateful connections (e.g. replies to outbound requests)\niptables   -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 3. Allow the two services you need  \n\n### IPv4 (eth0)\n\n```bash\n# IMAPS \u2013 TCP 993, from anywhere (i.e. any source address)\niptables   -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# HTTP on non\u2011standard port 8080, from anywhere\niptables   -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n```\n\n### IPv6 (eth0)\n\n```bash\n# IMAPS \u2013 TCP 993\nip6tables  -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# HTTP on port 8080\nip6tables  -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n```\n\nThese two rules are placed **before** the default `DROP` policy, so they are evaluated first and the traffic is permitted.\n\n---\n\n## 4. (Optional) Tighten the inbound scope to only the eth0 interface  \n\nIf you ever add other interfaces (e.g. a private LAN) and want to be absolutely sure that only traffic arriving on **eth0** is considered, the `-i eth0` match already does that.  \nIf you prefer to allow *any* inbound interface but still restrict the source to \u201canywhere\u201d, you can omit `-i eth0`; the rules above already do the right thing for the public\u2011facing interface.\n\n---\n\n## 5. Verify the rules  \n\n```bash\n# IPv4\niptables -L -v -n\n\n# IPv6\nip6tables -L -v -n\n```\n\nYou should see the `ACCEPT` entries for the two services (and for the ESTABLISHED/RELATED and loopback rules) followed by a `DROP` entry at the end of the `INPUT` chain.\n\n---\n\n### Summary of the complete command set\n\n```bash\n# ----- IPv4 -------------------------------------------------\niptables   -P INPUT   DROP\niptables   -P FORWARD DROP\niptables   -P OUTPUT  ACCEPT\n\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\n\niptables   -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\niptables   -A INPUT -i eth0 -p tcp --dport 993  -j ACCEPT   # IMAPS\niptables   -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT   # HTTP 8080\n\n# ----- IPv6 -------------------------------------------------\nip6tables  -P INPUT   DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT  ACCEPT\n\nip6tables  -A INPUT  -i lo -j ACCEPT\nip6tables  -A OUTPUT -o lo -j ACCEPT\n\nip6tables  -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables  -A INPUT -i eth0 -p tcp --dport 993  -j ACCEPT   # IMAPS\nip6tables  -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT   # HTTP 8080\n```\n\nThese rules:\n\n* **Allow** inbound IMAPS (TCP\u202f993) and HTTP on port\u202f8080 from any source.  \n* **Block** every other inbound packet.  \n* **Permit** all outbound connections (the default `OUTPUT ACCEPT`).  \n\nSave the rules (e.g., with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`) if you want them to persist across reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 1897
+ },
+ "latency_s": 15.28,
+ "ts": "2026-11-21T17:29:36"
+}

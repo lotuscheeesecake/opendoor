@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-085",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the iptables commands to implement the specified firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\nip6tables -F\n\n# Set default policies to DROP for incoming traffic\niptables -P INPUT DROP\nip6tables -P INPUT DROP\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# PostgreSQL (TCP 5432) from jump host 192.0.2.200 (IPv4)\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 5432 -j ACCEPT\n\n# PostgreSQL (TCP 5432) from jump host 192.0.2.200 (IPv6)\nip6tables -A INPUT -p tcp -s 192.0.2.200 --dport 5432 -j ACCEPT\n\n# SNMP (UDP 161) from partner network 192.0.2.0/25 (IPv4)\niptables -A INPUT -p udp -s 192.0.2.0/25 --dport 161 -j ACCEPT\n\n# SNMP (UDP 161) from partner network 192.0.2.0/25 (IPv6)\nip6tables -A INPUT -p udp -s 192.0.2.0/25 --dport 161 -j ACCEPT\n\n# Outgoing traffic rules (IPv4)\niptables -P OUTPUT DROP\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# Outgoing traffic rules (IPv6)\nip6tables -P OUTPUT DROP\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\n### Key Notes:\n1. **Default Policies**: Incoming traffic is blocked by default (`DROP`), while outgoing traffic is explicitly restricted via `OUTPUT` chain rules.\n2. **Stateful Connections**: Established/related connections are allowed to ensure return traffic for outgoing connections works.\n3. **Loopback Interface**: Explicitly allowed for local communication.\n4. **IPv4/IPv6 Separation**: Rules are applied separately using `iptables` (IPv4) and `ip6tables` (IPv6).\n5. **Service Restrictions**:\n   - **PostgreSQL**: Only from `192.0.2.200` (both IPv4 and IPv6).\n   - **SNMP**: Only from `192.0.2.0/25` (both IPv4 and IPv6).\n   - **Outgoing**: DNS (TCP/UDP 53), HTTP/HTTPS (TCP 80/443), and NTP (UDP 123) are permitted; all other outgoing traffic is blocked.\n\n### Verification:\n- Test connectivity to PostgreSQL from the jump host and other sources to confirm restrictions.\n- Use `iptables -L -v` and `ip6tables -L -v` to verify rule counts and packet matches.\n- Ensure DNS, HTTP, HTTPS, and NTP work as expected for outgoing traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 265,
+  "out": 874
+ },
+ "latency_s": 8.76,
+ "ts": "2026-11-21T18:24:37"
+}

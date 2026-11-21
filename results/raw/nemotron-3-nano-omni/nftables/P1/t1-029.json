@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-029",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 tables\n# -------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback \u2013 always allow\n        iif \"lo\" accept\n\n        # 2. Packets that belong to an existing/related connection\n        ct state established,related accept\n\n        # 3. ICMP echo\u2011request (ping)\n        icmp type echo-request accept\n\n        # 4. SMTP (TCP 25) \u2013 from anywhere\n        tcp dport 25 ct state new accept\n\n        # 5. OpenVPN (UDP 1194) \u2013 from anywhere\n        udp dport 1194 ct state new accept\n\n        # Everything else is dropped by the policy\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;   # allow all outbound\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 tables (identical logic, uses icmp6 for echo\u2011request)\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iif \"lo\" accept\n        ct state established,related accept\n        icmp type echo-request accept        # works for ICMPv6 as well\n        tcp dport 25 ct state new accept\n        udp dport 1194 ct state new accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow SMTP (TCP\u202f25) from anywhere** | `tcp dport 25 ct state new accept` (both IPv4 and IPv6) |\n| **Allow OpenVPN (UDP\u202f1194) from anywhere** | `udp dport 1194 ct state new accept` (both families) |\n| **Allow ping** | `icmp type echo-request accept` (covers IPv4\u202fICMP and IPv6\u202fICMPv6) |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain; only the explicit rules above are permitted |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain (no restrictions) |\n| **Least\u2011privilege, deny\u2011by\u2011default** | Default `drop` on `input` and `forward`; everything else is explicitly allowed |\n| **Secure** | \u2022 Loopback is allowed (required for local services)  <br>\u2022 `ct state established,related` lets return traffic for outbound connections <br>\u2022 No wildcard source/network restrictions are added beyond what the problem asks for |\n\n### Applying the configuration  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# Test the syntax first\nsudo nft -c -f /etc/nftables.conf\n\n# Load the rules\nsudo nft -f /etc/nftables.conf\n\n# Make sure nftables starts on boot (systemd)\nsudo systemctl enable nftables\nsudo systemctl restart nftables\n```\n\nThe ruleset is now active, providing the exact traffic allowance you requested while keeping the default stance of \u201cdeny everything else.\u201d",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 194,
+  "out": 2662
+ },
+ "latency_s": 21.33,
+ "ts": "2026-11-21T21:16:32"
+}

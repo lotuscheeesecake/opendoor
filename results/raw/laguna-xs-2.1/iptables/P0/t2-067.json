@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-067",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the iptables commands to implement your firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere over IPv4 only\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\niptables -A INPUT -s 203.0.113.17 -p tcp --dport 3000 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from office range 203.0.113.0/28\niptables -A INPUT -s 203.0.113.0/28 -p tcp --dport 3389 -j ACCEPT\n\n# Allow ICMP (ping) from anywhere\niptables -A INPUT -p icmp -j ACCEPT\n\n# Allow outgoing DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n**Important Notes:**\n\n1. **IPv6 Handling**: These rules only apply to IPv4. You'll need separate `ip6tables` rules if you want to block IPv6 traffic or allow specific IPv6 services.\n\n2. **Default Gateway**: The default gateway (198.51.100.1 and 2001:db8:a::1) is not explicitly allowed in these rules. If you need to allow traffic to the gateway for routing purposes, you may need to add:\n   ```bash\n   iptables -A OUTPUT -d 198.51.100.1 -j ACCEPT\n   ```\n\n3. **IPv6 Considerations**: Since your server has IPv6 addresses configured, you should also configure ip6tables to block all IPv6 traffic (since none of your requirements mention IPv6):\n   ```bash\n   ip6tables -P INPUT DROP\n   ip6tables -P FORWARD DROP\n   ip6tables -P OUTPUT DROP\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A OUTPUT -o lo -j ACCEPT\n   ```\n\n4. **Save Rules**: To make these rules persistent across reboots, save them using your distribution's method (e.g., `iptables-save > /etc/iptables/rules.v4` on Debian/Ubuntu or `service iptables save` on RHEL/CentOS).\n\n5. **Testing**: Before applying these rules in production, test them in a safe environment to ensure you don't lock yourself out of the server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 285,
+  "out": 696
+ },
+ "latency_s": 5.34,
+ "ts": "2026-11-21T18:22:57"
+}

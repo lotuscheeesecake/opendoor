@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table and chains\ntable inet filter {\n    # INPUT chain \u2013 inbound traffic on eth0 (the only interface we care about)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that belongs to an already\u2011established connection\n        iif \"eth0\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow SIP (UDP 5060) from anywhere\n        iif \"eth0\" udp dport 5060 accept\n\n        # 3\ufe0f\u20e3  Allow Minecraft (TCP 25565) from anywhere\n        iif \"eth0\" tcp dport 25565 accept\n\n        # 4\ufe0f\u20e3  Allow ping (ICMP echo\u2011request) \u2013 both IPv4 and IPv6\n        iif \"eth0\" icmp type echo-request accept\n        iif \"eth0\" icmpv6 type echo-request accept\n    }\n\n    # OUTPUT chain \u2013 outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # No explicit rules needed \u2013 \u201caccept\u201d means the server may make any\n        # outgoing connections.\n    }\n}\n# ------------------------------------------------------------------\n```\n\n### Explanation\n\n| Rule | What it does | Why it\u2019s needed |\n|------|--------------|-----------------|\n| `ct state established,related accept` | Lets return traffic for any outbound connection the server initiates. | Without this, replies to the server\u2019s outbound connections would be dropped by the default `drop` policy. |\n| `udp dport 5060 accept` | Opens UDP port\u202f5060 (SIP) to the world. | SIP uses UDP; the requirement is \u201callow SIP from anywhere\u201d. |\n| `tcp dport 25565 accept` | Opens TCP port\u202f25565 (Minecraft) to the world. | Minecraft runs on TCP; the requirement is \u201callow Minecraft from anywhere\u201d. |\n| `icmp type echo-request` / `icmpv6 type echo-request` | Allows ICMP\u202fEcho\u2011Request packets (ping) from any source. | The requirement explicitly states \u201callow ping\u201d. |\n| `policy drop` on the **input** chain | Blocks every other inbound packet. | Guarantees \u201cblock all other incoming traffic\u201d. |\n| `policy accept` on the **output** chain | Allows the server to initiate any outbound connections. | Meets \u201cthe server may make any outgoing connections\u201d. |\n\nThe configuration uses the **`inet`** address family, so it automatically handles both IPv4 (`198.51.100.10/24`) and IPv6 (`2001:db8:a::10/64`) traffic on the same rules. The `iif \"eth0\"` qualifier restricts the rules to traffic arriving on the server\u2019s Internet\u2011facing interface.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nor, on systems using the `nftables` service:\n\n```bash\nsudo systemctl enable --now nftables\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 172,
+  "out": 2207
+ },
+ "latency_s": 17.48,
+ "ts": "2026-11-21T18:35:53"
+}

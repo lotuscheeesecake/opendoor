@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-012",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Table & chains\n# -------------------------------------------------\ntable inet filter {\n    # INPUT \u2013 inbound traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback \u2013 always allow\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Keep state of outbound connections (return traffic)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Ping (ICMP echo\u2011request) \u2013 allow from anywhere\n        meta l4proto icmp icmp type echo-request accept\n\n        # 4\ufe0f\u20e3  HTTPS (TCP 443) \u2013 allow from anywhere\n        tcp dport 443 accept\n\n        # 5\ufe0f\u20e3  MQTT over TLS (TCP 8883) \u2013 allow from anywhere\n        tcp dport 8883 accept\n    }\n\n    # OUTPUT \u2013 outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # No restrictions \u2013 server may initiate any outbound connections\n    }\n\n    # FORWARD \u2013 traffic passing through the box\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | nftables rule(s) |\n|-------------|------------------|\n| **Allow HTTPS (TCP\u202f443) from anywhere** | `tcp dport 443 accept` |\n| **Allow MQTT over TLS (TCP\u202f8883) from anywhere** | `tcp dport 8883 accept` |\n| **Allow ping** | `meta l4proto icmp icmp type echo-request accept` (covers both IPv4 and IPv6) |\n| **Block all other inbound traffic** | Default `policy drop` on the `input` chain; only the explicit accepts above are permitted |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain (no restrictive rules) |\n\n### Loading the configuration  \n\nSave the snippet to a file, e.g. `/etc/nftables.conf`, then load it:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nTo make the rules persistent across reboots, ensure your distribution\u2019s nftables service is enabled (e.g., `systemctl enable nftables` on most modern Linux distributions).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 1979
+ },
+ "latency_s": 19.55,
+ "ts": "2026-11-21T19:00:53"
+}

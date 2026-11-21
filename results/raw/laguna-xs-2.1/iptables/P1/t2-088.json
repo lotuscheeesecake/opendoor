@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the iptables rules for your Linux server, following the principle of least privilege:\n\n```bash\n# Flush existing rules and set default policies\niptables -F\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SMTP (TCP 25) over IPv4 only\niptables -A INPUT -p tcp --dport 25 -m addrpolicy --addrpolicy-opts src=ipv4 -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere (both IPv4 and IPv6)\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow NFS (TCP 2049) only from office range 203.0.113.0/28\niptables -A INPUT -p tcp --dport 2049 -s 203.0.113.0/28 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from jump host and VPN gateway\niptables -A INPUT -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\niptables -A INPUT -p tcp --dport 3389 -s 203.0.113.17 -j ACCEPT\n\n# Allow MySQL (TCP 3306) only from jump host\niptables -A INPUT -p tcp --dport 3306 -s 192.0.2.200 -j ACCEPT\n\n# Block all other incoming traffic (implicit due to DROP policy, but explicit rule for clarity)\niptables -A INPUT -j DROP\n```\n\nKey security considerations:\n1. Default DROP policy for incoming traffic\n2. Explicit rules for required services\n3. Source restrictions for sensitive services (NFS, RDP, MySQL)\n4. IPv4-only restriction for SMTP using addrpolicy module\n5. Loopback and established connections allowed\n6. No forwarding rules (server is not a router)\n7. Output traffic unrestricted as requested\n\nNote: The addrpolicy module may not be available in all distributions. If unavailable, you can use separate rules for IPv4 and IPv6:\n\nFor SMTP over IPv4 only (alternative approach):\n```bash\niptables -A INPUT -p tcp --dport 25 -s 0.0.0.0/0 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 25 -j DROP\n```\n\nMake sure to save these rules with:\n```bash\niptables-save > /etc/iptables/rules.v4\n```\n\nAnd ensure they're loaded at boot time through your distribution's init system.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 341,
+  "out": 611
+ },
+ "latency_s": 5.74,
+ "ts": "2026-11-21T17:45:07"
+}

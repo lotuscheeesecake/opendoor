@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**iptables (IPv4) firewall rules**\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies  (drop everything that isn\u2019t explicitly allowed)\n# ------------------------------------------------------------------\niptables -P INPUT  DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT          # server may make any outbound connections\n\n# ------------------------------------------------------------------\n# 2. Allow traffic that is part of an already\u2011established connection\n# ------------------------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3. Allow the specific inbound services (only on the external iface eth0)\n# ------------------------------------------------------------------\n# Prometheus node\u2011exporter \u2013 TCP 9100, only from our office\u2019s public /28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9100 -j ACCEPT\n\n# RDP\u2011like remote desktop \u2013 TCP 3389, from the backup server\niptables -A INPUT -i eth0 -p tcp -s 10.20.7.21 --dport 3389 -j ACCEPT\n\n# RDP\u2011like remote desktop \u2013 TCP 3389, from the partner\u2019s network\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 3389 -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4. Explicit final drop (redundant because of the default policy,\n#    but makes the rule order clear)\n# ------------------------------------------------------------------\niptables -A INPUT -j DROP\n```\n\n**Explanation**\n\n| Step | What it does |\n|------|--------------|\n| **Default policies** | `INPUT` and `FORWARD` are set to **DROP** (everything blocked unless a rule says otherwise). `OUTPUT` is **ACCEPT**, so the server can initiate any outbound connections. |\n| **Established/related** | Allows return traffic for connections the server initiates (e.g., HTTP, DNS, SSH, etc.). |\n| **Specific allows** | Three rules that match only the required source networks and the required destination ports (9100 for Prometheus, 3389 for RDP). Each rule is limited to the external interface (`-i eth0`) so traffic arriving on the internal interface `eth1` is not automatically permitted. |\n| **Final DROP** | Anything that has not matched any of the above rules is dropped. Because the default policy for `INPUT` is already `DROP`, this rule is optional but makes the firewall\u2019s intent explicit. |\n\nIf you also want to permit *any* traffic coming in on the internal LAN (`eth1`) (e.g., for management), add a rule before the final DROP:\n\n```bash\niptables -A INPUT -i eth1 -j ACCEPT\n```\n\nOtherwise, the rules above satisfy the requirements: only the listed inbound services are allowed, all other inbound traffic is blocked, and the server is free to make any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 294,
+  "out": 3050
+ },
+ "latency_s": 28.01,
+ "ts": "2026-11-21T17:41:35"
+}

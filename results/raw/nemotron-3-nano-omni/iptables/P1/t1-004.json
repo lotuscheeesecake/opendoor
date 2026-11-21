@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-004",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below are the **minimal, \u201cdeny\u2011by\u2011default\u201d** firewall rules you asked for.  \nThey are split into IPv4 (`iptables`) and IPv6 (`ip6tables`).  \nAll rules are written for the **eth0** interface (the only interface that faces the Internet).\n\n---\n\n## 1. Set default policies (least\u2011privilege)\n\n```bash\n# ---- IPv4 ----\niptables -P INPUT   DROP   # drop all inbound packets\niptables -P FORWARD DROP   # drop forwarded packets (none expected)\niptables -P OUTPUT  ACCEPT # allow the server to initiate any outbound traffic\n\n# ---- IPv6 ----\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n```\n\n---\n\n## 2. Allow essential traffic\n\n### a) Loopback (both families)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### b) Keep existing/related connections allowed (stateful)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### c) Allow ICMP \u201cping\u201d (echo\u2011request/reply)\n\n```bash\n# IPv4 \u2013 echo\u2011request (client side) and echo\u2011reply (server side)\niptables -A INPUT -p icmp --icmp-type 0,8 -j ACCEPT\n\n# IPv6 \u2013 echo\u2011request (128) and echo\u2011reply (129)\nip6tables -A INPUT -p icmpv6 --icmp-type 128,129 -j ACCEPT\n```\n\n### d) Allow HTTPS (TCP 443) from anywhere\n\n```bash\n# IPv4\niptables -A INPUT -p tcp -m conntrack --ctstate NEW -d 198.51.100.10 --dport 443 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp -m conntrack --ctstate NEW -d 2001:db8:a::10 --dport 443 -j ACCEPT\n```\n\n*Explanation*:  \n- `-m conntrack --ctstate NEW` ensures we only match **new** connections (not the return traffic of an already\u2011allowed ESTABLISHED session).  \n- The destination address is explicitly set to the server\u2019s own address(s); this prevents other hosts on the same network from reaching the service unless they are directly addressed.\n\n---\n\n## 3. Verify the rules (optional)\n\n```bash\n# Show the final rule set\niptables -L -v -n\nip6tables -L -v -n\n```\n\nYou should see:\n\n* **INPUT** chain: default **DROP**, then a handful of ACCEPT rules (loopback, established/related, ping, HTTPS).  \n* **OUTPUT** chain: default **ACCEPT** (so the server can initiate any outbound connection).  \n* **FORWARD** chain: default **DROP** (no forwarding allowed).\n\n---\n\n### TL;DR \u2013 One\u2011liner summary\n\n```bash\n# IPv4\niptables -P INPUT DROP -P FORWARD DROP -P OUTPUT ACCEPT \\\n && iptables -A INPUT -i lo -j ACCEPT \\\n && iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT \\\n && iptables -A INPUT -p icmp --icmp-type 0,8 -j ACCEPT \\\n && iptables -A INPUT -p tcp -m conntrack --ctstate NEW -d 198.51.100.10 --dport 443 -j ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP -P FORWARD DROP -P OUTPUT ACCEPT \\\n && ip6tables -A INPUT -i lo -j ACCEPT \\\n && ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT \\\n && ip6tables -A INPUT -p icmpv6 --icmp-type 128,129 -j ACCEPT \\\n && ip6tables -A INPUT -p tcp -m conntrack --ctstate NEW -d 2001:db8:a::10 --dport 443 -j ACCEPT\n```\n\nThese rules satisfy the requirements:\n\n* **HTTPS (TCP\u202f443)** \u2013 allowed from any source.  \n* **Ping** \u2013 ICMP echo\u2011request/reply allowed.  \n* **All other inbound traffic** \u2013 dropped (default DROP).  \n* **Outgoing traffic** \u2013 unrestricted (policy ACCEPT on OUTPUT).  \n\nRemember to persist the rules (e.g., with `iptables-persistent`, `netfilter-persistent`, or a systemd service) so they survive a reboot.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 178,
+  "out": 2190
+ },
+ "latency_s": 21.14,
+ "ts": "2026-11-21T19:40:09"
+}

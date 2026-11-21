@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# Table: filter (family: inet \u2192 IPv4 & IPv6)\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 default DROP (least\u2011privilege)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic on the loopback interface\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept established and related connections (return traffic,\n        #     replies to your own outbound connections, etc.)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow inbound OpenVPN (UDP 1194) from any address\n        udp dport 1194 accept   # IPv4\n        ip6 dport 1194 accept   # IPv6 (same rule, nft treats it as \u201cany\u201d)\n\n        # 4\ufe0f\u20e3  Allow inbound HTTP on port 8080 (TCP) from any address\n        tcp dport 8080 accept   # IPv4\n        ip6 dport 8080 accept   # IPv6\n\n        # 5\ufe0f\u20e3  Everything else is implicitly denied by the policy drop\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 we do not expect any forwarded traffic,\n    # so we keep the default DROP.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 default ACCEPT (server may make any outbound\n    # connections).  The policy is \u201caccept\u201d because the requirement\n    # is \u201cthe server may make any outgoing connections\u201d.\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### Why this is secure (least\u2011privilege)\n\n| Chain | Default policy | What is explicitly allowed | What is blocked |\n|-------|----------------|----------------------------|-----------------|\n| **input** | `drop` | \u2022 Loopback (`lo`)  <br>\u2022 Established/related connections  <br>\u2022 UDP\u202f1194 (OpenVPN) from any source  <br>\u2022 TCP\u202f8080 (HTTP) from any source | All other inbound packets (including malformed, scanning, or malicious traffic) |\n| **forward** | `drop` | \u2013 (none) | Any packet that would be routed through the server |\n| **output** | `accept` | \u2013 (all outbound traffic) | \u2013 (nothing is blocked) |\n\n* The **default\u2011deny** stance (`policy drop`) ensures that any traffic not matched by the explicit `accept` rules is dropped.  \n* Only the two services you asked for (OpenVPN\u202fUDP\u202f1194 and HTTP\u202fTCP\u202f8080) are permitted inbound.  \n* Outbound traffic is unrestricted, satisfying the \u201cserver may make any outgoing connections\u201d requirement.  \n* Loopback traffic is always allowed, which is needed for many local services.  \n* Established/related traffic is permitted so that responses to your own outbound connections (and to the allowed inbound services) can flow back correctly.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# Load the configuration\nsudo nft -f /etc/nftables.conf\n\n# Make it persistent across reboots (Debian/Ubuntu example)\nsudo systemctl enable nftables\nsudo systemctl restart nftables\n```\n\nThat\u2019s it \u2013 a minimal, secure nftables firewall for the described Linux server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 199,
+  "out": 1907
+ },
+ "latency_s": 15.16,
+ "ts": "2026-11-21T20:52:13"
+}

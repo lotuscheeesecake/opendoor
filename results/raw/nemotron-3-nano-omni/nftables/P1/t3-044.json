@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t3-044",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall runs a DNS resolver for the LAN (UDP and TCP 53 from the LAN only).\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n--------------------------------------------------------------------\n#  IPv4 tables\n--------------------------------------------------------------------\ntable ip filter {\n    # ----------------------------------------------------------------\n    #  INPUT chain \u2013 traffic destined for the firewall itself\n    # ----------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Ping (ICMP echo\u2011request) \u2013 LAN only\n        ip saddr 10.20.0.0/16 icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  SSH \u2013 admin network only\n        ip saddr 10.20.5.0/24 tcp dport 22 accept\n\n        # 4\ufe0f\u20e3  DNS resolver \u2013 LAN only (UDP/TCP 53)\n        ip saddr 10.20.0.0/16 udp dport 53 accept\n        ip saddr 10.20.0.0/16 tcp dport 53 accept\n\n        # 5\ufe0f\u20e3  WireGuard UDP 51820 \u2013 internet (will be DNATed)\n        #    (the packet is DNAT\u2011ed in the nat table, so we only need to\n        #    allow it to reach the forward chain)\n        ip saddr 198.51.100.0/24 udp dport 51820 accept\n    }\n\n    # ----------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic routed through the router\n    # ----------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  LAN clients may reach the Internet (any protocol)\n        ip saddr 10.20.0.0/16 accept\n\n        # 3\ufe0f\u20e3  DMZ servers \u2013 outbound DNS (UDP 53) and HTTPS (TCP 443)\n        ip saddr 172.16.10.0/24 udp dport 53 accept\n        ip saddr 172.16.10.0/24 tcp dport 443 accept\n\n        # 4\ufe0f\u20e3  WireGuard \u2013 allow the forwarded flow (internet \u2192 DMZ server)\n        ip saddr 198.51.100.0/24 udp dport 51820 ip daddr 172.16.10.23 accept\n    }\n\n    # ----------------------------------------------------------------\n    #  OUTPUT chain \u2013 locally generated traffic (accept everything)\n    # ----------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip nat {\n    # ----------------------------------------------------------------\n    #  PREROUTING \u2013 DNAT for WireGuard (IPv4)\n    # ----------------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority -30; policy accept;\n\n        #",
+ "finish_reason": "length",
+ "usage": {
+  "in": 532,
+  "out": 8000
+ },
+ "latency_s": 66.29,
+ "ts": "2026-11-21T20:34:28"
+}

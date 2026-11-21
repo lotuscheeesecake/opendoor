@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-019",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration that meets your requirements:\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iif lo accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow ICMP (ping) from anywhere\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allow MySQL (TCP 3306) only from partner's network\n        ip saddr 192.0.2.0/25 tcp dport 3306 accept\n        ip6 saddr 2001:db8:a::/64 tcp dport 3306 accept\n\n        # Block all other incoming traffic (implicit via policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **Default Policy**: Input chain drops all traffic by default\n2. **Loopback**: Explicitly allows all loopback traffic\n3. **Stateful Inspection**: Accepts established/related connections\n4. **ICMP**: Allows both IPv4 and IPv6 ping\n5. **MySQL Access**:\n   - IPv4: Only from 192.0.2.0/25\n   - IPv6: Only from 2001:db8:a::/64 (partner's IPv6 network)\n6. **Outgoing Traffic**: Output chain allows all traffic by default\n7. **Forwarding**: Disabled (drops all forwarded traffic)\n\nTo apply this configuration:\n\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf` to apply\n3. Enable at boot with `systemctl enable nftables`\n\nNote: The IPv6 MySQL restriction assumes your partner's IPv6 network is 2001:db8:a::/64. If they have a different IPv6 allocation, you'll need to adjust that subnet accordingly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 200,
+  "out": 480
+ },
+ "latency_s": 4.31,
+ "ts": "2026-11-21T18:35:03"
+}

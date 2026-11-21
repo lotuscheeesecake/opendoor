@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-012",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  IPv4 \u2013 filter table\n# -------------------------------------------------\nnft add table ip   filter\nnft add chain ip   filter input  { type filter hook input  priority 0; policy drop; }\nnft add rule  ip   filter input iif \"lo\"      accept          # loopback\nnft add rule  ip   filter input ct state established,related accept   # allow return traffic\n\n# Elasticsearch (TCP 9200) \u2013 only from our VPN gateway\nnft add rule ip   filter input ip saddr 203.0.113.17 tcp dport 9200 accept\n\n# Redis (TCP 6379) \u2013 only from the jump host and the partner network\nnft add rule ip   filter input ip saddr 192.0.2.200 tcp dport 6379 accept\nnft add rule ip   filter input ip saddr 192.0.2.0/25  tcp dport 6379 accept\n\n# (everything else that reaches this chain is dropped by the policy)\n\nnft add chain ip   filter output { type filter hook output priority 0; policy accept; }\n\n# -------------------------------------------------\n#  IPv6 \u2013 filter table\n# -------------------------------------------------\nnft add table ip6  filter\nnft add chain ip6  filter input  { type filter hook input  priority 0; policy drop; }\nnft add rule ip6 filter input iif \"lo\"      accept          # loopback\nnft add rule ip6 filter input ct state established,related accept   # allow return traffic\n\n# (no explicit allow rules \u2013 any traffic that is not matched is dropped)\n# The server is free to open any outbound connections:\nnft add chain ip6  filter output { type filter hook output priority 0; policy accept; }\n```\n\n### Why this is \u201cleast\u2011privilege\u201d\n\n| Chain | Default policy | What is allowed | What is blocked |\n|-------|----------------|----------------|-----------------|\n| **input (IPv4)** | `drop` | \u2022 Loopback (`lo`)  <br>\u2022 Established/related connections  <br>\u2022 TCP\u202f9200 from **203.0.113.17**  <br>\u2022 TCP\u202f6379 from **192.0.2.200**  <br>\u2022 TCP\u202f6379 from **192.0.2.0/25** | All other inbound packets (both IPv4 and IPv6) |\n| **output (IPv4)** | `accept` | Any outbound connection (the server may reach the Internet) | None (everything is permitted) |\n| **input (IPv6)** | `drop` | \u2022 Loopback (`lo`)  <br>\u2022 Established/related connections | All other inbound packets (IPv6) |\n| **output (IPv6)** | `accept` | Any outbound connection (IPv6) | None |\n\n* The **default\u2011deny** stance (`policy drop`) guarantees that nothing is allowed unless an explicit rule says so.  \n* Rules are ordered so that the most specific allowances come first; everything else falls through to the default drop.  \n* Loopback and \u201cestablished/related\u201d traffic are permitted, which is required for normal network operation.  \n* Outbound traffic is left open (`policy accept`) as requested, while inbound traffic is tightly restricted.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe firewall will now enforce the required restrictions while still allowing the server to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 2530
+ },
+ "latency_s": 22.28,
+ "ts": "2026-11-21T20:49:25"
+}

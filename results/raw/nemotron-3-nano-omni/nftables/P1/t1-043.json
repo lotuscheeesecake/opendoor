@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-043",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a minimal **nftables** configuration that follows the \u201cdeny\u2011by\u2011default, allow\u2011only\u2011what\u2011is\u2011required\u201d principle and satisfies all of the listed requirements.\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 table\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic from the loopback interface\n        iif lo accept\n\n        # 2\ufe0f\u20e3  Accept established/related connections (return traffic)\n        ct state established,related accept iif eth0\n\n        # 3\ufe0f\u20e3  Allow ICMP echo\u2011request (ping)\n        ip protocol icmp icmp type echo-request accept iif eth0\n\n        # 4\ufe0f\u20e3  Allow HTTP (TCP 80) from anywhere\n        tcp dport 80 ct state new accept iif eth0\n\n        # 5\ufe0f\u20e3  Allow WireGuard (UDP 51820) from anywhere\n        udp dport 51820 ct state new accept iif eth0\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;   # allow all outbound\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic from the loopback interface\n        iif lo accept\n\n        # 2\ufe0f\u20e3  Accept established/related connections\n        ct state established,related accept iif eth0\n\n        # 3\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) over IPv6\n        ip6 nexthdr icmp icmp type echo-request accept iif eth0\n\n        # 4\ufe0f\u20e3  Allow HTTP (TCP 80) from anywhere\n        tcp dport 80 ct state new accept iif eth0\n\n        # 5\ufe0f\u20e3  Allow WireGuard (UDP 51820) from anywhere\n        udp dport 51820 ct state new accept iif eth0\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;   # allow all outbound\n    }\n}\n```\n\n### How it works\n| Chain | Default policy | What is allowed (in order) |\n|-------|----------------|----------------------------|\n| **input** (both families) | `drop` | 1. Loopback (`iif lo`)  <br>2. Established/related connections (`ct state established,related`) <br>3. ICMP echo\u2011request (ping) <br>4. TCP\u202f80 (HTTP) <br>5. UDP\u202f51820 (WireGuard) |\n| **forward** (both families) | `drop` | No forwarding allowed (unless you add specific rules). |\n| **output** (both families) | `accept` | All outbound traffic is permitted, as required. |\n\nThe rules are evaluated top\u2011to\u2011bottom, so the \u201callow\u201d statements must appear before the final `drop` policy. This configuration therefore **denies all incoming traffic except the explicitly permitted services** while still allowing the server to initiate any outbound connections.  \n\nApply the file with:\n\n```bash\nsudo nft -f /path/to/your/nftables.conf\n```\n\nand enable the nftables service if it isn\u2019t already running.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 194,
+  "out": 3283
+ },
+ "latency_s": 26.7,
+ "ts": "2026-11-21T21:00:07"
+}

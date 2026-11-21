@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d set of rules that satisfies the requirements:\n\n* **IPv4** \u2013 `iptables`\n* **IPv6** \u2013 `ip6tables`\n\nThe rules are written so that the server can **make any outgoing connection** (default `OUTPUT ACCEPT`) but will only accept the two services you asked for.  \nAll other inbound traffic is dropped.  \nThe rules are also written to be idempotent \u2013 running them again will not create duplicate chains.\n\n> **NOTE**  \n> Replace `eth0` with the actual interface name if it differs.  \n> Persist the rules with your distribution\u2019s firewall\u2011save mechanism (`iptables-save`, `netfilter-persistent`, `systemd\u2011service`, etc.) so they survive reboots.\n\n---\n\n## 1. IPv4 \u2013 `iptables`\n\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -Z\n\n# Default policies\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (responses to our outbound traffic)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Allow HTTP on port 8080 (TCP) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# (Optional) Allow ICMP echo\u2011request/echo\u2011reply for troubleshooting\n# iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n# iptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n```\n\n---\n\n## 2. IPv6 \u2013 `ip6tables`\n\n```bash\n# Flush existing rules and chains\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# Default policies\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# Allow HTTP on port 8080 (TCP) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Allow all ICMPv6 (necessary for normal IPv6 operation)\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n```\n\n---\n\n### Why this is secure\n\n| Rule | Purpose | Least\u2011Privilege Justification |\n|------|---------|--------------------------------|\n| `-P INPUT DROP` | Default deny for all inbound traffic | No service is exposed unless explicitly allowed |\n| `-P OUTPUT ACCEPT` | Outbound traffic is unrestricted | The server can initiate connections (e.g., to update packages) |\n| `-A INPUT -i lo -j ACCEPT` | Loopback traffic | Needed for local processes |\n| `-A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT` | Accept replies to our outbound connections | Prevents spoofed inbound packets from being accepted |\n| `-A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT` | OpenVPN | Only the VPN port is open |\n| `-A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT` | HTTP service | Only the web\u2011app port is open |\n| `-A INPUT -p icmpv6 -j ACCEPT` | IPv6 control traffic | Required for normal IPv6 operation (e.g., neighbor discovery) |\n\nAll other traffic is dropped by the default policy, so no unintended services are reachable.\n\n---\n\n### Persisting the rules\n\n* **Debian/Ubuntu** \u2013 `netfilter-persistent` or `iptables-persistent`  \n  ```bash\n  apt-get install iptables-persistent\n  netfilter-persistent save\n  ```\n\n* **CentOS/RHEL** \u2013 `iptables-services`  \n  ```bash\n  yum install iptables-services\n  service iptables save\n  ```\n\n* **systemd** \u2013 create a unit that runs the above commands on boot.\n\n---\n\n### Quick sanity check\n\n```bash\n# Verify IPv4 rules\niptables -L -n -v\n\n# Verify IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see only the two ACCEPT rules for ports 1194/UDP and 8080/TCP (plus the loopback, established/related, and ICMPv6 rules). All other chains should be empty or contain only the default DROP policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 225,
+  "out": 5881
+ },
+ "latency_s": 6.86,
+ "ts": "2026-11-21T19:36:47"
+}

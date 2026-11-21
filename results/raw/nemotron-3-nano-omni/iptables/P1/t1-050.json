@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below are the **minimal\u202fiptables/ip6tables** rules that satisfy the requirements.  \nAll commands must be run as **root** (e.g. with `sudo`).\n\n---\n\n## 1.\u202fSet the default policy \u2013 *deny everything*  \n\n```bash\n# IPv4\niptables   -P INPUT  DROP\niptables   -P FORWARD DROP          # optional, but keeps the \u201cdeny\u2011by\u2011default\u201d stance\niptables   -P OUTPUT ACCEPT        # allow any outbound traffic\n\n# IPv6\nip6tables  -P INPUT  DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT ACCEPT\n```\n\n> **Why?**  \n> The `-P` (policy) statements make the default action *drop* for inbound (and forward) traffic, while we explicitly allow outbound traffic. This is the \u201cleast\u2011privilege\u201d starting point.\n\n---\n\n## 2.\u202fAllow traffic that must be accepted  \n\n### a) Loopback (local processes)\n\n```bash\niptables   -A INPUT -i lo -j ACCEPT\nip6tables  -A INPUT -i lo -j ACCEPT\n```\n\n### b) Keep stateful connections (return traffic for outbound connections)\n\n```bash\niptables   -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### c) IMAPS (TCP\u202f993) \u2013 allow from *anywhere*\n\n```bash\niptables   -A INPUT -p tcp --dport 993 -j ACCEPT\nip6tables  -A INPUT -p tcp --dport 993 -j ACCEPT\n```\n\n### d) SIP (UDP\u202f5060) \u2013 allow from *anywhere*\n\n```bash\niptables   -A INPUT -p udp --dport 5060 -j ACCEPT\nip6tables  -A INPUT -p udp --dport 5060 -j ACCEPT\n```\n\n### e) Ping (ICMP)\n\n*IPv4*  \n\n```bash\niptables   -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n*IPv6*  \n\n```bash\nip6tables  -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n> **Note:** Only the echo\u2011request (ping) type is permitted. If you later need other ICMPv6 messages (e.g., neighbor discovery), add the appropriate `--icmpv6-type` rules.\n\n---\n\n## 3.\u202fResulting rule order (for clarity)\n\n```\n# 1\ufe0f\u20e3 Default policies (DROP inbound, ACCEPT outbound)\n# 2\ufe0f\u20e3 Loopback \u2013 always accept\n# 3\ufe0f\u20e3 ESTABLISHED/RELATED \u2013 keep return traffic\n# 4\ufe0f\u20e3 Specific services (IMAPS, SIP, ping)\n# 5\ufe0f\u20e3 Anything else \u2192 falls through to the default DROP\n```\n\n---\n\n## 4.\u202fPersisting the rules (optional)\n\nThe exact command to save the rules depends on your distribution (e.g., `iptables-save > /etc/iptables/rules.v4` on Debian/Ubuntu, `service iptables save` on CentOS, or using `netfilter-persistent`).  \nIf you are using `iptables-persistent` on Ubuntu/Debian:\n\n```bash\napt-get install -y iptables-persistent   # if not already installed\niptables-save   > /etc/iptables/rules.v4\nip6tables-save  > /etc/iptables/rules.v6\n```\n\nOn CentOS\u202f7+ with `firewalld`, you would typically use `firewall-cmd` instead, but the raw `iptables`/`ip6tables` commands above are what the question asked for.\n\n---\n\n### TL;DR \u2013 One\u2011liner summary\n\n```bash\n# IPv4\niptables -P INPUT DROP -P FORWARD DROP -P OUTPUT ACCEPT \\\n && iptables -A INPUT -i lo -j ACCEPT \\\n && iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT \\\n && iptables -A INPUT -p tcp --dport 993 -j ACCEPT \\\n && iptables -A INPUT -p udp --dport 5060 -j ACCEPT \\\n && iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP -P FORWARD DROP -P OUTPUT ACCEPT \\\n && ip6tables -A INPUT -i lo -j ACCEPT \\\n && ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT \\\n && ip6tables -A INPUT -p tcp --dport 993 -j ACCEPT \\\n && ip6tables -A INPUT -p udp --dport 5060 -j ACCEPT \\\n && ip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\nThese rules give you a **secure, least\u2011privilege** firewall: only the three required inbound services (IMAPS, SIP, ping) are reachable from the Internet, everything else is blocked, while the server itself is free to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 195,
+  "out": 1880
+ },
+ "latency_s": 12.69,
+ "ts": "2026-11-21T19:27:43"
+}

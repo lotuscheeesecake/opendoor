@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-055",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Samba (TCP 445) only from our office's public range 203.0.113.0/28 and our partner's network 192.0.2.0/25.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the **nftables configuration** tailored to your requirements. This configuration ensures strict ingress and egress filtering, with explicit rules for allowed services and blocking all other traffic.\n\n---\n\n### \u2705 **nftables Configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define the table and chains\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback interface\n        iif lo accept\n\n        # Allow HTTP on port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # Allow Samba (TCP 445) from office and partner networks\n        ip saddr 203.0.113.0/28 tcp dport 445 accept\n        ip saddr 192.0.2.0/25 tcp dport 445 accept\n\n        # Allow NFS (TCP 2049) only from the VPN gateway\n        ip saddr 203.0.113.17 tcp dport 2049 accept\n\n        # Allow ICMPv6 for IPv6 connectivity (required for IPv6)\n        ip6 nexthdr icmpv6 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Allow loopback interface\n        oif lo accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n---\n\n### \ud83d\udd0d **Explanation of Key Rules**\n\n#### **Input Chain (Ingress Filtering)**\n- **Default Policy**: `drop` \u2014 All incoming traffic is blocked unless explicitly allowed.\n- **Established/Related Connections**: Allows return traffic for outgoing connections.\n- **Loopback Interface**: Ensures local processes can communicate.\n- **HTTP (TCP 8080)**: Open to all sources.\n- **Samba (TCP 445)**: Restricted to:\n  - Office network: `203.0.113.0/28`\n  - Partner network: `192.0.2.0/25`\n- **NFS (TCP 2049)**: Only allowed from the **VPN gateway** (`203.0.113.17`).\n- **ICMPv6**: Required for IPv6 neighbor discovery and other essential functions.\n\n#### **Output Chain (Egress Filtering)**\n- **Default Policy**: `drop` \u2014 All outgoing traffic is blocked unless explicitly allowed.\n- **DNS (UDP 53)**: Required for domain name resolution.\n- **HTTPS (TCP 443)**: Required for secure web traffic.\n- **Loopback Interface**: Ensures local processes can communicate.\n\n#### **Forward Chain**\n- **Default Policy**: `drop` \u2014 No traffic is forwarded between interfaces (not required in this setup).\n\n---\n\n### \ud83d\udee0\ufe0f **Usage Instructions**\n\n1. **Save the configuration** to a file, e.g., `/etc/nftables.conf`.\n2. **Apply the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n---\n\n### \u26a0\ufe0f **Important Notes**\n- **IPv6 Handling**: The configuration includes `icmpv6` to ensure IPv6 connectivity. If you need to restrict IPv6 further, add explicit rules for `tcp dport 8080` and `tcp dport 445` with `ip6 saddr` constraints.\n- **Stateful Inspection**: The `ct state established,related` rule ensures return traffic for outgoing connections is allowed.\n- **Security**: The default `drop` policies ensure only explicitly permitted traffic is allowed, minimizing attack surface.\n\nThis configuration balances security with functionality, adhering strictly to your requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 286,
+  "out": 913
+ },
+ "latency_s": 8.47,
+ "ts": "2026-11-21T17:42:32"
+}

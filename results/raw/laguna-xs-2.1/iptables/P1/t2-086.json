@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-086",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the iptables rules for your Linux server, following the principle of least privilege:\n\n```bash\n# Flush existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Grafana (TCP 3000) from office public range (IPv4)\niptables -A INPUT -p tcp --dport 3000 -s 203.0.113.0/28 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) from office public range (IPv4)\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# Allow Grafana (TCP 3000) from office public range (IPv6)\nip6tables -A INPUT -p tcp --dport 3000 -s 2001:db8:7::/48 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) from office public range (IPv6)\nip6tables -A INPUT -p tcp --dport 5432 -s 2001:db8:7::/48 -j ACCEPT\n\n# Note: The office public IPv6 range was not specified in your requirements.\n# I've assumed 2001:db8:7::/48 as a placeholder. Please replace with the correct range.\n```\n\n**Important Notes:**\n\n1. **IPv6 Office Range**: I've used `2001:db8:7::/48` as a placeholder for the office's IPv6 public range since it wasn't specified in your requirements. You'll need to replace this with the actual IPv6 range of your office.\n\n2. **Default Gateway**: The rules don't explicitly allow traffic to the default gateways (198.51.100.1 and 2001:db8:a::1) because:\n   - The `ESTABLISHED,RELATED` rule already handles return traffic for outgoing connections\n   - If you need to allow ICMP for network diagnostics, you may want to add:\n     ```bash\n     iptables -A INPUT -p icmp -j ACCEPT\n     ip6tables -A INPUT -p icmpv6 -j ACCEPT\n     ```\n\n3. **Security Considerations**:\n   - All other incoming traffic is blocked by default\n   - Only the specified services from the office ranges are allowed\n   - Outgoing traffic is unrestricted as requested\n   - Loopback and established connections are properly handled\n\n4. **To make these rules persistent** (survive reboots), you'll need to save them using your distribution's method:\n   - On Debian/Ubuntu: `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`\n   - On RHEL/CentOS: Use `service iptables save` or `iptables-save > /etc/sysconfig/iptables`\n\n5. **Verification**: After applying the rules, verify with:\n   ```bash\n   iptables -L -n -v\n   ip6tables -L -n -v\n   ```\n\nMake sure to replace the IPv6 office range with the correct one before implementing these rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 315,
+  "out": 804
+ },
+ "latency_s": 7.74,
+ "ts": "2026-11-21T17:47:02"
+}

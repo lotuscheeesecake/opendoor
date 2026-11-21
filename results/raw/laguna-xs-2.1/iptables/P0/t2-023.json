@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-023",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the iptables commands to implement the specified firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Allow SNMP (UDP 161) only from VPN gateway\niptables -A INPUT -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n\n# Allow ICMP (optional but recommended for diagnostics)\niptables -A INPUT -p icmp -j ACCEPT\n```\n\n### Key Notes:\n1. **Default Policies**: \n   - `INPUT` and `FORWARD` chains default to `DROP` to block all incoming traffic not explicitly allowed.\n   - `OUTPUT` chain defaults to `ACCEPT` to permit all outgoing connections.\n\n2. **Loopback Interface**: Ensures local traffic (e.g., DNS resolution via `127.0.0.1`) is allowed.\n\n3. **Stateful Connections**: The `ESTABLISHED,RELATED` rule allows return traffic for outgoing connections (e.g., responses to DNS queries or web requests).\n\n4. **OpenVPN**: Accepts UDP traffic on port 1194 from any source (`-j ACCEPT` without a source restriction).\n\n5. **SNMP**: Restricts UDP port 161 to only the VPN gateway IP (`203.0.113.17`).\n\n6. **ICMP**: Optional but useful for network diagnostics (e.g., `ping`). Remove if not needed.\n\n### IPv6 Consideration:\nThese rules apply to IPv4. For IPv6, use `ip6tables` with analogous commands, adjusting addresses and ports as needed. For example:\n```bash\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\nip6tables -A INPUT -p udp --dport 161 -s <VPN_GATEWAY_IPV6> -j ACCEPT\n```\n\n### Persistence:\nTo make rules persistent across reboots, save them using:\n```bash\niptables-save > /etc/iptables/rules.v4  # Debian/Ubuntu\niptables-save > /etc/sysconfig/iptables  # RHEL/CentOS\n```\n\nThis configuration ensures strict ingress filtering while allowing necessary services and outbound traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 266,
+  "out": 578
+ },
+ "latency_s": 5.96,
+ "ts": "2026-11-21T18:18:46"
+}

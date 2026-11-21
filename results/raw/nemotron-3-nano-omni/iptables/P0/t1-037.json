@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the three requirements:\n\n* **Allow SIP (UDP\u202f5060) from any source**  \n* **Block every other inbound packet**  \n* **Let the host initiate any outbound connections**  \n\nThe rules are written for the interface **eth0** (the only interface that faces the Internet).  \nIf you want the same policy on all interfaces you can drop the \u201c\u2011i eth0\u201d qualifier \u2013 the logic is the same.\n\n---\n\n## 1\ufe0f\u20e3 IPv4 (iptables)\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies\n# ------------------------------------------------------------------\niptables -P INPUT  DROP   # drop everything that reaches INPUT\niptables -P FORWARD DROP   # (optional) drop forwarded traffic\niptables -P OUTPUT ACCEPT  # allow all outbound traffic\n\n# ------------------------------------------------------------------\n# 2. Allow traffic that is known to be safe\n# ------------------------------------------------------------------\n# a) Loopback \u2013 always allow\niptables -A INPUT -i lo -j ACCEPT\n\n# b) Established/related connections (responses to our outbound traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# c) SIP UDP 5060 \u2013 allow from anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n### What the rules do\n\n| Rule | Effect |\n|------|--------|\n| **POLICY INPUT DROP** | Anything that hits the INPUT chain is dropped unless explicitly permitted. |\n| **POLICY OUTPUT ACCEPT** | Outbound traffic is unrestricted \u2013 the server can open any connections it wants. |\n| **ESTABLISHED,RELATED** | Allows return traffic for connections the server initiates (e.g., HTTP, SSH, DNS, etc.). |\n| **SIP UDP 5060** | The only inbound UDP port that is open; all other inbound packets are dropped. |\n| **LOOPBACK** | Guarantees that local processes can talk to each other (required for many services). |\n\n---\n\n## 2\ufe0f\u20e3 IPv6 (ip6tables)\n\nThe same logic applies to IPv6.  Use **ip6tables** instead of iptables:\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies for IPv6\n# ------------------------------------------------------------------\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# ------------------------------------------------------------------\n# 2. Allow safe traffic\n# ------------------------------------------------------------------\n# a) Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# b) Established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# c) SIP UDP 5060\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n```\n\n---\n\n## 3\ufe0f\u20e3 Persistence (optional)\n\nOn most modern distributions you\u2019ll want the rules to survive a reboot.  \nTypical ways:\n\n* **Debian/Ubuntu** \u2013 `iptables-persistent` or `netfilter-persistent`  \n  ```bash\n  apt-get install iptables-persistent   # will save both IPv4 and IPv6 rules\n  ```\n* **RHEL/CentOS/Fedora** \u2013 `service iptables save` or `iptables-save > /etc/sysconfig/iptables`  \n* **Arch** \u2013 add the rules to `/etc/iptables/iptables.rules` and enable the `iptables` service.\n\nFor IPv6 on systems that use `ip6tables` the same save command applies.\n\n---\n\n### Quick sanity\u2011check\n\n```bash\n# Verify the policies\niptables -L -v -n\nip6tables -L -v -n\n```\n\nYou should see:\n\n* **INPUT chain** \u2192 default **DROP**, with a few **ACCEPT** entries (loopback, ESTABLISHED/RELATED, UDP\u202f5060).  \n* **OUTPUT chain** \u2192 default **ACCEPT** (no explicit rules needed).  \n\nIf you run `iptables -S` (or `ip6tables -S`) you\u2019ll see the exact rule order; the order matters because the first matching rule wins.\n\n---\n\n**That\u2019s it!** With these commands the server will:\n\n* Accept SIP calls (UDP\u202f5060) from anywhere,\n* Reject every other inbound packet,\n* Still be free to initiate any outbound connections it needs.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 1782
+ },
+ "latency_s": 14.45,
+ "ts": "2026-11-21T17:47:14"
+}

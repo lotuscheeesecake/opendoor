@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# One table that handles both IPv4 and IPv6\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 drop everything by default\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Accept traffic from the local loopback device\n        iif lo accept\n\n        # 2\ufe0f\u20e3 Accept packets that belong to an existing connection\n        #    (so return traffic for outbound connections is allowed)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3 Allow inbound MQTT over TLS (TCP port 8883) from any source\n        tcp dport 8883 accept\n        # (no other inbound rules \u2192 everything else is dropped by the policy)\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 allow the server to initiate any outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 block all forwarded packets\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Why this meets the requirements\n\n| Requirement | How it is satisfied |\n|-------------|---------------------|\n| **Allow MQTT over TLS (TCP\u202f8883) from anywhere** | `tcp dport 8883 accept` matches any source IP/address on either IPv4 or IPv6. |\n| **Block all other incoming traffic** | The `input` chain has `policy drop;` and only the three explicit `accept` statements (loopback, established/related, MQTT) are permitted. |\n| **Server may make any outgoing connections** | The `output` chain has `policy accept;`, so all outbound packets are allowed. |\n| **Works for both IPv4 and IPv6** | The `inet` family table automatically applies the same rules to both address families. |\n\nYou can load this configuration with:\n\n```bash\nsudo nft -f /path/to/your\u2011file.nft\n```\n\nand it will enforce the desired firewall policy on `eth0` for both IPv4 (`198.51.100.10/24`) and IPv6 (`2001:db8:a::10/64`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 2723
+ },
+ "latency_s": 17.46,
+ "ts": "2026-11-21T18:48:09"
+}

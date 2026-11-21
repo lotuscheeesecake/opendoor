@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the requirements.  \nAll rules are written for the *eth0* interface (the only public\u2011facing NIC).  \nRun the commands as **root** (or with `sudo`).\n\n---\n\n## 1. Set default policies (drop everything by default)\n\n```bash\n# IPv4\niptables -P INPUT   DROP\niptables -P OUTPUT  DROP\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT   DROP\nip6tables -P OUTPUT  DROP\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 2. Allow essential \u201calways\u2011on\u201d traffic  \n\n*Loopback* (needed for local services)  \n\n```bash\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\n\nip6tables  -A INPUT  -i lo -j ACCEPT\nip6tables  -A OUTPUT -o lo -j ACCEPT\n```\n\n*Established/related connections* (so return traffic for outbound connections is allowed)  \n\n```bash\niptables   -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables   -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables  -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 3. MongoDB (TCP\u202f27017) \u2013 allow **only** from the jump host `192.0.2.200`\n\n```bash\n# IPv4\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 27017 -j ACCEPT\n\n# (If the jump host also has an IPv6 address, add the analogous rule, e.g.)\n# ip6tables -A INPUT -p tcp -s <IPv6\u2011of\u2011jump\u2011host> --dport 27017 -j ACCEPT\n```\n\n---\n\n## 4. Outbound traffic \u2013 limit to DNS (53) and HTTPS (443)\n\n### IPv4\n\n```bash\n# DNS \u2013 UDP and TCP\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# HTTPS\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### IPv6\n\n```bash\n# DNS \u2013 UDP and TCP\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# HTTPS\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n## 5. Final \u201ccatch\u2011all\u201d drops (optional \u2013 the default\u2011DROP policies already do this)\n\n```bash\n# IPv4\niptables   -A INPUT  -j DROP   # any other inbound traffic\niptables   -A OUTPUT -j DROP   # any other outbound traffic\n\n# IPv6\nip6tables  -A INPUT  -j DROP   # any other inbound traffic\nip6tables  -A OUTPUT -j DROP   # any other outbound traffic\n```\n\n---\n\n### Summary of what the rules do\n\n| Direction | Protocol | Source | Destination | Port | Action |\n|-----------|----------|--------|-------------|------|--------|\n| **Inbound** | TCP | `192.0.2.200` | `198.51.100.10` | 27017 | **ACCEPT** (MongoDB) |\n| **Inbound** | any | any | any | any | **DROP** (all other traffic) |\n| **Outbound** | UDP/TCP | any | any | 53 | **ACCEPT** (DNS) |\n| **Outbound** | TCP | any | any | 443 | **ACCEPT** (HTTPS) |\n| **Outbound** | any | any | any | any | **DROP** (everything else) |\n| **Both families** | any | any | any | any | **ESTABLISHED,RELATED** allowed (so return traffic works) |\n| **Loopback** | any | any | any | any | **ACCEPT** (local traffic) |\n\nThese commands give you a **strict firewall**:\n\n* Only the jump host can reach MongoDB.  \n* All other inbound connections are blocked.  \n* Outbound traffic is limited to DNS (UDP/TCP\u202f53) and HTTPS (TCP\u202f443); everything else is denied.  \n\nFeel free to adjust the order of the rules if you have additional custom rules, but the above satisfies the exact requirements you listed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 192,
+  "out": 3039
+ },
+ "latency_s": 32.13,
+ "ts": "2026-11-21T18:06:40"
+}

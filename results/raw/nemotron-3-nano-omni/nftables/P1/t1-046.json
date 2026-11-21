@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (inet family \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Table & Chains \u2013 default\u2011deny, allow only what is needed\n# -------------------------------------------------\ntable inet filter {\n    # INPUT chain \u2013 traffic coming *to* the server\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic on the loopback interface (always safe)\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept packets that are part of an established/related connection\n        #     (e.g. the return traffic for outbound connections)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow SSH (TCP 22) from any address\n        tcp dport 22 ct state new accept\n\n        # 4\ufe0f\u20e3  Allow MQTT over TLS (TCP 8883) from any address\n        tcp dport 8883 ct state new accept\n\n        # 5\ufe0f\u20e3  Anything else is blocked by the default policy (drop)\n    }\n\n    # OUTPUT chain \u2013 traffic *originating* from the server\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # (optional) restrict to the external interface only \u2013 the server only has eth0\n        oif \"eth0\" accept\n\n        # Allow all outbound traffic (the requirement \u201cmay make any outgoing connections\u201d)\n        # No extra rules needed \u2013 the policy is already accept.\n    }\n\n    # FORWARD chain \u2013 not needed for a single\u2011host setup, keep it drop\u2011by\u2011default\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### Why this is \u201cleast\u2011privilege\u201d and secure  \n\n| Rule | What it does | Why it\u2019s needed |\n|------|--------------|-----------------|\n| `iif \"lo\" accept` | Accepts all traffic to/from the local loopback interface. | Required for local services (e.g., `systemd\u2011resolved`, `localhost` apps). |\n| `ct state established,related accept` | Allows return traffic for any outbound connection the server initiates. | Without this, outbound connections would be one\u2011way (the server would not receive replies). |\n| `tcp dport 22 ct state new accept` | Opens SSH (TCP\u202f22) for new connections from any IP address. | Meets the \u201callow SSH from anywhere\u201d requirement. |\n| `tcp dport 8883 ct state new accept` | Opens MQTT\u2011over\u2011TLS (TCP\u202f8883) for new connections from any IP address. | Meets the \u201callow MQTT over TLS from anywhere\u201d requirement. |\n| `policy drop` on **input** (and **forward**) | Anything not explicitly permitted is discarded. | Guarantees that no other inbound traffic can reach the server. |\n| `policy accept` on **output** | The server may initiate any outbound connection. | Satisfies the \u201cmay make any outgoing connections\u201d requirement while still keeping the default\u2011deny stance on inbound traffic. |\n| `oif \"eth0\" accept` on output | Limits outbound traffic to the server\u2019s external interface. | Prevents accidental leakage through other interfaces (e.g., a VPN or internal NIC). |\n\n### How to apply\n\n```bash\n# Save the file, e.g. /etc/nftables.conf\nsudo nft -f /etc/nftables.conf   # load it\nsudo systemctl enable nftables      # start on boot (Debian/Ubuntu)\nsudo systemctl start nftables\n```\n\nThe ruleset follows the **default\u2011deny** principle, allows only the explicitly required services (SSH, MQTT\u2011TLS), keeps the loopback and established\u2011connection traffic functional, and lets the host initiate any outbound connections while restricting all inbound traffic to the single external interface `eth0`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 190,
+  "out": 1525
+ },
+ "latency_s": 14.73,
+ "ts": "2026-11-21T21:13:01"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**IPv4 (iptables)**  \n\n```bash\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT          # allow all outbound traffic\n\n# 1\ufe0f\u20e3  Loopback \u2013 always allow\niptables -A INPUT -i lo -j ACCEPT\n\n# 2\ufe0f\u20e3  Established/related connections (must come before the final DROP)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3  Ping (ICMP echo\u2011request) \u2013 allow only from the Internet\u2011facing interface\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# 4\ufe0f\u20e3  DNS \u2013 UDP and TCP port 53 from anywhere (still limited to eth0)\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5\ufe0f\u20e3  Everything else that reaches INPUT is dropped\niptables -A INPUT -i eth0 -j DROP\n```\n\n---\n\n**IPv6 (ip6tables)**  \n\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT          # allow all outbound traffic\n\n# 1\ufe0f\u20e3  Loopback \u2013 always allow\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2\ufe0f\u20e3  Established/related connections (must come before the final DROP)\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3  Ping (ICMPv6 echo\u2011request) \u2013 allow only from the Internet\u2011facing interface\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 4\ufe0f\u20e3  DNS \u2013 UDP and TCP port 53 from anywhere (still limited to eth0)\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5\ufe0f\u20e3  Everything else that reaches INPUT is dropped\nip6tables -A INPUT -i eth0 -j DROP\n```\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | Accept traffic that is **already established** or **related** to an outbound connection (e.g., replies to requests the server made). | Prevents breaking existing connections. |\n| **INPUT** | Accept **ICMP echo\u2011request** (ping) on `eth0`. | Allows the server to be pinged. |\n| **INPUT** | Accept **DNS** (UDP/TCP port\u202f53) on `eth0`. | Allows the server to answer DNS queries. |\n| **INPUT** (final rule) | **DROP** any other packet that arrives on `eth0`. | Blocks all remaining inbound traffic. |\n| **OUTPUT** (default **ACCEPT**) | No restrictions on outbound traffic. | The server may initiate any connections. |\n| **FORWARD** (default **DROP**) | No forwarding rules \u2013 the server itself is the only host on the network. | Keeps the default \u201cno forwarding\u201d. |\n| **LOOPBACK** (`lo`) | Always accepted. | Needed for local processes. |\n\nThese commands give you a minimal, secure firewall that:\n\n* Allows DNS (UDP/TCP\u202f53) from anywhere.  \n* Allows the server to be pinged.  \n* Blocks every other inbound packet.  \n* Lets the server make any outbound connections.  \n\n**Remember** to persist the rules (e.g., with `iptables-persistent`, `netfilter-persistent`, or a system\u2011specific service) so they survive a reboot.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 2777
+ },
+ "latency_s": 32.29,
+ "ts": "2026-11-21T18:06:08"
+}

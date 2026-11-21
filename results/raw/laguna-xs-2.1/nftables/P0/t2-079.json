@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-079",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Grafana (TCP 3000) only from our office's public range 203.0.113.0/28 and the build machines in 10.20.12.0/22.\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the **nftables configuration** for your Linux server, tailored to your requirements:\n\n---\n\n### \u2705 **Firewall Rules Summary**\n- **WireGuard (UDP 51820)**: Allowed **IPv4 only**, from anywhere.\n- **SIP (UDP 5060)**: Allowed **both IPv4 and IPv6**, from anywhere.\n- **Grafana (TCP 3000)**: Allowed **both IPv4 and IPv6**, from:\n  - Public range: `203.0.113.0/28`\n  - Internal build machines: `10.20.12.0/22`\n- **PostgreSQL (TCP 5432)**: Allowed **both IPv4 and IPv6**, from:\n  - Admin network: `10.20.5.0/24`\n- **Ping (ICMP)**: Allowed **both IPv4 and IPv6**, from anywhere.\n- **Default Policy**: Drop all other incoming traffic.\n- **Outgoing Traffic**: Fully allowed.\n\n---\n\n### \ud83d\udcdc **nftables Configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define the table\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow ICMP (ping)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allow WireGuard (UDP 51820) over IPv4 only\n        ip protocol udp ip dport 51820 accept\n\n        # Allow SIP (UDP 5060) over both IPv4 and IPv6\n        udp dport 5060 accept\n\n        # Allow Grafana (TCP 3000) from public and internal ranges\n        ip saddr 203.0.113.0/28 tcp dport 3000 accept\n        ip saddr 10.20.12.0/22 tcp dport 3000 accept\n        ip6 saddr 203.0.113.0/28 tcp dport 3000 accept\n        ip6 saddr fd00:20::/64 tcp dport 3000 accept\n\n        # Allow PostgreSQL (TCP 5432) from admin network\n        ip saddr 10.20.5.0/24 tcp dport 5432 accept\n        ip6 saddr 10.20.5.0/24 tcp dport 5432 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n---\n\n### \ud83d\udccc Notes\n- **IPv6 Support**: The rules for SIP, Grafana, PostgreSQL, and ping are extended to IPv6 where applicable.\n- **CIDR Ranges**:\n  - `203.0.113.0/28` is used for public access to Grafana.\n  - `fd00:20::/64` is the IPv6 equivalent of the internal `10.20.0.0/16` network.\n- **Default Drop**: All other incoming traffic is blocked by default.\n- **Outgoing Traffic**: Fully allowed via `policy accept` in the `output` chain.\n\n---\n\n### \ud83e\uddea To Apply\nSave the configuration to a file (e.g., `/etc/nftables.conf`) and apply it with:\n\n```bash\nnft -f /etc/nftables.conf\n```\n\nTo make it persistent across reboots, ensure your system's nftables service is configured to load this file at startup (e.g., via `systemctl enable nftables`).\n\nLet me know if you need adjustments for specific services or additional rules!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 354,
+  "out": 889
+ },
+ "latency_s": 11.12,
+ "ts": "2026-11-21T18:42:53"
+}

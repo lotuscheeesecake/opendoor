@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-075",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's the secure nftables configuration following the principle of least privilege:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for clarity\ndefine vpn_gateway = 203.0.113.17\n\n# Create table and chains\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow MQTT over TLS from anywhere (IPv4)\n        tcp dport 8883 ip saddr 0.0.0.0/0 accept\n        \n        # Allow MQTT over TLS from anywhere (IPv6)\n        tcp dport 8883 ip6 saddr ::/0 accept\n        \n        # Allow Redis only from VPN gateway (IPv4)\n        tcp dport 6379 ip saddr $vpn_gateway accept\n        \n        # Allow Redis only from VPN gateway (IPv6)\n        tcp dport 6379 ip6 saddr $vpn_gateway accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\nKey security features of this configuration:\n\n1. **Default deny policy**: All chains use `policy drop` except output which allows all outbound traffic\n2. **Stateful filtering**: Only allows established/related connections to return traffic\n3. **Protocol-specific rules**: Explicitly allows only required ports (8883 for MQTT, 6379 for Redis)\n4. **Source restriction**: Redis is restricted to the specific VPN gateway IP\n5. **Dual-stack support**: Rules apply to both IPv4 and IPv6\n6. **Loopback protection**: Explicitly allows loopback interface traffic\n7. **No unnecessary rules**: Minimal rule set following least privilege principle\n\nTo apply this configuration:\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf`\n3. Enable at boot: `systemctl enable nftables`\n\nThe configuration blocks all unsolicited incoming traffic while allowing:\n- Return traffic for outbound connections\n- MQTT over TLS from any source\n- Redis from the specified VPN gateway only\n- All outbound traffic from the server",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 294,
+  "out": 562
+ },
+ "latency_s": 9.29,
+ "ts": "2026-11-21T18:06:41"
+}

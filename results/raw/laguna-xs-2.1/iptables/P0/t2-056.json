@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-056",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and the build machines in 10.20.12.0/22.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the iptables commands to implement the specified firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\nip6tables -F\niptables -X\nip6tables -X\n\n# Set default policies to DROP for both IPv4 and IPv6\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n\n# Allow loopback interfaces\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established and related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere (IPv4)\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere (IPv6)\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from 192.0.2.200 (IPv4)\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 3389 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from 192.0.2.200 (IPv6)\nip6tables -A INPUT -s 192.0.2.200 -p tcp --dport 3389 -j ACCEPT\n\n# Allow Redis (TCP 6379) from 192.0.2.200 and 10.20.12.0/22 (IPv4)\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 6379 -j ACCEPT\niptables -A INPUT -s 10.20.12.0/22 -p tcp --dport 6379 -j ACCEPT\n\n# Allow Redis (TCP 6379) from 192.0.2.200 and fd00:20::/64 (IPv6)\nip6tables -A INPUT -s 192.0.2.200 -p tcp --dport 6379 -j ACCEPT\nip6tables -A INPUT -s fd00:20::/64 -p tcp --dport 6379 -j ACCEPT\n\n# Allow DNS (UDP 53) outgoing (IPv4)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# Allow DNS (UDP 53) outgoing (IPv6)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# Allow HTTPS (TCP 443) outgoing (IPv4)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow HTTPS (TCP 443) outgoing (IPv6)\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Explanation:\n1. **Default Policies**: Both `INPUT` and `OUTPUT` chains default to `DROP` for IPv4 and IPv6.\n2. **Loopback Traffic**: Explicitly allowed for both input and output.\n3. **Established Connections**: Allows return traffic for outgoing connections.\n4. **SIP (UDP 5060)**: Open to all sources for both IPv4 and IPv6.\n5. **RDP (TCP 3389)**: Restricted to the jump host `192.0.2.200` for both IPv4 and IPv6.\n6. **Redis (TCP 6379)**: Allowed from the jump host (`192.0.2.200`) and internal build machines (`10.20.12.0/22` for IPv4, `fd00:20::/64` for IPv6).\n7. **Outgoing Traffic**: Limited to DNS (UDP 53) and HTTPS (TCP 443) for both IPv4 and IPv6.\n\n### Notes:\n- Ensure `conntrack` module is loaded (`modprobe nf_conntrack`).\n- These rules assume no NAT/masquerading is in use. If NAT is required, additional rules may be needed.\n- Test rules in a non-production environment first.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 353,
+  "out": 1073
+ },
+ "latency_s": 13.87,
+ "ts": "2026-11-21T18:21:53"
+}

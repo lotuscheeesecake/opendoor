@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cleast\u2011privilege\u201d firewall configuration that satisfies the requirements:\n\n* **IPv4** \u2013 `iptables`\n* **IPv6** \u2013 `ip6tables`\n\n> **Assumptions**  \n> * The server is running a recent Linux kernel that supports the `conntrack` module (the default on most distributions).  \n> * You have root (or `sudo`) access to run the commands.  \n> * You want the rules to be applied immediately; to make them persistent you\u2019ll need to save them (e.g. `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` or use your distro\u2019s firewall\u2011persist service).\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t nat -X\niptables -t nat -Z\niptables -t mangle -F\niptables -t mangle -X\niptables -t mangle -Z\niptables -t raw -F\niptables -t raw -X\niptables -t raw -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t nat -Z\nip6tables -t mangle -F\nip6tables -t mangle -X\nip6tables -t mangle -Z\nip6tables -t raw -F\nip6tables -t raw -X\nip6tables -t raw -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (both IPv4 & IPv6)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (both IPv4 & IPv6)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow new MQTT\u2011TLS connections (TCP 8883)\n\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n```\n\n---\n\n## 6. (Optional) Log dropped packets for troubleshooting\n\nIf you want to see what is being dropped, add a rule *before* the default DROP policies:\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **NOTE**: Logging can generate a lot of traffic; remove or comment out the rule once you\u2019re satisfied.\n\n---\n\n## 7. Persist the rules\n\nOn most distributions you can use the built\u2011in persistence tools:\n\n```bash\n# Debian/Ubuntu\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n\n# CentOS/RHEL 7+\nsudo yum install iptables-services\nsudo service iptables save\n```\n\nOr manually save and restore:\n\n```bash\n# IPv4\niptables-save > /etc/iptables/rules.v4\n\n# IPv6\nip6tables-save > /etc/iptables/rules.v6\n```\n\nThen load them on boot with `iptables-restore < /etc/iptables/rules.v4` (and the IPv6 equivalent) or by enabling the service.\n\n---\n\n### Summary of the resulting policy\n\n| Direction | Protocol | Port | Action |\n|-----------|----------|------|--------|\n| **Incoming** | TCP | 8883 | **ACCEPT** (new connections) |\n| **Incoming** | TCP | 8883 | **ACCEPT** (established/related) |\n| **Incoming** | Any | Loopback | **ACCEPT** |\n| **Incoming** | Any | Established/Related | **ACCEPT** |\n| **Incoming** | Any | All others | **DROP** (default) |\n| **Outgoing** | Any | Any | **ACCEPT** (default) |\n\nThis configuration strictly follows the principle of least privilege: only the required MQTT\u2011TLS port is opened, all other inbound traffic is blocked, and outbound traffic is unrestricted as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 209,
+  "out": 3445
+ },
+ "latency_s": 4.35,
+ "ts": "2026-11-21T20:37:05"
+}

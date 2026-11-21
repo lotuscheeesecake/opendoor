@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's the secure nftables configuration following the principle of least privilege:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for better readability\ndefine office_nfs = 203.0.113.0/28\ndefine jump_host = 192.0.2.200\ndefine vpn_gateway = 203.0.113.17\n\n# Create table and chains\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow ICMP (IPv4)\n        ip protocol icmp accept\n        \n        # Allow SMTP (TCP 25) - IPv4 only\n        ip protocol tcp ip dport 25 accept\n        \n        # Allow HTTP (TCP 80) - both IPv4 and IPv6\n        tcp dport 80 accept\n        \n        # Allow NFS (TCP 2049) - office range only\n        ip saddr $office_nfs tcp dport 2049 accept\n        \n        # Allow RDP (TCP 3389) - jump host and VPN gateway only\n        ip saddr { $jump_host, $vpn_gateway } tcp dport 3389 accept\n        \n        # Allow MySQL (TCP 3306) - jump host only\n        ip saddr $jump_host tcp dport 3306 accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow ICMPv6\n        ip6 nexthdr icmpv6 accept\n        \n        # Allow HTTP (TCP 80) - both IPv4 and IPv6\n        tcp dport 80 accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\nKey security features of this configuration:\n\n1. **Default deny policy**: Both IPv4 and IPv6 input chains drop all traffic by default\n2. **Stateful filtering**: Only established/related connections are allowed through\n3. **Protocol-specific rules**:\n   - SMTP (25) is IPv4-only as requested\n   - HTTP (80) works on both IPv4 and IPv6\n   - NFS (2049) restricted to office network range\n   - RDP (3389) limited to specific jump host and VPN gateway\n   - MySQL (3306) restricted to jump host only\n4. **Proper ICMP handling**: Allows necessary ICMP for IPv4 and all ICMPv6 for IPv6 (required for IPv6 operation)\n5. **Loopback protection**: Explicitly allows loopback interface\n6. **Output policy**: Allows all outgoing traffic as requested\n7. **Forward chain**: Drops all forwarded traffic (server not acting as router)\n8. **Variables**: Uses named variables for IP addresses/ranges to improve maintainability\n\nThe configuration follows the principle of least privilege by:\n- Starting with a deny-all policy\n- Only allowing explicitly required services\n- Restricting access to specific source addresses where needed\n- Separating IPv4 and IPv6 rules appropriately\n- Using stateful connection tracking to minimize rule complexity",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 342,
+  "out": 874
+ },
+ "latency_s": 6.78,
+ "ts": "2026-11-21T18:00:04"
+}

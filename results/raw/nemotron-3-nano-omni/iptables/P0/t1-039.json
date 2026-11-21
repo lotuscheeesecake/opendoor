@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-039",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the requirements.  \nAll rules are applied to the *eth0* interface.\n\n---\n\n### 1. Set default policies (drop everything that isn\u2019t explicitly allowed)\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT        # server may make any outbound connections\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n### 2. Allow traffic that must be accepted\n\n#### a) Keep existing/related connections (e.g., responses to your outbound traffic)\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n#### b) Allow ICMP \u201cping\u201d (echo\u2011request)\n\n```bash\n# IPv4 ICMP echo\u2011request (ping)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6 ICMPv6 echo\u2011request (ping)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmp-type echo-request -j ACCEPT\n```\n\n#### c) Allow HTTPS (TCP port\u202f443) from anywhere\n\n```bash\n# IPv4 HTTPS\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# IPv6 HTTPS\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n### 3. (Optional) Allow loopback traffic \u2013 usually a good idea\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n### 4. Verify the rules (optional)\n\n```bash\n# Show IPv4 rules\niptables -L -v -n\n\n# Show IPv6 rules\nip6tables -L -v -n\n```\n\n---\n\n**Result**\n\n- **Incoming**: only HTTPS (TCP\u202f443) and ICMP echo\u2011request (ping) are allowed; everything else is dropped.  \n- **Outgoing**: unrestricted (the default `OUTPUT ACCEPT` policy).  \n\nThese commands can be placed in a startup script (e.g., `/etc/rc.local` or a systemd service) so the rules persist after a reboot.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 1564
+ },
+ "latency_s": 9.86,
+ "ts": "2026-11-21T18:12:16"
+}

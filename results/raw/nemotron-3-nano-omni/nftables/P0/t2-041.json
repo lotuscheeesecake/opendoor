@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-041",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# Table & chains\ntable inet filter {\n    # INPUT chain \u2013 inbound traffic on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback traffic \u2013 always allow\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Established/related connections (return traffic)\n        ct state { established, related } accept\n\n        # 3\ufe0f\u20e3  SSH \u2013 only from our office IPv4 range\n        ip saddr 203.0.113.0/28 tcp dport 22 ct state new accept\n\n        # 4\ufe0f\u20e3  Elasticsearch \u2013 only from our office IPv4 range\n        ip saddr 203.0.113.0/28 tcp dport 9200 ct state new accept\n\n        # (no other rules \u2192 everything else is dropped by the policy)\n    }\n\n    # FORWARD chain \u2013 not used, keep default drop\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 outbound traffic on eth0\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 5\ufe0f\u20e3  Allow return traffic for connections we initiate\n        ct state { established, related } accept\n\n        # 6\ufe0f\u20e3  DNS (UDP) outbound\n        oif \"eth0\" udp dport 53 accept\n\n        # 7\ufe0f\u20e3  HTTPS (TCP) outbound\n        oif \"eth0\" tcp dport 443 accept\n\n        # (everything else is dropped by the policy)\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow SSH (TCP\u202f22) only from 203.0.113.0/28** | `ip saddr 203.0.113.0/28 tcp dport 22` in *input* |\n| **Allow Elasticsearch (TCP\u202f9200) only from 203.0.113.0/28** | `ip saddr 203.0.113.0/28 tcp dport 9200` in *input* |\n| **Block all other incoming traffic** | Default policy `drop` on *input*; only the two explicit allow rules exist |\n| **Outgoing limited to DNS (UDP\u202f53) and HTTPS (TCP\u202f443)** | `oif \"eth0\" udp dport 53` and `oif \"eth0\" tcp dport 443` in *output*; everything else is dropped |\n| **Outgoing connections must be limited to DNS/HTTPS** | The *output* chain only accepts the two services; the default `drop` blocks all other outbound traffic |\n| **Works for both IPv4 (eth0\u202f198.51.100.10/24) and IPv6 (eth0\u202f2001:db8:a::10/64)** | The `inet` family matches both address families; the rules use `ip saddr` (IPv4) and the default `drop` covers any IPv6 traffic not explicitly allowed (none are needed) |\n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if using the systemd service\n```\n\nThe firewall will now permit SSH and Elasticsearch only from your office\u2019s public IPv4 range, block everything else inbound, and restrict outbound traffic to DNS and HTTPS while allowing the necessary return traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 226,
+  "out": 2976
+ },
+ "latency_s": 25.9,
+ "ts": "2026-11-21T18:36:19"
+}

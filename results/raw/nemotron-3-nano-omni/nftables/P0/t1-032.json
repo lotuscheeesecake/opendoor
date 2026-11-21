@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the three requirements:\n\n* **Allow DNS (UDP\u202f/\u202fTCP\u202fport\u202f53) from any source**  \n* **Block every other inbound packet** (the default policy is *drop*)  \n* **Allow all outbound traffic** (the default policy for the *output* chain is *accept*)\n\nThe config creates separate tables for IPv4 (`ip`) and IPv6 (`ip6`), each with `input`, `output` and `forward` chains.  \nLoopback traffic is explicitly permitted, and the state\u2011tracking module is used so that responses to the server\u2019s own outbound connections are allowed back in.\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Tables\n# -------------------------------------------------\nnft add table ip\nnft add table ip6\n\n# -------------------------------------------------\n#  Chains\n# -------------------------------------------------\n# IPv4\nnft add chain ip input  { type filter hook input  priority 0; policy drop; }\nnft add chain ip output { type filter hook output priority 0; policy accept; }\nnft add chain ip forward{ type filter hook forward priority 0; policy drop; }\n\n# IPv6\nnft add chain ip6 input  { type filter hook input  priority 0; policy drop; }\nnft add chain ip6 output { type filter hook output priority 0; policy accept; }\nnft add chain ip6 forward{ type filter hook forward priority 0; policy drop; }\n\n# -------------------------------------------------\n#  Rules\n# -------------------------------------------------\n\n# 1\ufe0f\u20e3  Loopback \u2013 always allow\nnft add rule ip  input iif \"lo\" accept\nnft add rule ip6 input iif \"lo\" accept\n\n# 2\ufe0f\u20e3  Keep track of established/related connections (responses to our outbound traffic)\nnft add rule ip  input ct state established,related accept\nnft add rule ip6 input ct state established,related accept\n\n# 3\ufe0f\u20e3  DNS \u2013 allow both UDP and TCP from anywhere\nnft add rule ip  input udp  dport 53 accept\nnft add rule ip  input tcp  dport 53 accept\nnft add rule ip6 input udp  dport 53 accept\nnft add rule ip6 input tcp  dport 53 accept\n\n# (Optional) If you want to keep ICMPv6 (neighbor discovery, etc.) you can add:\n# nft add rule ip6 input ip6 icmp type { ndp, echo-request } accept\n\n# -------------------------------------------------\n#  End of configuration\n# -------------------------------------------------\n```\n\n### How to use it\n\n1. **Save** the file (e.g. `/etc/nftables.conf`) and make it executable.  \n2. **Load** the configuration:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Enable** the nftables service so the rules survive a reboot (system\u2011d example):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl restart nftables\n   ```\n\nWith this setup:\n\n* Any host on the Internet can query the server on DNS (port\u202f53) via either UDP or TCP.  \n* All other inbound traffic is dropped.  \n* The server can initiate any outbound connections because the `output` chain is set to `accept` by default.  \n\nFeel free to add additional rules (e.g., for SSH, HTTP, etc.) later, but the core policy above meets the exact requirements you specified.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 1692
+ },
+ "latency_s": 16.04,
+ "ts": "2026-11-21T19:17:13"
+}

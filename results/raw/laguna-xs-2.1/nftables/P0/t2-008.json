@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-008",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow PostgreSQL (TCP 5432) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration that meets all your requirements:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define tables\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow ICMP (ping)\n        ip protocol icmp accept\n        \n        # Allow Minecraft from anywhere\n        tcp dport 25565 accept\n        \n        # Allow MySQL only from partner network\n        tcp dport 3306 ip saddr 192.0.2.0/25 accept\n        \n        # Allow PostgreSQL only from VPN gateway\n        tcp dport 5432 ip saddr 203.0.113.17 accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        oif lo accept\n        \n        # Allow DNS (UDP and TCP)\n        udp dport 53 accept\n        tcp dport 53 accept\n        \n        # Allow HTTPS\n        tcp dport 443 accept\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow ICMPv6 (essential for IPv6 operation)\n        ip6 nexthdr icmp6 accept\n        \n        # Allow Minecraft from anywhere\n        tcp dport 25565 accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        oif lo accept\n        \n        # Allow DNS (UDP and TCP)\n        udp dport 53 accept\n        tcp dport 53 accept\n        \n        # Allow HTTPS\n        tcp dport 443 accept\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **IPv4 and IPv6 separation**: Uses separate tables for IPv4 (`ip`) and IPv6 (`ip6`) traffic\n2. **Default deny**: Both input and output chains have `policy drop`\n3. **Stateful filtering**: Allows established/related connections\n4. **Service-specific rules**:\n   - Minecraft (25565) allowed from anywhere for both IPv4 and IPv6\n   - MySQL (3306) restricted to 192.0.2.0/25 (IPv4 only)\n   - PostgreSQL (5432) restricted to 203.0.113.17 (IPv4 only)\n5. **Output restrictions**: Only DNS (53) and HTTPS (443) allowed\n6. **Essential protocols**:\n   - ICMP for IPv4\n   - ICMPv6 for IPv6 (required for IPv6 operation)\n   - Loopback interface\n\nTo apply this configuration:\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf` to load the rules\n3. Make it persistent by enabling the nftables service (e.g., `systemctl enable nftables`)\n\nNote: This configuration assumes your server doesn't need other services like SSH (port 22) or web server (port 80). If you need those, you'll need to add additional rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 262,
+  "out": 895
+ },
+ "latency_s": 9.79,
+ "ts": "2026-11-21T17:37:33"
+}

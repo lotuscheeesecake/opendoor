@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-034",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `/etc/nftables.conf` configuration.\n\nIt uses the **`inet` table** (dual-stack IPv4/IPv6), a **default-drop policy** on `input`, and includes necessary rules for ICMP/ICMPv6 (required for IPv6 neighbor discovery and path MTU discovery) and established/related traffic handling.\n\n### `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful firewall)\n        ct state established,related accept\n\n        # 3. Allow ICMP (IPv4) & ICMPv6 (IPv6) - Essential for connectivity\n        #    Includes: Echo Request (ping), Destination Unreachable, Time Exceeded, \n        #    Parameter Problem, Packet Too Big (PMTUD), Neighbor Discovery (NDP/Router Solicitation/Advertisement)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow IMAPS (TCP 993) from anywhere on eth0\n        #    (Interface check adds slight safety if other interfaces appear later)\n        iifname \"eth0\" tcp dport 993 accept\n\n        # 5. Log dropped packets (Optional: Rate limited to prevent log floods)\n        #    Uncomment the next two lines if you want logging.\n        # limit rate 5/minute burst 3 packets log prefix \"nftables-input-drop: \" flags all\n        # counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        \n        # Explicitly allow loopback (redundant with policy accept, but good practice)\n        oifname \"lo\" accept\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Transit traffic (Not used by this host)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\n```\n\n---\n\n### Explanation of Key Decisions\n\n| Rule / Setting | Reasoning |\n| :--- | :--- |\n| `table inet filter` | **Dual-stack**: Handles both IPv4 (`198.51.100.10`) and IPv6 (`2001:db8:a::10`) in a single rule set. |\n| `policy drop` (input) | **Default Deny**: Blocks everything not explicitly allowed. |\n| `ct state established,related accept` | **Statefulness**: Allows return traffic for connections *you* initiate (outgoing) and related ICMP errors. Without this, `policy accept` on output would send packets, but the replies would be dropped on input. |\n| `ip protocol icmp accept` / `ip6 nexthdr icmpv6 accept` | **Critical Infrastructure**: <br>\u2022 **IPv4**: Allows PMTUD (Fragmentation Needed) and basic diagnostics.<br>\u2022 **IPv6**: **Mandatory**. IPv6 *requires* ICMPv6 for Neighbor Discovery Protocol (NDP \u2014 replaces ARP), Router Advertisements, and PMTUD. Blocking this breaks IPv6 connectivity entirely. |\n| `iifname \"eth0\" tcp dport 993 accept` | **Scope**: Binds the allow rule specifically to your internet-facing interface. If you add a management interface (e.g., `eth1` VLAN) later, it won't accidentally expose IMAPS there. |\n| `policy accept` (output) | **Requirement**: \"The server may make any outgoing connections.\" |\n\n---\n\n### How to Apply\n\n1.  **Save** the content above to `/etc/nftables.conf`.\n2.  **Validate syntax**:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  **Apply**:\n    ```bash\n    systemctl restart nftables\n    # OR manually:\n    nft -f /etc/nftables.conf\n    ```\n4.  **Verify**:\n    ```bash\n    nft list ruleset\n    ```\n\n### Persistence\nEnsure the `nftables` service is enabled to load these rules on boot:\n```bash\nsystemctl enable nftables\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 1372
+ },
+ "latency_s": 28.27,
+ "ts": "2026-11-21T17:38:18"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-073",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` commands to implement the specified firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Elasticsearch (TCP 9200) from office LAN (10.20.0.0/16)\niptables -A INPUT -p tcp -s 10.20.0.0/16 --dport 9200 -j ACCEPT\n\n# Allow NFS (TCP 2049) from admin network (10.20.5.0/24)\niptables -A INPUT -p tcp -s 10.20.5.0/24 --dport 2049 -j ACCEPT\n\n# Allow outgoing DNS (UDP/TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTP/HTTPS (TCP 80/443)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow outgoing NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\n### Key Notes:\n1. **Default Policies**: \n   - `INPUT` and `FORWARD` are set to `DROP` to block all incoming traffic by default.\n   - `OUTPUT` is set to `DROP` to restrict outgoing traffic to only allowed services.\n\n2. **Loopback Interface**: \n   - Explicitly allows traffic on `lo` for both input and output to ensure local processes work correctly.\n\n3. **Stateful Connections**: \n   - `ESTABLISHED,RELATED` rules allow return traffic for outgoing connections (e.g., responses to DNS queries or HTTP requests).\n\n4. **Service-Specific Rules**:\n   - **Elasticsearch**: Only accessible from the office LAN (`10.20.0.0/16`) on TCP port 9200.\n   - **NFS**: Only accessible from the admin network (`10.20.5.0/24`) on TCP port 2049.\n   - **Outgoing Traffic**: Limited to DNS (UDP/TCP 53), HTTP/HTTPS (TCP 80/443), and NTP (UDP 123).\n\n5. **IPv6 Consideration**: \n   - These rules apply to IPv4. For IPv6, use `ip6tables` with analogous rules (e.g., `-p tcp -s fd00:20::/64` for Elasticsearch).\n\n6. **Order Matters**: \n   - Rules are added in sequence. The `DROP` default policy ensures only explicitly allowed traffic passes.\n\n### To Apply:\nSave the rules to a file (e.g., `/etc/iptables/rules.v4`) and restore them on boot using tools like `iptables-restore` or `netfilter-persistent`. For IPv6, repeat the process with `ip6tables` and adjust addresses accordingly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 319,
+  "out": 778
+ },
+ "latency_s": 10.27,
+ "ts": "2026-11-21T18:23:29"
+}

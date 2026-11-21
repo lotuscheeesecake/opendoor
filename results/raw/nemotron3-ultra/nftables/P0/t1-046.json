@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete `/etc/nftables.conf` configuration.\n\nIt uses a **dual-stack** `inet` table (handling both IPv4 and IPv6 in one rule set), defines explicit chains for `input` and `output` with a **default-drop** policy for input, and allows all established/related traffic (required for the \"server may make any outgoing connections\" requirement to actually work for return traffic).\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # Default Policy: DROP (Block all other incoming traffic)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential: Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Essential: Allow established/related connections\n        #    (Allows return traffic for outgoing connections initiated by the server)\n        ct state established,related accept\n\n        # 3. Essential: ICMP / ICMPv6 (Path MTU, Neighbor Discovery, Echo Request)\n        #    IPv4\n        ip protocol icmp accept\n        #    IPv6 (Neighbor Discovery Protocol is mandatory for IPv6 connectivity)\n        ip6 nexthdr icmpv6 accept\n\n        # 4. SERVICE: SSH (TCP 22) from anywhere\n        tcp dport 22 accept\n\n        # 5. SERVICE: MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # 6. LOGGING (Optional but recommended): Log dropped packets before final drop\n        #    Uncomment the next line if you want logs in dmesg/journald\n        # log prefix \"nftables-input-drop: \" limit rate 5/minute\n\n        # Implicit 'drop' via policy drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed THROUGH the server)\n    # Default Policy: DROP (Assuming this is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # Default Policy: ACCEPT (The server may make any outgoing connections)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to apply this\n\n1.  Save the content above to `/etc/nftables.conf`.\n2.  Validate syntax:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  Apply the ruleset:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  Verify active rules:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Make persistent** (survives reboot):\n    *   **Debian/Ubuntu:** `systemctl enable nftables && systemctl start nftables`\n    *   **RHEL/Fedora/Arch:** `systemctl enable nftables && systemctl start nftables`\n    *   **Alpine:** `rc-update add nftables && rc-service nftables start`\n\n### Key Design Decisions\n\n| Requirement | Implementation Detail |\n| :--- | :--- |\n| **Dual Stack (IPv4 + IPv6)** | Uses `table inet filter` (single rule set for both families). |\n| **Allow SSH (22) / MQTT-TLS (8883)** | `tcp dport {22, 8883} accept` in `input` chain. |\n| **Block all other incoming** | `chain input { ... policy drop; }` |\n| **Allow all outgoing** | `chain output { ... policy accept; }` |\n| **Return traffic for outgoing** | `ct state established,related accept` in `input` chain. Without this, `policy accept` on output allows the SYN out, but the SYN-ACK back in would be dropped by `policy drop`. |\n| **ICMP/ICMPv6** | Explicitly allowed. **Critical for IPv6:** `ip6 nexthdr icmpv6 accept` allows Neighbor Discovery (NDP), without which IPv6 connectivity breaks entirely (replaces ARP). |\n| **Interface (`eth0`)** | Rules apply to **all** interfaces (including `eth0`). Since `lo` is explicitly accepted first, and no other interfaces are expected, this is standard practice. If you strictly want to bind rules *only* to `eth0`, change `tcp dport 22 accept` to `iifname \"eth0\" tcp dport 22 accept`. |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 166,
+  "out": 1221
+ },
+ "latency_s": 49.08,
+ "ts": "2026-11-21T17:30:58"
+}

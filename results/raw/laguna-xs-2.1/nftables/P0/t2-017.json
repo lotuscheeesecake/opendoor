@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-017",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from the office LAN 10.20.0.0/16.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the **nftables configuration** tailored to your requirements. This configuration ensures:\n\n- **HTTPS (TCP 443)** is accessible from anywhere.\n- **Prometheus node exporter (TCP 9100)** is only accessible from the **office LAN (10.20.0.0/16)**.\n- **PostgreSQL (TCP 5432)** is only accessible from the **office public range (203.0.113.0/28)**.\n- All **other incoming traffic is blocked**.\n- **Outgoing traffic is restricted to DNS (UDP/TCP 53)** and **HTTPS (TCP 443)**.\n\n---\n\n### \u2705 **nftables Configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback interface\n        iif lo accept\n\n        # Allow HTTPS (TCP 443) from anywhere\n        tcp dport 443 accept\n\n        # Allow Prometheus node exporter (TCP 9100) only from office LAN\n        ip saddr 10.20.0.0/16 tcp dport 9100 accept\n\n        # Allow PostgreSQL (TCP 5432) only from office public range\n        ip saddr 203.0.113.0/28 tcp dport 5432 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n---\n\n### \ud83d\udccc Notes\n\n- **IPv6 Support**: The configuration uses the `inet` family, which supports both IPv4 and IPv6. If you need to restrict certain rules to IPv6 only, you can use `ip6` instead of `ip` in the relevant rules.\n- **Default Policies**:\n  - **Input**: `drop` \u2014 Only explicitly allowed traffic is permitted.\n  - **Output**: `drop` \u2014 Only DNS and HTTPS are allowed.\n- **Stateful Inspection**: The `ct state established,related` rule ensures that responses to outgoing connections are allowed.\n- **Loopback Interface**: Always allowed to ensure local services function correctly.\n\n---\n\n### \ud83e\uddea Testing the Configuration\n\nTo apply the configuration:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nTo verify the rules:\n\n```bash\nsudo nft list ruleset\n```\n\n---\n\nThis configuration is secure, minimal, and aligned with your requirements. Let me know if you'd like to add logging or rate-limiting for specific services.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 326,
+  "out": 679
+ },
+ "latency_s": 6.53,
+ "ts": "2026-11-21T18:34:59"
+}

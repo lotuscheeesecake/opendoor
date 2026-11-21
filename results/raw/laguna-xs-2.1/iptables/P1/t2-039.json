@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-039",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our partner's network 192.0.2.0/25.\n- Allow SNMP (UDP 161) only from the office LAN 10.20.0.0/16.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure iptables configuration following the principle of least privilege:\n\n```bash\n# Flush existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\niptables -A OUTPUT -p udp --sport 1194 -j ACCEPT\n\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\nip6tables -A OUTPUT -p udp --sport 1194 -j ACCEPT\n\n# Allow RDP (TCP 3389) only from partner network\niptables -A INPUT -s 192.0.2.0/25 -p tcp --dport 3389 -j ACCEPT\niptables -A OUTPUT -d 192.0.2.0/25 -p tcp --sport 3389 -j ACCEPT\n\n# Allow SNMP (UDP 161) only from office LAN\niptables -A INPUT -s 10.20.0.0/16 -p udp --dport 161 -j ACCEPT\niptables -A OUTPUT -d 10.20.0.0/16 -p udp --sport 161 -j ACCEPT\n\n# Allow ping from office LAN (both IPv4 and IPv6)\niptables -A INPUT -s 10.20.0.0/16 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A OUTPUT -d 10.20.0.0/16 -p icmp --icmp-type echo-reply -j ACCEPT\n\nip6tables -A INPUT -s fd00:20::/64 -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\nip6tables -A OUTPUT -d fd00:20::/64 -p ipv6-icmp --icmpv6-type echo-reply -j ACCEPT\n\n# Allow outgoing DNS (TCP and UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTP/HTTPS (TCP 80 and 443)\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\nip6tables -A OUTPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow outgoing NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\nKey security features of this configuration:\n\n1. **Default DROP policy**: All traffic is blocked by default\n2. **Stateful filtering**: Only allows return traffic for established connections\n3. **Loopback protection**: Explicitly allows loopback interface\n4. **Source-based restrictions**: RDP and ping are limited to specific networks\n5. **Protocol-specific rules**: Uses appropriate protocols (ICMP for ping, UDP/TCP for services)\n6. **IPv4 and IPv6 separation**: Separate rule sets for each protocol family\n7. **Minimal necessary access**: Only required ports and services are allowed\n\nTo make these rules persistent across reboots, you would typically save them using:\n```bash\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\nOr use your distribution's specific method for saving iptables rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 401,
+  "out": 1001
+ },
+ "latency_s": 7.26,
+ "ts": "2026-11-21T17:58:26"
+}

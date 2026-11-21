@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u2011table, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Flush any existing ruleset\nflush ruleset\n\n# 2\ufe0f\u20e3  Create a table that handles both IPv4 and IPv6\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 only traffic that arrives on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # a) Accept traffic that is part of an established/related session\n        #    (required so that outbound connections can receive their replies)\n        iif eth0 ct state established,related accept\n\n        # b) Allow SIP \u2013 UDP 5060, from any source, to either of our addresses\n        ip   daddr 198.51.100.10 udp dport 5060 accept\n        ip6  daddr 2001:db8:a::10 udp dport 5060 accept\n\n        # c) Allow IMAPS \u2013 TCP 993, from any source, to either of our addresses\n        ip   daddr 198.51.100.10 tcp dport 993 accept\n        ip6  daddr 2001:db8:a::10 tcp dport 993 accept\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 the server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 we do not want the host to act as a router\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n\n| Chain | Default policy | What is allowed |\n|-------|----------------|-----------------|\n| **input** | `drop` \u2013 everything that reaches the server is blocked unless explicitly permitted. |\n| \u2011\u202f`iif eth0` | limits the rule set to traffic that arrives on the external interface (`eth0`). |\n| \u2011\u202f`ct state established,related` | lets return traffic for any outbound connection (the \u201cany outgoing connections\u201d requirement). |\n| \u2011\u202f`udp dport 5060` (IPv4 & IPv6) | permits SIP traffic from anywhere. |\n| \u2011\u202f`tcp dport 993` (IPv4 & IPv6) | permits IMAPS traffic from anywhere. |\n| **output** | `accept` \u2013 the server may open any outbound connection (no restrictions). |\n| **forward** | `drop` \u2013 the host will not forward packets for other machines. |\n\nThe configuration is deliberately simple:\n\n* A single `inet` table lets us write one rule set that automatically applies to both IPv4 (`ip`) and IPv6 (`ip6`) families.  \n* Rules are ordered so that the \u201cestablished/related\u201d rule comes first; this is essential for the server to receive the responses to the outbound connections it creates.  \n* All other inbound packets match the default `drop` policy, satisfying the \u201cblock all other incoming traffic\u201d requirement.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n# or, on systems using the nftables service:\nsudo systemctl enable --now nftables\n```\n\nNow the server will accept SIP (UDP\u202f5060) and IMAPS (TCP\u202f993) from any host, block every other inbound packet, and freely initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 167,
+  "out": 2705
+ },
+ "latency_s": 19.7,
+ "ts": "2026-11-21T18:27:45"
+}

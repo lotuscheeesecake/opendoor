@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-014",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's the secure nftables configuration following the principle of least privilege:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses and gateways\ndefine internet_iface = \"eth0\"\ndefine ipv4_gw = \"198.51.100.1\"\ndefine ipv6_gw = \"2001:db8:a::1\"\n\n# Create table and chains\nadd table ip filter\nadd table ip6 filter\n\n# IPv4 chains\nadd chain ip filter input { type filter hook input priority 0 \\; policy drop \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; policy drop \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; policy accept \\; }\n\n# IPv6 chains\nadd chain ip6 filter input { type filter hook input priority 0 \\; policy drop \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; policy drop \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; policy accept \\; }\n\n# Allow established/related connections\nadd rule ip filter input ct state established,related accept\nadd rule ip6 filter input ct state established,related accept\n\n# Allow loopback traffic\nadd rule ip filter input iif lo accept\nadd rule ip6 filter input iif lo accept\n\n# Allow DNS (UDP and TCP 53)\nadd rule ip filter input udp dport 53 accept\nadd rule ip filter input tcp dport 53 accept\nadd rule ip6 filter input udp dport 53 accept\nadd rule ip6 filter input tcp dport 53 accept\n\n# Allow OpenVPN (UDP 1194)\nadd rule ip filter input udp dport 1194 accept\nadd rule ip6 filter input udp dport 1194 accept\n\n# Allow ICMP (ping)\nadd rule ip filter input ip protocol icmp accept\nadd rule ip6 filter input ip6 nexthdr icmpv6 accept\n\n# Allow outgoing traffic (output chain already accepts by default)\n```\n\nKey security features of this configuration:\n\n1. **Default Deny Policy**: Both input chains default to dropping all traffic\n2. **Stateful Filtering**: Only allows established/related connections\n3. **Protocol-Specific Rules**:\n   - DNS (TCP/UDP 53) from any source\n   - OpenVPN (UDP 1194) from any source\n   - ICMP for both IPv4 and IPv6\n4. **Loopback Protection**: Explicitly allows loopback traffic\n5. **Separate IPv4/IPv6 Handling**: Treats both protocols independently\n6. **No Forwarding**: Drops all forwarded traffic (not a router)\n7. **Output Chain**: Accepts all outgoing traffic as required\n\nTo apply this configuration:\n1. Save it as `/etc/nftables.conf`\n2. Run `nft -f /etc/nftables.conf`\n3. Enable at boot with `systemctl enable nftables`\n\nThe configuration follows security best practices by:\n- Only opening necessary ports\n- Using stateful connection tracking\n- Separating IPv4 and IPv6 rules\n- Explicitly allowing only required protocols\n- Maintaining default deny stance\n- Not exposing unnecessary services",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 691
+ },
+ "latency_s": 6.52,
+ "ts": "2026-11-21T18:05:02"
+}

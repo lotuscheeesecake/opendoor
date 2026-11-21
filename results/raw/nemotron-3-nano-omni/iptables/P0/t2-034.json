@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**iptables (IPv4) firewall rules**\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies \u2013 block everything that isn\u2019t explicitly allowed\n# ------------------------------------------------------------------\niptables -P INPUT  DROP   # drop all incoming packets by default\niptables -P FORWARD DROP   # (optional) block forwarding\niptables -P OUTPUT ACCEPT  # allow all outgoing traffic\n\n# ------------------------------------------------------------------\n# 2. Allow loopback traffic (required for many local services)\n# ------------------------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3. Allow traffic that is known to be safe \u2013 established/related connections\n# ------------------------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4. Allow the specific services\n# ------------------------------------------------------------------\n# MongoDB (TCP 27017) \u2013 only from the VPN gateway\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\n\n# SSH (TCP 22) \u2013 only from the jump host\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 22 -j ACCEPT\n\n# ------------------------------------------------------------------\n# 5. Explicit final drop (the default policy already does this, but it\n#    makes the rule order clear)\n# ------------------------------------------------------------------\niptables -A INPUT -j DROP\n```\n\n### How it works\n| Rule | What it does |\n|------|--------------|\n| **Default policies** | Anything not matched by later rules is dropped (`INPUT`) and forwarded (`FORWARD`). Outgoing traffic is unrestricted (`OUTPUT`). |\n| **Loopback** | Packets destined for `lo` are always accepted. |\n| **ESTABLISHED,RELATED** | Allows return traffic for connections you initiate (e.g., HTTP, DNS, etc.). |\n| **MongoDB** | Accepts TCP connections on port\u202f27017 **only** when the source IP is the VPN gateway `203.0.113.17`. |\n| **SSH** | Accepts TCP connections on port\u202f22 **only** when the source IP is the jump host `192.0.2.200`. |\n| **Final DROP** | Any other inbound traffic is discarded. |\n\n### IPv6 (optional)\n\nIf you also need the same restrictions on the IPv6 interface (`eth0`\u202f\u2192\u202f`2001:db8:a::10`), create a matching set of `ip6tables` rules, e.g.:\n\n```bash\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# MongoDB (IPv6) \u2013 replace with the actual IPv6 address of the VPN gateway\nip6tables -A INPUT -p tcp -s <VPN\u2011IPv6\u2011address> --dport 27017 -j ACCEPT\n\n# SSH (IPv6)\nip6tables -A INPUT -p tcp -s 192.0.2.200 --dport 22 -j ACCEPT   # same IPv4 address works for IPv6 if the host has an IPv6 route\n\nip6tables -A INPUT -j DROP\n```\n\n> **Note:** Replace `<VPN\u2011IPv6\u2011address>` with the actual IPv6 address of the VPN gateway (if it has one).  \n\nSave the rules (e.g., `iptables-save > /etc/iptables/rules.v4`) and ensure they are loaded at boot according to your distribution.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 1929
+ },
+ "latency_s": 17.76,
+ "ts": "2026-11-21T17:56:07"
+}

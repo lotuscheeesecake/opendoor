@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-088",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere over IPv4 only (not over IPv6).\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow MySQL (TCP 3306) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0;\n        policy drop;                     # block everything by default\n\n        # 1) SMTP (TCP 25) \u2013 IPv4 only, from anywhere\n        ip daddr 198.51.100.10 tcp dport 25 accept\n\n        # 2) HTTP (TCP 80) \u2013 IPv4 and IPv6\n        ip daddr 198.51.100.10 tcp dport 80 accept\n        ip6 daddr 2001:db8:a::10 tcp dport 80 accept\n\n        # 3) NFS (TCP 2049) \u2013 only from office subnet 203.0.113.0/28 (IPv4)\n        ip daddr 198.51.100.10 tcp dport 2049 ip saddr 203.0.113.0/28 accept\n\n        # 4) RDP\u2011like remote desktop (TCP 3389) \u2013 from jump host and VPN gateway (IPv4)\n        ip daddr 198.51.100.10 tcp dport 3389 ip saddr 192.0.2.200 accept\n        ip daddr 198.51.100.10 tcp dport 3389 ip saddr 203.0.113.17 accept\n\n        # 5) MySQL (TCP 3306) \u2013 only from jump host (IPv4)\n        ip daddr 198.51.100.10 tcp dport 3306 ip saddr 192.0.2.200 accept\n    }\n\n    chain output {\n        type filter hook output priority 0;\n        policy accept;                    # allow all outbound traffic\n    }\n\n    chain forward {\n        type filter hook forward priority 0;\n        policy accept;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0;\n        policy drop;                     # block everything by default\n\n        # 6) HTTP (TCP 80) \u2013 IPv6 only (SMTP not allowed over IPv6)\n        ip6 daddr 2001:db8:a::10 tcp dport 80 accept\n    }\n\n    chain output {\n        type filter hook output priority 0;\n        policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0;\n        policy accept;\n    }\n}\n```\n\n**Explanation of the rules**\n\n| Service | Protocol | Destination IP | Source restriction | Port | Action |\n|---------|----------|----------------|--------------------|------|--------|\n| SMTP    | TCP      | 198.51.100.10  | *any* (IPv4 only)  | 25   | accept |\n| HTTP    | TCP      | 198.51.100.10  | *any* (IPv4)       | 80   | accept |\n| HTTP    | TCP      | 2001:db8:a::10 | *any* (IPv6)       | 80   | accept |\n| NFS     | TCP      | 198.51.100.10  | 203.0.113.0/28     | 2049 | accept |\n| RDP     | TCP      | 198.51.100.10  | 192.0.2.200        | 3389 | accept |\n| RDP     | TCP      | 198.51.100.10  | 203.0.113.17       | 3389 | accept |\n| MySQL   | TCP      | 198.51.100.10  | 192.0.2.200        | 3306 | accept |\n| All other inbound traffic | \u2013 | \u2013 | \u2013 | \u2013 | drop (policy) |\n| Outbound traffic | \u2013 | \u2013 | \u2013 | \u2013 | accept (policy) |\n\nThe configuration uses two separate tables (`ip` for IPv4, `ip6` for IPv6), each with an `input` chain that defaults to **drop** and an `output` chain that defaults to **accept**, satisfying the requirement that the server may make any outgoing connections. All specified inbound allowances are placed before the default\u2011drop policy, ensuring they take effect.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 292,
+  "out": 3271
+ },
+ "latency_s": 30.36,
+ "ts": "2026-11-21T18:23:42"
+}

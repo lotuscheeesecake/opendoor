@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-062",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow SSH (TCP 22) only from our monitoring server 10.20.9.4 and our admin network 10.20.5.0/24.\n- Allow PostgreSQL (TCP 5432) only from the office LAN 10.20.0.0/16.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (single\u2011file, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 table\ntable ip filter {\n    # INPUT chain \u2013 default DROP (least\u2011privilege)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback traffic \u2013 always accept\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Established/related connections (return traffic, etc.)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Redis (TCP 6379) \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 6379 accept\n\n        # 4\ufe0f\u20e3  SSH (TCP 22) \u2013 from monitoring server\n        ip saddr 10.20.9.4   tcp dport 22 accept\n\n        # 5\ufe0f\u20e3  SSH (TCP 22) \u2013 from admin network\n        ip saddr 10.20.5.0/24 tcp dport 22 accept\n\n        # 6\ufe0f\u20e3  PostgreSQL (TCP 5432) \u2013 from the office LAN\n        ip saddr 10.20.0.0/16 tcp dport 5432 accept\n\n        # 7\ufe0f\u20e3  Anything else that reaches this chain is blocked\n        #    (policy drop already in effect)\n    }\n\n    # OUTPUT chain \u2013 allow everything outbound\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 no forwarding expected, drop by default\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iif \"lo\" accept\n        ct state established,related accept\n\n        # No explicit inbound allow rules for IPv6 (all other traffic is dropped)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow Redis (TCP\u202f6379) only from 192.0.2.200** | `ip saddr 192.0.2.200 tcp dport 6379 accept` (IPv4 only) |\n| **Allow SSH (TCP\u202f22) from 10.20.9.4 and 10.20.5.0/24** | Two separate rules: `ip saddr 10.20.9.4 tcp dport 22 accept` and `ip saddr 10.20.5.0/24 tcp dport 22 accept` |\n| **Allow PostgreSQL (TCP\u202f5432) from 10.20.0.0/16** | `ip saddr 10.20.0.0/16 tcp dport 5432 accept` |\n| **Block all other inbound traffic (IPv4\u202f&\u202fIPv6)** | `policy drop` on the `input` chain; no other accept rules \u2192 everything else is denied. |\n| **Server may make any outbound connections** | `policy accept` on the `output` chain (both families). |\n| **Least\u2011privilege, deny\u2011by\u2011default** | Default `drop` on `input` and `forward`; only explicitly permitted traffic is allowed. |\n| **Secure** | \u2022 Loopback (`iif \"lo\"`) is always accepted. <br>\u2022 `ct state established,related` permits return traffic for connections the server initiates. <br>\u2022 All other inbound packets are dropped. <br>\u2022 Outbound traffic is unrestricted, as required. |\n\nSave the file (e.g., `/etc/nftables.conf`), enable the service (`systemctl enable --now nftables`), and the firewall will be active with the desired ruleset.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 333,
+  "out": 3573
+ },
+ "latency_s": 29.64,
+ "ts": "2026-11-21T21:00:37"
+}

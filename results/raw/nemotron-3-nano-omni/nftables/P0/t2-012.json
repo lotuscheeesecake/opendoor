@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-012",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Tables \u2013 one for IPv4, one for IPv6\n# -------------------------------------------------\ntable ip {\n    type filter hook input priority 0; policy drop;\n    chain input {\n        # 1\ufe0f\u20e3  Loopback \u2013 accept everything that is local\n        iif lo accept\n        ip daddr 127.0.0.0/8 accept\n\n        # 2\ufe0f\u20e3  Keep stateful traffic (responses to our outbound connections)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Elasticsearch \u2013 only from the VPN gateway (IPv4)\n        tcp dport 9200 ip saddr 203.0.113.17 accept\n\n        # 4\ufe0f\u20e3  Redis \u2013 only from the jump host and the partner /25 (IPv4)\n        tcp dport 6379 ip saddr 192.0.2.200 accept\n        tcp dport 6379 ip saddr 192.0.2.0/25 accept\n\n        # 5\ufe0f\u20e3  Anything else that reaches this chain is dropped\n        drop\n    }\n}\n\ntable ip6 {\n    type filter hook input priority 0; policy drop;\n    chain input {\n        # 1\ufe0f\u20e3  Loopback \u2013 accept everything that is local (IPv6)\n        iif lo accept\n        ip6 daddr 2001:db8::/32 accept   # link\u2011local & unique\u2011local addresses\n\n        # 2\ufe0f\u20e3  Keep stateful traffic (responses to our outbound connections)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  No inbound services are explicitly allowed for IPv6,\n        #     therefore all other IPv6 inbound traffic is dropped by the policy.\n    }\n}\n\n# -------------------------------------------------\n#  Output chain \u2013 allow any outbound traffic\n# -------------------------------------------------\nchain output {\n    type filter hook output priority 0; policy accept;\n}\n```\n\n### How it works\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **input** (IPv4) | `iif lo` + `ip daddr 127.0.0.0/8` | Accept all traffic that originates from or is destined to the local host (loopback). |\n| **input** (IPv4) | `ct state established,related` | Allow return traffic for any outbound connections the server makes. |\n| **input** (IPv4) | `tcp dport 9200 ip saddr 203.0.113.17` | Permit Elasticsearch only from the VPN gateway (`203.0.113.17`). |\n| **input** (IPv4) | `tcp dport 6379 ip saddr 192.0.2.200` | Permit Redis from the jump host (`192.0.2.200`). |\n| **input** (IPv4) | `tcp dport 6379 ip saddr 192.0.2.0/25` | Permit Redis from the partner\u2019s network (`192.0.2.0/25`). |\n| **input** (IPv4) | `drop` (implicit via policy) | Block every other inbound packet. |\n| **input** (IPv6) | `iif lo` + `ip6 daddr 2001:db8::/32` | Accept loopback traffic on IPv6. |\n| **input** (IPv6) | `ct state established,related` | Allow return traffic for outbound connections. |\n| **input** (IPv6) | *no explicit allow* | All other inbound IPv6 traffic is dropped by the table\u2019s `policy drop`. |\n| **output** | `policy accept` | The server may initiate any outbound connections (no restriction). |\n\nThe configuration therefore:\n\n* **Allows** the two services **only** from the specified sources (IPv4 only, as required).  \n* **Blocks** every other inbound packet, both IPv4 and IPv6.  \n* **Allows** the server to make **any** outbound connections.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nMake sure the `nftables` service is active (`systemctl enable --now nftables`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 223,
+  "out": 3126
+ },
+ "latency_s": 23.74,
+ "ts": "2026-11-21T18:42:09"
+}

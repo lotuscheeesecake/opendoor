@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-030",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow NFS (TCP 2049) only from the backup server 10.20.7.21.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17 and the backup server 10.20.7.21.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the requirements.\n\n### Key Security Principles Applied:\n1.  **Default Deny**: The `INPUT` chain policy is set to `DROP`.\n2.  **Loopback**: Explicitly allow traffic on `lo` (required for local services).\n3.  **Established/Related**: Allow return traffic for outgoing connections (required for \"server may make any outgoing connections\").\n4.  **Specific Allows**: Only the explicitly requested services are allowed from the specified sources.\n5.  **ICMP**: Allow ping (ICMP echo-request) from anywhere.\n6.  **No Unnecessary Rules**: No rules for SSH, HTTP, or other services unless specified.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean State)\n```bash\niptables -F\niptables -X\n```\n\n### Step 2: Set Default Policies\n```bash\n# Drop all incoming traffic by default\niptables -P INPUT DROP\n\n# Allow all outgoing traffic (as per requirement)\niptables -P OUTPUT ACCEPT\n\n# Drop forwarded traffic (unless this is a router, which it isn't)\niptables -P FORWARD DROP\n```\n\n### Step 3: Allow Loopback Traffic\n```bash\niptables -A INPUT -i lo -j ACCEPT\n```\n\n### Step 4: Allow Established and Related Connections\nThis allows the server to respond to its own outgoing connections (e.g., DNS lookups, package updates, etc.).\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow Ping (ICMP Echo Request) from Anywhere\n```bash\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### Step 6: Allow HTTPS (TCP 443) from Anywhere\n```bash\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 7: Allow NFS (TCP 2049) Only from Backup Server (10.20.7.21)\n```bash\niptables -A INPUT -p tcp --dport 2049 -s 10.20.7.21 -j ACCEPT\n```\n\n### Step 8: Allow MySQL (TCP 3306) Only from VPN Gateway (203.0.113.17) and Backup Server (10.20.7.21)\n```bash\niptables -A INPUT -p tcp --dport 3306 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -p tcp --dport 3306 -s 10.20.7.21 -j ACCEPT\n```\n\n---\n\n### Verification\nAfter applying the rules, verify the configuration:\n```bash\niptables -L -n -v\n```\n\n### Important Notes:\n1.  **IPv6**: The above rules are for IPv4 (`iptables`). If you also need to secure IPv6, you must apply similar rules using `ip6tables`. The requirements mention IPv6 addresses, so if you want to block IPv6 traffic by default, you should also configure `ip6tables` with a default `DROP` policy and allow only the necessary services.\n2.  **NFS Dependencies**: NFS often uses additional ports (e.g., `rpcbind` on port 111, or ephemeral ports for `mountd`). If your NFS setup requires these, you may need to add additional rules. However, since the requirement specifically says \"NFS (TCP 2049)\", only that port is allowed. If NFS fails, check if `rpcbind` or other NFS helper services are needed.\n3.  **Persistence**: These rules are not persistent across reboots. To make them persistent, use `iptables-save` and configure your system to load them at boot (e.g., via `netfilter-persistent` on Debian/Ubuntu or `iptables-services` on RHEL/CentOS).\n\n### Optional: IPv6 Rules (if needed)\nIf you want to apply the same logic to IPv6:\n```bash\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # Ping v6\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n# Note: NFS and MySQL rules for IPv6 would require the IPv6 addresses of the backup server and VPN gateway, which were not provided.\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 316,
+  "out": 1061
+ },
+ "latency_s": 32.4,
+ "ts": "2026-11-21T19:53:21"
+}

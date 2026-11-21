@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-045",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17 and the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration that implements all the specified requirements:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define tables for IPv4 and IPv6\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow SMTP from anywhere\n        tcp dport 25 accept\n\n        # Allow HTTP on port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # Allow Samba (TCP 445) only from VPN gateway and jump host\n        tcp dport 445 ip saddr 203.0.113.17 accept\n        tcp dport 445 ip saddr 192.0.2.200 accept\n\n        # Allow PostgreSQL (TCP 5432) only from jump host\n        tcp dport 5432 ip saddr 192.0.2.200 accept\n\n        # Allow RDP (TCP 3389) only from VPN gateway\n        tcp dport 3389 ip saddr 203.0.113.17 accept\n\n        # Allow established/related connections\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Allow established/related connections\n        ct state established,related accept\n    }\n}\n\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow SMTP from anywhere\n        tcp dport 25 accept\n\n        # Allow HTTP on port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # Allow established/related connections\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Allow established/related connections\n        ct state established,related accept\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **IPv4/IPv6 Separation**:\n   - Uses separate tables for IPv4 (`ip`) and IPv6 (`ip6`)\n   - IPv6 only allows the explicitly permitted services (SMTP and HTTP)\n\n2. **Input Chain Rules**:\n   - SMTP (25) and HTTP (8080) are open to all sources\n   - Samba (445) restricted to 203.0.113.17 and 192.0.2.200\n   - PostgreSQL (5432) restricted to 192.0.2.200\n   - RDP (3389) restricted to 203.0.113.17\n   - Default policy is DROP\n   - Allows established/related connections\n\n3. **Output Chain Rules**:\n   - Only allows DNS (UDP/TCP 53) and HTTPS (TCP 443)\n   - Default policy is DROP\n   - Allows established/related connections\n\n4. **Connection Tracking**:\n   - Uses `ct state` to allow return traffic for outgoing connections\n   - Prevents blocking of responses to allowed outgoing traffic\n\n5. **Security**:\n   - Explicit allow rules for required services\n   - Default deny policy for both input and output\n   - No IPv6-specific restrictions beyond what's explicitly required\n\nTo apply this configuration:\n1. Save it to a file (e.g., `firewall.nft`)\n2. Run with root privileges: `nft -f firewall.nft`\n\nThe configuration assumes:\n- The server's IPv6 address is 2001:db8:a::10\n- Default gateways are properly configured in the system's routing table\n- Connection tracking is available (requires `nf_conntrack` kernel module)\n- The system has proper DNS and HTTPS connectivity through the allowed ports\n\nThis setup provides a secure baseline while meeting all the specified requirements for both IPv4 and IPv6 traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 343,
+  "out": 983
+ },
+ "latency_s": 19.61,
+ "ts": "2026-11-21T18:38:48"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-006",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from our admin network 10.20.5.0/24.\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**iptables (IPv4) \u2013 \u201cdeny\u2011by\u2011default, allow\u2011only\u2011what\u2011is\u2011required\u201d**\n\n```bash\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Set default DROP policies (least\u2011privilege)\n# -------------------------------------------------\niptables -P INPUT  DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Allow essential traffic that must be permitted\n# -------------------------------------------------\n# Loopback (local) traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Keep state of established/related connections (return traffic)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 3\ufe0f\u20e3  Inbound (INPUT) \u2013 allow only the services you need\n# -------------------------------------------------\n\n# PostgreSQL (TCP 5432) \u2013 only from the admin LAN 10.20.5.0/24\n# This traffic will arrive on the internal interface eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 5432 -j ACCEPT\n\n# MySQL (TCP 3306) \u2013 only from the VPN gateway 203.0.113.17\n# This traffic will arrive on the external interface eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3306 -j ACCEPT\n\n# (All other inbound packets are dropped by the default DROP policy)\n```\n\n```bash\n# -------------------------------------------------\n# 4\ufe0f\u20e3  Outbound (OUTPUT) \u2013 limit to DNS and HTTPS\n# -------------------------------------------------\n\n# DNS \u2013 UDP 53, outbound via the external interface eth0\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 TCP 443, outbound via the external interface eth0\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# (All other outbound traffic is dropped by the default DROP policy)\n```\n\n---\n\n### Optional IPv6 (ip6tables) rules  \nIf you also want to lock down IPv6 traffic (the server has IPv6 addresses), you can apply the same \u201cdeny\u2011by\u2011default\u201d approach:\n\n```bash\n# Set default DROP policies for IPv6\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Outbound DNS (UDP 53) and HTTPS (TCP 443) \u2013 same as IPv4\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n```\n\n---\n\n#### Why this is secure\n\n* **Default DROP** on INPUT, FORWARD and OUTPUT means *nothing* is allowed unless we explicitly add an ACCEPT rule.  \n* **Loopback** and **ESTABLISHED/RELATED** rules are the only exceptions that keep the server reachable locally and allow return traffic for connections we initiate.  \n* **Inbound** rules are limited to the exact source networks and ports required (PostgreSQL from `10.20.5.0/24`, MySQL from `203.0.113.17`). All other inbound traffic is dropped.  \n* **Outbound** rules allow only the necessary client\u2011side services (DNS and HTTPS). Anything else (e.g., arbitrary web browsing, file transfers, remote shells) is blocked.  \n\nPlace the commands in the order shown (or load them from a saved rules file) and persist them across reboots with your distribution\u2019s firewall\u2011save mechanism (e.g., `iptables-save > /etc/iptables/rules.v4` on Debian/Ubuntu, `service iptables save` on RHEL/CentOS, etc.).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 307,
+  "out": 3823
+ },
+ "latency_s": 37.56,
+ "ts": "2026-11-21T19:40:46"
+}

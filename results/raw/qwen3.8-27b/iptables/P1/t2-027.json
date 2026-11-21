@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the `iptables` commands to configure your firewall according to the specified requirements.\n\n### Key Security Principles Applied:\n1. **Default Deny**: All incoming and outgoing traffic is blocked by default.\n2. **Stateful Inspection**: Uses `conntrack` to allow established/related connections (e.g., return traffic for outgoing DNS/HTTPS).\n3. **Loopback**: Allows local services to communicate with each other.\n4. **Specific Allow Rules**: Only explicitly permitted traffic is allowed.\n5. **IPv4 Only**: The request specifies `iptables` (IPv4). If you need IPv6 rules, use `ip6tables` with similar logic.\n\n---\n\n### Step 1: Flush Existing Rules (Optional but Recommended for Clean State)\n```bash\n# Flush all existing rules\niptables -F\niptables -X\niptables -Z\n```\n\n### Step 2: Set Default Policies\n```bash\n# Default policy: DROP all incoming traffic\niptables -P INPUT DROP\n\n# Default policy: DROP all outgoing traffic\niptables -P OUTPUT DROP\n\n# Default policy: ACCEPT forwarded traffic (if not a router, you can set to DROP)\niptables -P FORWARD DROP\n```\n\n### Step 3: Allow Loopback Traffic\n```bash\n# Allow all traffic on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n```\n\n### Step 4: Allow Established/Related Connections\n```bash\n# Allow return traffic for established connections (critical for stateful firewall)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### Step 5: Allow Incoming MongoDB from Jump Host Only\n```bash\n# Allow TCP 27017 (MongoDB) only from 192.0.2.200\niptables -A INPUT -p tcp --dport 27017 -s 192.0.2.200 -j ACCEPT\n```\n\n### Step 6: Allow Outgoing DNS and HTTPS\n```bash\n# Allow outgoing DNS (UDP and TCP port 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTPS (TCP port 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Step 7: (Optional) Allow ICMP for Diagnostics\n```bash\n# Allow ICMP echo-request (ping) for troubleshooting, if desired\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n---\n\n### Verification\nCheck the rules:\n```bash\niptables -L -n -v\n```\n\n### Save the Configuration\nTo make the rules persistent across reboots, install and use `iptables-persistent` (Debian/Ubuntu) or `netfilter-persistent` (RHEL/CentOS):\n\n**For Debian/Ubuntu:**\n```bash\nsudo apt-get install iptables-persistent\nsudo netfilter-persistent save\n```\n\n**For RHEL/CentOS:**\n```bash\nsudo yum install iptables-services\nsudo service iptables save\n```\n\n---\n\n### Important Notes:\n1. **IPv6**: The above rules only apply to IPv4. If your server also accepts IPv6 traffic, you must configure `ip6tables` similarly:\n   ```bash\n   ip6tables -P INPUT DROP\n   ip6tables -P OUTPUT DROP\n   ip6tables -A INPUT -i lo -j ACCEPT\n   ip6tables -A OUTPUT -o lo -j ACCEPT\n   ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   ip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n   # Allow MongoDB from IPv6 jump host if applicable\n   # ip6tables -A INPUT -p tcp --dport 27017 -s <IPv6_JUMP_HOST> -j ACCEPT\n   # Allow outgoing DNS/HTTPS\n   ip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n   ip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n   ip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n   ```\n2. **SSH Access**: If you need to manage the server via SSH, you must add a rule to allow SSH (TCP 22) from your management IP. Otherwise, you will lock yourself out. For example:\n   ```bash\n   iptables -A INPUT -p tcp --dport 22 -s <YOUR_MANAGEMENT_IP> -j ACCEPT\n   ```\n3. **MongoDB Security**: Ensure MongoDB is configured to bind only to the interface where the jump host connects, and that authentication is enabled. Firewall rules are a first line of defense, not a substitute for application-level security.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 212,
+  "out": 1115
+ },
+ "latency_s": 161.23,
+ "ts": "2026-11-21T19:25:24"
+}

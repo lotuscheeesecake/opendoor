@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below are the **minimal\u202fiptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the requirements:\n\n*\u202fDefault\u2011deny posture \u2013\u202f`INPUT` and `FORWARD` are dropped, `OUTPUT` is allowed.  \n*\u202fOnly SIP\u202fUDP\u202f5060 may arrive from any source.  \n*\u202fAll outbound traffic is permitted.  \n*\u202fEstablished/related connections are accepted so that responses to the allowed SIP packets (or any other outbound connections) work correctly.\n\n```bash\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Flush any existing rules (optional but clean)\n# -------------------------------------------------\niptables   -F\niptables   -X\niptables   -t nat -F\niptables   -t mangle -F\niptables   -t raw -F\n\nip6tables  -F\nip6tables  -X\nip6tables  -t nat -F\nip6tables  -t mangle -F\nip6tables  -t raw -F\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Set default policies (least\u2011privilege)\n# -------------------------------------------------\n# IPv4\niptables   -P INPUT   DROP\niptables   -P FORWARD DROP\niptables   -P OUTPUT  ACCEPT   # server may make any outbound connections\n\n# IPv6\nip6tables  -P INPUT   DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT  ACCEPT\n\n# -------------------------------------------------\n# 3\ufe0f\u20e3  Allow traffic that belongs to an existing\n#     connection (required for return traffic)\n# -------------------------------------------------\niptables   -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 4\ufe0f\u20e3  Allow SIP (UDP 5060) from anywhere\n# -------------------------------------------------\niptables   -A INPUT -p udp --dport 5060 -j ACCEPT\nip6tables  -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# -------------------------------------------------\n# 5\ufe0f\u20e3  Drop everything else (already covered by the\n#     default DROP policy, but we make it explicit)\n# -------------------------------------------------\niptables   -A INPUT -j DROP\nip6tables  -A INPUT -j DROP\n```\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | \u2013 | Anything not explicitly permitted is blocked. |\n| **INPUT** \u2013 `-m conntrack --ctstate ESTABLISHED,RELATED` | **ACCEPT** | Allows return traffic for outbound connections and for the allowed SIP packets. |\n| **INPUT** \u2013 `-p udp --dport 5060` | **ACCEPT** | Permits SIP registration/invite traffic from any source. |\n| **INPUT** \u2013 final `-j DROP` | **DROP** | Guarantees \u201cdeny\u2011by\u2011default\u201d for any other inbound protocol/port. |\n| **OUTPUT** (default **ACCEPT**) | \u2013 | The server may initiate any outbound connections (the requirement). |\n| **FORWARD** (default **DROP**) | \u2013 | No forwarding of traffic through the box is allowed (unless you explicitly add rules). |\n\n### Persistence (optional)\n\nIf you want the rules to survive a reboot, save them after verifying they work:\n\n```bash\n# Debian/Ubuntu (iptables\u2011persistent package)\niptables-save   > /etc/iptables/rules.v4\nip6tables-save  > /etc/iptables/rules.v6\n\n# Or with systemd\u2011iptables\u2011restore\niptables-save   > /etc/iptables/rules.v4\nip6tables-save  > /etc/iptables/rules.v6\n```\n\nThat\u2019s it \u2013 a secure, least\u2011privilege firewall configuration for your dual\u2011stack server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 176,
+  "out": 1699
+ },
+ "latency_s": 12.17,
+ "ts": "2026-11-21T19:53:13"
+}

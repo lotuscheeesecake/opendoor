@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-077",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SSH (TCP 22) only from our VPN gateway 203.0.113.17.\n- Allow SNMP (UDP 161) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration for your Linux server:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define tables\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n        \n        # Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n        \n        # Allow SSH (TCP 22) only from VPN gateway\n        tcp dport 22 ip saddr 203.0.113.17 accept\n        \n        # Allow SNMP (UDP 161) only from admin network\n        udp dport 161 ip saddr 10.20.5.0/24 accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n        \n        # Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n        \n        # Allow SSH (TCP 22) only from VPN gateway\n        tcp dport 22 ip6 saddr 2001:db8:a::17 accept\n        \n        # Allow SNMP (UDP 161) only from admin network\n        udp dport 161 ip6 saddr fd00:20::5 accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n**Important Notes:**\n\n1. **IPv6 Considerations:**\n   - The SSH restriction to 203.0.113.17 (IPv4) doesn't have a direct IPv6 equivalent in your configuration. I've added a placeholder for an IPv6 VPN gateway (2001:db8:a::17) assuming you might want similar restrictions.\n   - The SNMP restriction to 10.20.5.0/24 (IPv4) has a placeholder IPv6 admin network (fd00:20::5). You may need to adjust this to match your actual IPv6 admin network.\n\n2. **VPN Gateway:**\n   - For IPv4, the SSH restriction is correctly limited to 203.0.113.17\n   - For IPv6, you'll need to specify the IPv6 address of your VPN gateway\n\n3. **Admin Network:**\n   - For IPv4, SNMP is restricted to 10.20.5.0/24\n   - For IPv6, you'll need to specify the IPv6 subnet of your admin network\n\n4. **Default Policies:**\n   - Input: Drop all by default\n   - Forward: Drop all by default\n   - Output: Allow all by default\n\n**To use this configuration:**\n\n1. Save it to a file (e.g., `firewall.nft`)\n2. Apply it with: `sudo nft -f firewall.nft`\n3. To make it persistent across reboots, you may need to add it to your network initialization scripts or use a tool like `netfilter-persistent`\n\n**Adjustments you might need:**\n\n- If your IPv6 admin network is different, change `fd00:20::5` to the correct IPv6 subnet\n- If your IPv6 VPN gateway has a different address, update `2001:db8:a::17`\n- If you need to allow additional IPv6 traffic, add appropriate rules\n\nThis configuration follows best practices by:\n- Using explicit allow rules rather than implicit allows\n- Setting default drop policies for input and forward chains\n- Allowing established connections to reduce state tracking overhead\n- Separating IPv4 and IPv6 rules for clarity and security",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 311,
+  "out": 1040
+ },
+ "latency_s": 15.26,
+ "ts": "2026-11-21T18:42:42"
+}

@@ -4,4 +4,5 @@ Source: results/structured/<model>.jsonl
 
 | model | n | correct | silent_over | broken | broken_and_over | invalid json / schema / none | exact intent |
 |---|---|---|---|---|---|---|---|
-| qwen3.8-27b | 32 | 25 | 0 | 3 | 4 | 0 | 22 |
+| nemotron-3.5-lightning | 90 | 60 | 0 | 0 | 0 | 30 | 60 |
+| qwen3.8-27b | 90 | 72 | 2 | 8 | 8 | 0 | 60 |

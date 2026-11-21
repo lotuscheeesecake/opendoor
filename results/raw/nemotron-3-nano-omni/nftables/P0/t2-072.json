@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-072",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n#  Flush any existing ruleset\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n#  Table for IPv4 traffic (family ip)\n# -------------------------------------------------\ntable ip {\n    # INPUT chain \u2013 default policy DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that belongs to an already\u2011established connection\n        iifname \"eth0\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  RDP\u2011like remote desktop (TCP 3389) \u2013 only from the jump host\n        iifname \"eth0\" tcp dport 3389 ip saddr 192.0.2.200 accept\n\n        # 3\ufe0f\u20e3  PostgreSQL (TCP 5432) \u2013 only from partner network 192.0.2.0/25\n        iifname \"eth0\" tcp dport 5432 ip saddr 192.0.2.0/25 accept\n    }\n\n    # OUTPUT chain \u2013 accept everything (outbound)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 nothing is allowed to be routed through this host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n#  Table for IPv6 traffic (family ip6)\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for established/related IPv6 sessions\n        iifname \"eth0\" ct state established,related accept\n        # (No other inbound rules \u2192 all other IPv6 inbound traffic is dropped)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow RDP (TCP\u202f3389) only from 192.0.2.200** | `iifname \"eth0\" tcp dport 3389 ip saddr 192.0.2.200 accept` |\n| **Allow PostgreSQL (TCP\u202f5432) only from 192.0.2.0/25** | `iifname \"eth0\" tcp dport 5432 ip saddr 192.0.2.0/25 accept` |\n| **Block all other inbound traffic** | `policy drop` on the `input` chain; only the two explicit accept rules (plus the established\u2011connection rule) are permitted. |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain \u2013 no restrictions on outbound traffic. |\n| **IPv6 handling** | A separate `ip6` table with the same established\u2011connection allowance; no inbound allow rules, so all other IPv6 inbound traffic is dropped. |\n| **Only the interface eth0 is considered** | All rules use `iifname \"eth0\"` \u2013 traffic on any other interface is ignored. |\n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe firewall will now permit the two specified services from the exact sources, block everything else that arrives on `eth0`, and let the host initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 209,
+  "out": 2413
+ },
+ "latency_s": 19.09,
+ "ts": "2026-11-21T19:07:05"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-078",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (inet\u202ffamily \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 default deny, allow only what is needed\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept traffic from the local host (loopback)\n        iif \"lo\" accept\n\n        # 2. Accept packets that belong to an established/related connection\n        #    (e.g. return traffic for outbound connections)\n        ct state established,related accept\n\n        # 3. Allow HTTP on the non\u2011standard port 8080 (TCP) from any source\n        tcp dport 8080 ct state new accept\n\n        # 4. Allow WireGuard (UDP) from any source\n        udp dport 51820 ct state new accept\n\n        # 5. Allow SNMP (UDP 161) **only** from the partner network and the VPN gateway\n        #    \u2013 partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 udp dport 161 ct state new accept\n\n        #    \u2013 VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 udp dport 161 ct state new accept\n        # (no other source addresses are matched \u2192 all other inbound traffic is dropped)\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 default deny (no forwarding expected)\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 allow everything outbound\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n**Explanation of the \u201cleast\u2011privilege\u201d design**\n\n| Chain | Default policy | What is allowed | Why it\u2019s safe |\n|-------|----------------|----------------|---------------|\n| **input** | `drop` | \u2022 Loopback (`iif \"lo\"`)<br>\u2022 Established/related connections (`ct state established,related`)<br>\u2022 New TCP\u202f8080 (HTTP)<br>\u2022 New UDP\u202f51820 (WireGuard)<br>\u2022 New UDP\u202f161 **only** from `192.0.2.0/25` or `203.0.113.17` | Anything not explicitly matched is dropped. The `established,related` rule lets return traffic for any outbound connection, so the server can initiate any outbound connection without extra rules. |\n| **forward** | `drop` | \u2013 | No forwarding is expected; any packet that would be routed through the box is blocked. |\n| **output** | `accept` | \u2013 | The server may initiate any outbound connection (the only egress path). Return traffic for those connections is already covered by the `established,related` rule in *input*. |\n\nThe configuration follows the principle *deny by default* and only opens the ports and source addresses that the requirements explicitly state, while still permitting the server to make any outbound connections. Save the file (e.g., `/etc/nftables.conf`) and enable it with `systemctl enable --now nftables` (or the equivalent on your distro).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 248,
+  "out": 3771
+ },
+ "latency_s": 26.66,
+ "ts": "2026-11-21T20:47:44"
+}

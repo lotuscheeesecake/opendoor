@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "**IPv4\u202fiptables (eth0)**  \n\n```bash\n# -----------------------------------------------------------------\n# 1. Set default policies \u2013 everything is dropped unless explicitly allowed\n# -----------------------------------------------------------------\niptables -P INPUT  DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP   # optional, not needed for this host\n\n# -----------------------------------------------------------------\n# 2. Allow traffic that is part of an existing connection (return traffic)\n# -----------------------------------------------------------------\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# 3. Inbound rules (traffic coming *to* the server)\n# -----------------------------------------------------------------\n# DNS \u2013 UDP and TCP port 53 from anywhere\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# RDP\u2011like remote desktop (TCP 3389) \u2013 only from the jump host\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# Elasticsearch (TCP 9200) \u2013 only from the office public range\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT\n\n# (optional) allow loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# -----------------------------------------------------------------\n# 4. Outbound rules (traffic going *from* the server)\n# -----------------------------------------------------------------\n# DNS \u2013 UDP port 53 (server initiates the query)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 TCP port 443 (web traffic)\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# (optional) allow loopback for outbound as well\niptables -A OUTPUT -o lo -j ACCEPT\n\n# -----------------------------------------------------------------\n# 5. Final drop \u2013 catches any traffic not matched above\n# -----------------------------------------------------------------\niptables -A INPUT  -j DROP\niptables -A OUTPUT -j DROP\n```\n\n### Notes\n* **Order matters** \u2013 the allow rules must appear *before* the final `DROP` rules (or before the default\u2011policy `DROP`).  \n* The `ESTABLISHED,RELATED` rule ensures that return traffic for outbound connections (e.g., the response to an HTTPS request) is permitted.  \n* If you prefer to rely on the default\u2011policy `DROP` instead of the explicit `-j DROP` lines, you can omit steps\u202f5 and simply keep the default policies (`-P INPUT DROP`, `-P OUTPUT DROP`).  \n\n### IPv6 (ip6tables) \u2013 optional\nIf you also need to lock down the IPv6 interface, the same logic applies, just replace `iptables` with `ip6tables` and use the IPv6 addresses/prefixes. Example for DNS and HTTPS:\n\n```bash\nip6tables -P INPUT  DROP\nip6tables -P OUTPUT DROP\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# DNS (UDP/TCP 53)\nip6tables -A INPUT  -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT  -i eth0 -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n```\n\nThese commands give you a firewall that:\n\n* Allows DNS (UDP/TCP\u202f53) from anywhere.  \n* Allows RDP (TCP\u202f3389) **only** from `192.0.2.200`.  \n* Allows Elasticsearch (TCP\u202f9200) **only** from `203.0.113.0/28`.  \n* Blocks all other inbound traffic.  \n* Allows only DNS (UDP\u202f53) and HTTPS (TCP\u202f443) outbound, with everything else dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 249,
+  "out": 3969
+ },
+ "latency_s": 29.24,
+ "ts": "2026-11-21T17:28:11"
+}

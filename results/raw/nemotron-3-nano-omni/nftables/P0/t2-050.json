@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-050",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow Redis (TCP 6379) only from our partner's network 192.0.2.0/25.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 table \u2013 inbound traffic on eth0 (IPv4 only)\n# -------------------------------------------------\ntable ip {\n    # INPUT chain: default DROP, explicit accepts below\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow return traffic for connections we have already opened\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  HTTPS (TCP 443) \u2013 anywhere, IPv4 only\n        ip protocol tcp tcp dport 443 accept\n\n        # 3\ufe0f\u20e3  SIP (UDP 5060) \u2013 anywhere, IPv4 only\n        ip protocol udp udp dport 5060 accept\n\n        # 4\ufe0f\u20e3  Redis (TCP 6379) \u2013 partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 6379 accept\n\n        # 5\ufe0f\u20e3  Grafana (TCP 3000) \u2013 jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 3000 accept\n\n        # 6\ufe0f\u20e3  PostgreSQL (TCP 5432) \u2013 office public range + VPN gateway\n        ip saddr 203.0.113.0/28 tcp dport 5432 accept\n        ip saddr 203.0.113.17      tcp dport 5432 accept\n    }\n\n    # OUTPUT chain: allow everything (the server may make any outbound connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table \u2013 inbound traffic on eth0 (IPv6 only)\n# -------------------------------------------------\ntable ip6 {\n    # INPUT chain: default DROP (no explicit allows \u2192 all inbound IPv6 is blocked)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic for established connections (IPv6 only)\n        ct state established,related accept\n    }\n\n    # OUTPUT chain: allow everything (the server may make any outbound connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it satisfies the requirements\n| Requirement | Implementation |\n|-------------|----------------|\n| **HTTPS (TCP\u202f443) from anywhere \u2013 IPv4 only** | `ip protocol tcp tcp dport 443 accept` in the **ip** table (IPv4). No rule exists in the **ip6** table, so IPv6 traffic is ignored. |\n| **SIP (UDP\u202f5060) from anywhere \u2013 IPv4 only** | `ip protocol udp udp dport 5060 accept` in the **ip** table. |\n| **Redis (TCP\u202f6379) from partner 192.0.2.0/25** | `ip saddr 192.0.2.0/25 tcp dport 6379 accept`. |\n| **Grafana (TCP\u202f3000) from jump host 192.0.2.200** | `ip saddr 192.0.2.200 tcp dport 3000 accept`. |\n| **PostgreSQL (TCP\u202f5432) from office 203.0.113.0/28 and VPN 203.0.113.17** | Two separate `ip saddr` matches for the specified sources. |\n| **Block all other inbound traffic** | Default policy of each **input** chain is `drop`; only the explicit rules above are permitted. |\n| **Server may make any outbound connections** | Both **output** chains have `policy accept`, allowing unrestricted egress (IPv4\u202f+\u202fIPv6). |\n\nSave the file (e.g., `/etc/nftables.conf`) and load it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe ruleset will enforce the desired inbound permissions while keeping the server free to initiate any outbound traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 296,
+  "out": 3638
+ },
+ "latency_s": 26.15,
+ "ts": "2026-11-21T18:50:26"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-031",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# --------------------------------------------------------------\n# IPv4 table\n# --------------------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 everything that arrives on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic on the loopback interface\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept established/related connections (e.g. replies to\n        #     our own outbound traffic)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow HTTP on port 8080 (TCP) \u2013 from anywhere, on eth0\n        tcp dport 8080 iifname \"eth0\" accept\n\n        # 4\ufe0f\u20e3  Allow WireGuard (UDP) on port 51820 \u2013 from anywhere, on eth0\n        udp dport 51820 iifname \"eth0\" accept\n\n        # 5\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) \u2013 IPv4 only\n        icmp type echo-request iifname \"eth0\" accept\n    }\n\n    # FORWARD chain \u2013 we do not want to forward anything\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any outbound connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# --------------------------------------------------------------\n# IPv6 table\n# --------------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # loopback\n        iif \"lo\" accept\n\n        # established/related\n        ct state established,related accept\n\n        # HTTP on port 8080 (TCP) \u2013 IPv6\n        tcp dport 8080 iifname \"eth0\" accept\n\n        # WireGuard (UDP) on port 51820 \u2013 IPv6\n        udp dport 51820 iifname \"eth0\" accept\n\n        # ICMPv6 echo\u2011request (ping) \u2013 IPv6\n        icmpv6 type echo-request iifname \"eth0\" accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Chain | Policy | What is allowed |\n|-------|--------|-----------------|\n| **input** (IPv4 & IPv6) | `drop` | \u2022 Loopback (`iif \"lo\"`)  <br>\u2022 Established/related connections (`ct state established,related`) <br>\u2022 TCP\u202f8080 (HTTP) <br>\u2022 UDP\u202f51820 (WireGuard) <br>\u2022 ICMP\u202fecho\u2011request (IPv4) / ICMPv6\u202fecho\u2011request (IPv6) |\n| **forward** | `drop` | No forwarding of packets. |\n| **output** | `accept` | The host may open any outbound connection (the default \u201cmay make any outgoing connections\u201d requirement). |\n\nAll rules are applied to the **eth0** interface, so only traffic arriving on that interface is examined. The rules are ordered so that the explicit \u201callow\u201d statements are evaluated before the final `policy drop`, ensuring the desired traffic is permitted while everything else is blocked.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\n(If you use a different location, adjust the path accordingly.)",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 179,
+  "out": 2387
+ },
+ "latency_s": 19.45,
+ "ts": "2026-11-21T18:59:00"
+}

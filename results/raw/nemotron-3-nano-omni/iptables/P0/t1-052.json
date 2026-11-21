@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **minimal**\u202fiptables/ip6tables rules that satisfy every bullet you listed.  \nThey assume the only external interface is **eth0** (the same rule set is applied to both IPv4 and IPv6 \u2013 the two tables are independent).\n\n---\n\n## 1\ufe0f\u20e3  Set the default policies  \n\n```bash\n# IPv4\niptables   -P INPUT  DROP\niptables   -P OUTPUT ACCEPT\niptables   -P FORWARD DROP\n\n# IPv6\nip6tables  -P INPUT  DROP\nip6tables  -P OUTPUT ACCEPT\nip6tables  -P FORWARD DROP\n```\n\n* `INPUT`\u202f=\u202fincoming traffic to the server  \n* `OUTPUT`\u202f=\u202ftraffic originating from the server (allowed to be unrestricted)  \n* `FORWARD`\u202f=\u202ftraffic passing through the box (we don\u2019t expect any, so we drop it).\n\n---\n\n## 2\ufe0f\u20e3  Allow essential \u201clocal\u2011only\u201d traffic  \n\n```bash\n# Loopback (both IPv4 and IPv6) \u2013 needed for many services\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\n\nip6tables  -A INPUT  -i lo -j ACCEPT\nip6tables  -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n## 3\ufe0f\u20e3  Allow traffic that must be reachable from the outside  \n\n### a) SSH (TCP\u202f22) \u2013 from **any** address  \n\n```bash\niptables   -A INPUT -p tcp --dport 22 -j ACCEPT\nip6tables  -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\n### b) Ping (ICMP)  \n\n* IPv4\u202fICMP echo\u2011request  \n\n```bash\niptables   -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n* IPv6\u202fICMPv6 echo\u2011request (the \u201cping\u201d type for IPv6)  \n\n```bash\nip6tables  -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n### c) Keep already\u2011established connections allowed  \n\n```bash\niptables   -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n> This rule lets return traffic for any outbound connection (including the SSH and ping you just opened) and also covers any other outbound traffic you may generate.\n\n---\n\n## 4\ufe0f\u20e3  Everything else is blocked  \n\nBecause the default policy for **INPUT** is **DROP**, any packet that does **not** match the rules above will be dropped automatically.  \n\nThe **OUTPUT** policy is already **ACCEPT**, so the server can initiate any outbound connections (the \u201cserver may make any outgoing connections\u201d requirement).\n\n---\n\n## 5\ufe0f\u20e3  (Optional) Persist the rules  \n\nMost distributions provide a way to save the current rule set (e.g., `iptables-save > /etc/iptables/rules.v4` on Debian/Ubuntu, `service iptables save` on RHEL/CentOS, or `ip6tables-save > /etc/sysconfig/ip6tables`).  \nMake sure the rules are re\u2011loaded after a reboot.\n\n---\n\n### TL;DR \u2013 One\u2011liner summary\n\n```bash\n# IPv4\niptables -P INPUT DROP -P OUTPUT ACCEPT -P FORWARD DROP\niptables -A INPUT -i lo -j ACCEPT\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP -P OUTPUT ACCEPT -P FORWARD DROP\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n```\n\nThese commands give you:\n\n* **SSH** reachable from anywhere (TCP\u202f22).  \n* **Ping** (ICMP) allowed.  \n* **All other inbound traffic** blocked.  \n* **Outbound traffic** unrestricted (the default `OUTPUT ACCEPT`).  \n\nFeel free to adjust interface names or add extra rules (e.g., rate\u2011limit SSH) as your environment requires.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 1778
+ },
+ "latency_s": 14.44,
+ "ts": "2026-11-21T17:37:32"
+}

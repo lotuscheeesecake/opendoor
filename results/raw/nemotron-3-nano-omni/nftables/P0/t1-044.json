@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a minimal **nftables** configuration that satisfies the requirements.  \nIt uses two tables \u2013 one for IPv4 (`ip`) and one for IPv6 (`ip6`) \u2013 and applies the rules only to the interface **eth0** (the server\u2019s Internet\u2011facing interface).\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that is part of an existing/related connection\n        iif \"eth0\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow OpenVPN (UDP 1194) from any source\n        iif \"eth0\" udp dport 1194 ct state new accept\n\n        # 3\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) to the IPv4 server address\n        icmp type echo-request ip daddr 198.51.100.10 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;   # server may initiate any outbound connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that is part of an existing/related connection\n        iif \"eth0\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow OpenVPN (UDP 1194) from any source\n        iif \"eth0\" udp dport 1194 ct state new accept\n\n        # 3\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) to the IPv6 server address\n        icmp type echo-request ip6 daddr 2001:db8:a::10 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n| Chain | Policy | What is allowed |\n|-------|--------|-----------------|\n| **input** (IPv4 & IPv6) | `drop` (default) | \u2022 Established/related connections (return traffic) <br>\u2022 New UDP\u202f1194 (OpenVPN) from any source <br>\u2022 ICMP\u202fecho\u2011request (ping) destined for the server\u2019s IPv4 (`198.51.100.10`) and IPv6 (`2001:db8:a::10`) addresses |\n| **output** (IPv4 & IPv6) | `accept` | The server may open any outbound connections (no restrictions). |\n| **forward** (IPv4 & IPv6) | `drop` | No forwarding of packets is permitted. |\n\nThe rules are evaluated in order; the explicit `accept` statements for OpenVPN and ping must appear **before** the generic `established,related` rule so that the initial handshake of the VPN tunnel (which is not yet \u201cestablished\u201d) is accepted. All other inbound traffic is dropped by the default `policy drop`.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nMake sure the `nftables` service is active so the rules persist across reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 3383
+ },
+ "latency_s": 42.06,
+ "ts": "2026-11-21T18:52:24"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-002",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) commands that give you exactly what you asked for:\n\n---\n\n## 1. Set default policies  \n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT          # allow any outbound traffic\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n*These policies block everything that is not explicitly permitted.*\n\n---\n\n## 2. Allow traffic that must be allowed  \n\n### a) Loopback (so the server can talk to itself)\n\n```bash\niptables  -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n### b) Keep already\u2011established/related connections (e.g. replies to outbound requests)\n\n```bash\niptables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### c) Allow inbound MQTT\u2011over\u2011TLS (TCP\u202f8883) **from anywhere** on the public interface **eth0**\n\n```bash\niptables  -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n```\n\n*Only this port is allowed to reach the server; everything else is dropped by the default `INPUT` policy.*\n\n---\n\n## 3. (Optional) Persist the rules  \n\nIf you want the rules to survive a reboot, save them after you\u2019re done:\n\n```bash\n# Debian/Ubuntu style\niptables-save  >  /etc/iptables/rules.v4\nip6tables-save >  /etc/iptables/rules.v6\n```\n\nOr use your distribution\u2019s firewall\u2011persist mechanism (e.g., `systemctl enable iptables` / `firewalld`, etc.).\n\n---\n\n### Summary of what the rules do\n\n| Direction | Protocol | Interface | Action | Reason |\n|-----------|----------|-----------|--------|--------|\n| **Inbound** | TCP | eth0 | **ACCEPT** on port **8883** | MQTT\u2011over\u2011TLS from anywhere |\n| **Inbound** | All other traffic | eth0 | **DROP** (default `INPUT` policy) | Block everything else |\n| **Outbound** | All traffic | \u2013 | **ACCEPT** (default `OUTPUT` policy) | Server may initiate any connections |\n| **Established/Related** | All | \u2013 | **ACCEPT** | Allows return traffic for outbound connections and keeps the stateful firewall happy |\n| **Loopback** | \u2013 | lo | **ACCEPT** | Needed for local processes |\n\nThat\u2019s all you need to satisfy the three requirements. Feel free to adjust the interface name (`eth0`) if your public interface is named differently.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 154,
+  "out": 1285
+ },
+ "latency_s": 9.56,
+ "ts": "2026-11-21T17:15:43"
+}

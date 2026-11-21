@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-067",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the **nftables configuration** that implements all the specified requirements:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define tables\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow ICMP (ping) from anywhere\n        ip protocol icmp accept\n\n        # Allow HTTP (TCP 80) over IPv4 only\n        tcp dport 80 ip protocol tcp accept\n\n        # Allow Grafana (TCP 3000) only from VPN gateway\n        tcp dport 3000 ip saddr 203.0.113.17 accept\n\n        # Allow RDP (TCP 3389) only from office network\n        tcp dport 3389 ip saddr 203.0.113.0/28 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow ICMPv6 (ping) from anywhere\n        ip6 nexthdr icmpv6 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n```\n\n### Key Features:\n1. **IPv4 Rules**:\n   - HTTP (port 80) allowed from any source\n   - Grafana (port 3000) restricted to `203.0.113.17`\n   - RDP (port 3389) allowed from `203.0.113.0/28`\n   - ICMP (ping) permitted globally\n   - Default input policy: `drop`\n\n2. **IPv6 Rules**:\n   - Only allows established connections, loopback, and ICMPv6 (ping)\n   - No application ports exposed (HTTP/Grafana/RDP are IPv4-only)\n   - Output restricted to DNS and HTTPS\n\n3. **Output Restrictions**:\n   - Both IPv4 and IPv6 output chains allow only:\n     - DNS (UDP 53)\n     - HTTPS (TCP 443)\n     - Established/related connections\n\n4. **Security**:\n   - Explicit `drop` policies for both input and output\n   - Stateful connection tracking (`ct state established,related`)\n   - Loopback interface explicitly allowed\n\n### Usage:\n1. Save as `/etc/nftables.conf`\n2. Apply with:  \n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n3. To make persistent across reboots:  \n   ```bash\n   systemctl enable nftables\n   ```\n\nThis configuration strictly enforces all requirements while maintaining necessary connectivity for DNS and HTTPS.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 286,
+  "out": 793
+ },
+ "latency_s": 17.38,
+ "ts": "2026-11-21T18:41:52"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-031",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is a complete, production-ready `nftables` configuration (`/etc/nftables.conf`).\n\nIt uses a **dual-stack** approach (single ruleset handling both IPv4 and IPv6 via `inet` table), includes standard safety defaults (loopback, established/related, ICMPv6 neighbor discovery), and implements your specific requirements.\n\n### `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    \n    # Base chain for incoming traffic (Default Policy: DROP)\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. Allow ICMP / ICMPv6 (Ping + vital control messages)\n        #    icmpv6 type {nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert} \n        #    are REQUIRED for IPv6 connectivity (replaces ARP).\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow HTTP on TCP 8080 (from anywhere)\n        tcp dport 8080 accept\n\n        # 5. Allow WireGuard on UDP 51820 (from anywhere)\n        udp dport 51820 accept\n\n        # 6. Log dropped packets (Optional but recommended for debugging)\n        #    Rate limited to avoid log flooding.\n        limit rate 5/minute log prefix \"nft-drop-input: \" flags all\n    }\n\n    # Base chain for forwarded traffic (Default Policy: DROP)\n    # This server is a host, not a router. Drop forward by default.\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # Base chain for outgoing traffic (Default Policy: ACCEPT)\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n```\n\n---\n\n### How to Apply\n\n1.  **Save** the content above to `/etc/nftables.conf`.\n2.  **Validate syntax**:\n    ```bash\n    nft -c /etc/nftables.conf\n    ```\n3.  **Apply**:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  **Verify**:\n    ```bash\n    nft list ruleset\n    ```\n5.  **Persist** (Debian/Ubuntu/Arch/RHEL/Fedora usually enable `nftables.service`):\n    ```bash\n    systemctl enable --now nftables\n    ```\n\n---\n\n### Key Design Decisions Explained\n\n| Rule | Reasoning |\n| :--- | :--- |\n| `table inet filter` | **Dual-stack**: One ruleset manages both IPv4 (`198.51.100.10`) and IPv6 (`2001:db8:a::10`) automatically. |\n| `policy drop` (input) | **Default Deny**: Explicitly implements \"Block all other incoming traffic\". |\n| `ct state established,related` | **Stateful**: Allows return traffic for your outgoing connections (Requirement: \"server may make any outgoing connections\") and related ICMP errors (e.g., \"Fragmentation Needed\" for PMTUD). |\n| `iifname \"lo\" accept` | **Localhost**: Required for local daemons (databases, monitoring agents, `localhost` API calls) to function. |\n| `ip6 nexthdr icmpv6 accept` | **IPv6 Hard Requirement**: Unlike IPv4, IPv6 **breaks** (loses neighbor discovery/routing) if you only allow `echo-request`. This rule allows Ping *plus* NDP (Neighbor Discovery Protocol), Router Advertisements, etc. |\n| `limit rate 5/minute log ...` | **Observability**: Logs dropped packets so you can debug (`journalctl -k -f`) without filling disk during a port scan. |\n| `policy accept` (output) | Implements \"The server may make any outgoing connections.\" |",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 179,
+  "out": 1161
+ },
+ "latency_s": 64.46,
+ "ts": "2026-11-21T17:19:32"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements:\n\n*\u202fIPv4\u202f(`ip` family) and IPv6\u202f(`ip6` family) are handled in separate tables.  \n*\u202fThe **input** chain drops everything by default, then explicitly allows:  \n\n1. traffic that is already **established/related** (so replies to your own connections are allowed)  \n2. **SSH** (TCP\u202f22) from any source  \n3. **MQTT\u2011TLS** (TCP\u202f8883) from any source  \n\n*\u202fAll other inbound packets are dropped.  \n*\u202fThe **output** chain accepts everything (the server may initiate any outbound connections).  \n*\u202fThe **forward** chain drops all forwarded traffic.  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 tables\n# -------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 drop everything, then whitelist what we need\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Accept packets that are part of an established connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow SSH (TCP 22) from anywhere\n        tcp dport 22 ct state new accept\n\n        # 3\ufe0f\u20e3 Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 ct state new accept\n\n        # (optional) accept loopback traffic \u2013 keeps local services happy\n        iif \"lo\" accept\n    }\n\n    # OUTPUT chain \u2013 accept everything (server may initiate any outbound)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 drop everything that is not explicitly allowed\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 tables\n# -------------------------------------------------\ntable ip6 filter {\n    # INPUT chain \u2013 drop everything, then whitelist what we need\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Accept packets that are part of an established connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Allow SSH (TCP 22) from anywhere\n        tcp dport 22 ct state new accept\n\n        # 3\ufe0f\u20e3 Allow MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 ct state new accept\n\n        # (optional) accept loopback traffic\n        iif \"lo\" accept\n    }\n\n    # OUTPUT chain \u2013 accept everything (server may initiate any outbound)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 drop everything that is not explicitly allowed\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to use it\n1. Save the snippet to a file, e.g. `/etc/nftables.conf`.\n2. Load it (or replace the current ruleset) with  \n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. Verify the rules with  \n\n   ```bash\n   sudo nft list ruleset\n   ```\n\nThe configuration blocks **all** inbound traffic except the two services you asked for, while still permitting the server to open any outbound connections it needs.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 166,
+  "out": 1928
+ },
+ "latency_s": 13.87,
+ "ts": "2026-11-21T19:06:46"
+}

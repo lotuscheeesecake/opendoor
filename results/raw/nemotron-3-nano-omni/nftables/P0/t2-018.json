@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-018",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# Table & chains\ntable inet filter {\n    # INPUT \u2013 traffic coming *to* the server\n    chain input {\n        type filter hook input priority 0;\n        policy drop;                     # default: block everything\n\n        # 1\ufe0f\u20e3 Prometheus node\u2011exporter (TCP 9100) \u2013 only from our office public range\n        iif eth0 tcp dport 9100 ip saddr 203.0.113.0/28 accept\n\n        # 2\ufe0f\u20e3 RDP\u2011like service (TCP 3389) \u2013 only from the backup server\n        iif eth0 tcp dport 3389 ip saddr 10.20.7.21 accept\n\n        # 2\ufe0f\u20e3 RDP\u2011like service (TCP 3389) \u2013 only from the partner network\n        iif eth0 tcp dport 3389 ip saddr 192.0.2.0/25 accept\n\n        # (any other traffic hitting eth0 will be dropped by the policy)\n    }\n\n    # OUTPUT \u2013 traffic generated *by* the server\n    chain output {\n        type filter hook output priority 0;\n        policy accept;                     # allow all outbound connections\n    }\n\n    # FORWARD \u2013 traffic passing through the box\n    chain forward {\n        type filter hook forward priority 0;\n        policy drop;                       # block any forwarded packets\n    }\n}\n# -------------------------------------------------\n```\n\n### How it works\n| Chain | Default action | Allowed traffic |\n|-------|----------------|-----------------|\n| **input** | `policy drop` \u2013 block everything | \u2022 Prometheus exporter (TCP\u202f9100) from `203.0.113.0/28`  <br>\u2022 RDP (TCP\u202f3389) from backup server `10.20.7.21`  <br>\u2022 RDP (TCP\u202f3389) from partner network `192.0.2.0/25` |\n| **output** | `policy accept` \u2013 allow all outbound connections | Any traffic initiated by the server (e.g., updates, monitoring, etc.) |\n| **forward** | `policy drop` \u2013 block any packet that is routed through the box | \u2013 |\n\n* `iif eth0` restricts the rules to the Internet\u2011facing interface, so traffic arriving on the internal `eth1` is not considered unless it is explicitly permitted (which it isn\u2019t, per the requirements).  \n* The rules are evaluated **before** the default `drop` policy, ensuring that only the specified sources/ports are allowed.  \n* Because the table is `inet`, both IPv4 and IPv6 traffic are handled; the allow rules only match the IPv4 address ranges you listed, so all other IPv4/IPv6 inbound traffic is blocked.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if using the systemd service\n```\n\nThe server will now accept the required inbound services and block everything else, while still being free to make any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 294,
+  "out": 3588
+ },
+ "latency_s": 25.11,
+ "ts": "2026-11-21T18:44:20"
+}

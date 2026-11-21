@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-034",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow SSH (TCP 22) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Table: filter (inet family \u2192 IPv4 + IPv6)\n# -------------------------------------------------\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 drop everything by default\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept packets that belong to an established/related\n        #     connection (covers both IPv4 and IPv6)\n        iif eth0 ct state established,related accept\n\n        # 2\ufe0f\u20e3  MongoDB (TCP 27017) \u2013 only from the VPN gateway\n        iif eth0 ip saddr 203.0.113.17 tcp dport 27017 accept\n\n        # 3\ufe0f\u20e3  SSH (TCP 22) \u2013 only from the jump host\n        iif eth0 ip saddr 192.0.2.200 tcp dport 22 accept\n\n        # (no other rules \u2192 everything else is dropped by the policy)\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 allow all outbound traffic\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 no forwarding, drop everything\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow MongoDB (TCP\u202f27017) only from VPN gateway\u202f203.0.113.17** | `iif eth0 ip saddr 203.0.113.17 tcp dport 27017 accept` |\n| **Allow SSH (TCP\u202f22) only from jump host\u202f192.0.2.200** | `iif eth0 ip saddr 192.0.2.200 tcp dport 22 accept` |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain; only the three explicit rules are accepted |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain (no restrictions) |\n| **Interface\u2011specific** | All rules are prefixed with `iif eth0`, ensuring they apply only to traffic arriving on the server\u2019s external interface. |\n| **IPv4\u202f+\u202fIPv6** | The `inet` family table covers both address families; the rules use `ip` (IPv4) and the implicit `ip6` handling of `ct state established,related` for IPv6. |\n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# enable the service (systemd example)\nsystemctl enable nftables\nsystemctl restart nftables\n```\n\nThe firewall is now locked down as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 196,
+  "out": 2576
+ },
+ "latency_s": 21.71,
+ "ts": "2026-11-21T18:59:21"
+}

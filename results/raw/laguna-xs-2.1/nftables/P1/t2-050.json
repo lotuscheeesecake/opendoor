@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-050",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow Redis (TCP 6379) only from our partner's network 192.0.2.0/25.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's the secure nftables configuration following the principle of least privilege:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for clarity\ndefine ipv4_gw = 198.51.100.1\ndefine ipv6_gw = 2001:db8:a::1\n\n# Create table and chains\nadd table ip filter\nadd table ip6 filter\n\n# IPv4 chain setup\nadd chain ip filter input { type filter hook input priority 0 \\; policy drop \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; policy drop \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; policy accept \\; }\n\n# IPv6 chain setup\nadd chain ip6 filter input { type filter hook input priority 0 \\; policy drop \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; policy drop \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; policy accept \\; }\n\n# Allow established/related connections (both IPv4 and IPv6)\nadd rule ip filter input ct state established,related accept\nadd rule ip6 filter input ct state established,related accept\n\n# Allow loopback (both IPv4 and IPv6)\nadd rule ip filter input iif lo accept\nadd rule ip6 filter input iif lo accept\n\n# Allow ICMP (both IPv4 and IPv6)\nadd rule ip filter input ip protocol icmp accept\nadd rule ip6 filter input ip6 nexthdr icmpv6 accept\n\n# IPv4 specific rules\n# Allow HTTPS (TCP 443) from anywhere\nadd rule ip filter input tcp dport 443 accept\n\n# Allow SIP (UDP 5060) from anywhere\nadd rule ip filter input udp dport 5060 accept\n\n# Allow Redis (TCP 6379) only from partner network 192.0.2.0/25\nadd rule ip filter input ip saddr 192.0.2.0/25 tcp dport 6379 accept\n\n# Allow Grafana (TCP 3000) only from jump host 192.0.2.200\nadd rule ip filter input ip saddr 192.0.2.200 tcp dport 3000 accept\n\n# Allow PostgreSQL (TCP 5432) from office range and VPN gateway\nadd rule ip filter input ip saddr { 203.0.113.0/28, 203.0.113.17 } tcp dport 5432 accept\n\n# IPv6 specific rules\n# No explicit allows - all blocked by default policy\n# Only established/related and loopback/ICMP already allowed\n\n# Set default policies (already set in chain definitions)\n# IPv4: drop all other incoming\n# IPv6: drop all other incoming\n# Both: allow all outgoing\n```\n\nKey security features of this configuration:\n\n1. **Default deny**: Both IPv4 and IPv6 input chains have `policy drop`\n2. **Explicit allows only**: Only the specified services are permitted\n3. **Source restrictions**: Redis, Grafana, and PostgreSQL are restricted to specific source networks\n4. **Protocol separation**: HTTPS and SIP are IPv4-only as requested\n5. **Essential traffic allowed**: Loopback, established connections, and ICMP are permitted\n6. **No IPv6 service exposure**: No application services are exposed over IPv6\n7. **Clear structure**: Uses variables and comments for maintainability\n\nTo apply this configuration:\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nTo save it permanently (distribution-specific):\n- On Debian/Ubuntu: `sudo nft list ruleset > /etc/nftables.conf`\n- On RHEL/CentOS: Ensure the nftables service is enabled\n\nThe configuration follows least privilege by:\n- Dropping all unsolicited incoming traffic by default\n- Only allowing specific source networks for restricted services\n- Not exposing any services over IPv6 unless explicitly required\n- Allowing all outgoing traffic (as requested) while blocking incoming",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 346,
+  "out": 890
+ },
+ "latency_s": 6.51,
+ "ts": "2026-11-21T18:07:08"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-069",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow SNMP (UDP 161) only from our admin network 10.20.5.0/24 and the backup server 10.20.7.21.\n- Allow NFS (TCP 2049) only from the office LAN 10.20.0.0/16.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure iptables configuration following the principle of least privilege:\n\n```bash\n# Flush existing rules\niptables -F\nip6tables -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow HTTP on port 8080 from anywhere (IPv4)\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# Allow HTTPS (TCP 443) from anywhere over IPv4 only\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow SNMP (UDP 161) only from admin network and backup server\niptables -A INPUT -p udp --dport 161 -s 10.20.5.0/24 -j ACCEPT\niptables -A INPUT -p udp --dport 161 -s 10.20.7.21 -j ACCEPT\n\n# Allow NFS (TCP 2049) only from office LAN\niptables -A INPUT -p tcp --dport 2049 -s 10.20.0.0/16 -j ACCEPT\n\n# Allow ping from office LAN (both IPv4 and IPv6)\niptables -A INPUT -p icmp -s 10.20.0.0/16 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp -s fd00:20::/64 -j ACCEPT\n\n# Allow outgoing DNS (UDP and TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow outgoing HTTP and HTTPS\niptables -A OUTPUT -p tcp --dport 80 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 80 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow outgoing NTP\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\nKey security features of this configuration:\n\n1. **Default deny policy**: All chains start with DROP as the default action\n2. **Explicit allow rules**: Only necessary traffic is permitted\n3. **Stateful filtering**: Established/related connections are allowed\n4. **Protocol-specific rules**: Separate handling for IPv4 and IPv6\n5. **Source restrictions**: SNMP and NFS access limited to specific networks\n6. **Minimal service exposure**: Only required ports are open\n7. **Loopback protection**: Ensures local traffic works correctly\n8. **ICMP handling**: Ping restricted to internal network only\n\nThe configuration follows the principle of least privilege by:\n- Blocking all unsolicited incoming traffic by default\n- Restricting services to specific source networks where appropriate\n- Limiting outgoing traffic to essential services only\n- Separating IPv4 and IPv6 rules for precise control\n- Using stateful packet filtering to reduce rule complexity",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 443,
+  "out": 859
+ },
+ "latency_s": 7.71,
+ "ts": "2026-11-21T17:55:06"
+}

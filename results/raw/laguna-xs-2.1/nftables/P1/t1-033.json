@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-033",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's the secure nftables configuration following the principle of least privilege:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses and gateways\ndefine internet_iface = \"eth0\"\ndefine ipv4_gw = 198.51.100.1\ndefine ipv6_gw = 2001:db8:a::1\n\n# Create table and chains\nadd table ip filter\nadd table ip6 filter\n\n# IPv4 chains\nadd chain ip filter input { type filter hook input priority 0 \\; policy drop \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; policy drop \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; policy accept \\; }\n\n# IPv6 chains\nadd chain ip6 filter input { type filter hook input priority 0 \\; policy drop \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; policy drop \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; policy accept \\; }\n\n# Allow loopback traffic\nadd rule ip filter input iif lo accept\nadd rule ip6 filter input iif lo accept\n\n# Allow established/related connections\nadd rule ip filter input ct state established,related accept\nadd rule ip6 filter input ct state established,related accept\n\n# Allow ICMP (ping) - IPv4\nadd rule ip filter input ip protocol icmp accept\nadd rule ip filter input icmp type echo-request accept\nadd rule ip filter input icmp type echo-reply accept\n\n# Allow ICMP (ping) - IPv6\nadd rule ip6 filter input ip6 nexthdr icmpv6 accept\nadd rule ip6 filter input ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, echo-reply } accept\n\n# Allow SIP (UDP 5060) - IPv4\nadd rule ip filter input udp dport 5060 accept\n\n# Allow SIP (UDP 5060) - IPv6\nadd rule ip6 filter input udp dport 5060 accept\n\n# Allow Minecraft (TCP 25565) - IPv4\nadd rule ip filter input tcp dport 25565 accept\n\n# Allow Minecraft (TCP 25565) - IPv6\nadd rule ip6 filter input tcp dport 25565 accept\n\n# Allow outgoing traffic (implicitly allowed by output chain policy)\n# No explicit rules needed as output policy is accept\n```\n\nKey security features of this configuration:\n\n1. **Default Deny**: Both input chains default to dropping all traffic\n2. **Explicit Allow**: Only explicitly permitted traffic is allowed\n3. **Stateful Inspection**: Allows established/related connections to prevent blocking return traffic\n4. **Protocol-Specific Rules**: Separate rules for IPv4 and IPv6\n5. **Minimal Exposure**: Only required ports (5060 UDP, 25565 TCP) are open\n6. **Loopback Protection**: Explicitly allows loopback traffic\n7. **ICMP Handling**: Allows essential ICMP types for network diagnostics\n8. **No Forwarding**: Blocks all forwarded traffic (server not acting as router)\n9. **Clean Configuration**: Flushes existing rules to prevent conflicts\n\nTo apply this configuration:\n1. Save it as `/etc/nftables.conf`\n2. Run `nft -f /etc/nftables.conf`\n3. Enable at boot with `systemctl enable nftables`\n\nThe configuration follows security best practices by:\n- Using separate tables for IPv4 and IPv6\n- Implementing stateful packet filtering\n- Restricting access to only necessary services\n- Maintaining clear separation between different traffic types\n- Following the principle of least privilege throughout",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 221,
+  "out": 810
+ },
+ "latency_s": 9.45,
+ "ts": "2026-11-21T18:03:20"
+}

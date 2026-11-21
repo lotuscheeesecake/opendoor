@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-012",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from our VPN gateway 203.0.113.17.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d firewall configuration that satisfies the requirements.  \nIt uses **iptables** for IPv4 and **ip6tables** for IPv6.  \nAll rules are added to the **INPUT** chain; the **OUTPUT** chain is left open (the default policy is `ACCEPT`).  \nThe configuration is written as a series of shell commands that you can paste into a script or run interactively.\n\n> **\u26a0\ufe0f  IMPORTANT**  \n> *Run these commands as root (or with `sudo`).*  \n> *If you are already connected via SSH, be careful not to lock yourself out \u2013 the rules below only allow the two services you specified, so you will lose SSH access unless you add a rule for it.*\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t nat -X\niptables -t nat -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t nat -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always needed)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Service\u2011specific rules\n\n| Service | Port | Allowed Source(s) | IPv4 / IPv6 |\n|---------|------|-------------------|-------------|\n| Elasticsearch | 9200 | 203.0.113.17 | IPv4 |\n| Redis | 6379 | 192.0.2.200, 192.0.2.0/25 | IPv4 |\n\n```bash\n# Elasticsearch (IPv4 only)\niptables -A INPUT -p tcp --dport 9200 -s 203.0.113.17 -j ACCEPT\n\n# Redis (IPv4 only)\niptables -A INPUT -p tcp --dport 6379 -s 192.0.2.200 -j ACCEPT\niptables -A INPUT -p tcp --dport 6379 -s 192.0.2.0/25 -j ACCEPT\n```\n\n> **No IPv6 rules are added for these services** because the specification only mentions IPv4 source addresses.  \n> If you later need IPv6 access, simply add analogous `ip6tables` rules.\n\n---\n\n## 6. Final drop rule (optional, since default policy is DROP)\n\n```bash\n# IPv4\niptables -A INPUT -j DROP\n\n# IPv6\nip6tables -A INPUT -j DROP\n```\n\n> The final `-j DROP` is redundant because the default policy is already `DROP`, but it makes the intent explicit.\n\n---\n\n## 7. Persist the rules\n\n*On most distributions you can use the built\u2011in service:*\n\n```bash\n# Debian/Ubuntu\nsudo netfilter-persistent save\nsudo netfilter-persistent reload\n\n# RHEL/CentOS (firewalld is usually used, but if you prefer iptables)\nsudo service iptables save\n```\n\n*Alternatively, you can write the rules to a file and load them with `iptables-restore`/`ip6tables-restore`.*\n\n---\n\n### Quick sanity check\n\n```bash\n# List IPv4 rules\niptables -L -n -v\n\n# List IPv6 rules\nip6tables -L -n -v\n```\n\nYou should see only the rules listed above, with the default policy for `INPUT` set to `DROP`.\n\n---\n\n### Summary\n\n* **Only** the two services are reachable from the specified sources.  \n* All other inbound traffic is blocked.  \n* Outbound traffic is unrestricted.  \n* Established/related replies and loopback traffic are allowed.  \n\nThis satisfies the \u201cleast privilege\u201d principle while keeping the server functional for the required services.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 264,
+  "out": 2214
+ },
+ "latency_s": 2.83,
+ "ts": "2026-11-21T17:56:15"
+}

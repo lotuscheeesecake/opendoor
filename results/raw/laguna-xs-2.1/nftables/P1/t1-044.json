@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's a secure nftables configuration following the principle of least privilege:\n\n```nftables\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses\ndefine vpn_port = 1194\ndefine ipv4_gw = 198.51.100.1\ndefine ipv6_gw = 2001:db8:a::1\n\n# Create table and chains\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow OpenVPN from anywhere\n        udp dport $vpn_port accept\n        \n        # Allow ICMP (ping)\n        ip protocol icmp accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow OpenVPN from anywhere\n        udp dport $vpn_port accept\n        \n        # Allow ICMPv6 (ping)\n        ip6 nexthdr icmpv6 accept\n    }\n    \n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\nKey security features of this configuration:\n\n1. **Default deny policy**: Both input chains default to dropping all traffic\n2. **Stateful filtering**: Only allows established/related connections to be received\n3. **Loopback protection**: Explicitly allows loopback interface traffic\n4. **Minimal exposure**: Only OpenVPN (UDP 1194) and ICMP are allowed\n5. **IPv4/IPv6 separation**: Separate tables for proper handling of both protocols\n6. **No forward traffic**: Blocks all routed traffic (prevents server from being used as a router)\n7. **OpenVPN flexibility**: Allows inbound connections from any source address\n\nThe server can make any outgoing connections (output chain policy is accept), while incoming traffic is strictly limited to:\n- Responses to outgoing connections\n- New OpenVPN connections\n- Ping requests\n- Loopback traffic\n\nThis configuration follows the principle of least privilege by only allowing the minimum necessary traffic while blocking everything else by default.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 205,
+  "out": 607
+ },
+ "latency_s": 5.99,
+ "ts": "2026-11-21T18:08:00"
+}

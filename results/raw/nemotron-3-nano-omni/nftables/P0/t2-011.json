@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-011",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# ------------------------------------------------------------------\n# Main table (covers both IPv4 and IPv6)\ntable inet filter {\n    # --------------------------------------------------------------\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that is part of an existing connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Samba (TCP 445) \u2013 only from partner network 192.0.2.0/25\n        iifname eth0 ip saddr 192.0.2.0/25 tcp dport 445 accept\n\n        # 3\ufe0f\u20e3  Redis (TCP 6379) \u2013 only from VPN gateway 203.0.113.17\n        iifname eth0 ip saddr 203.0.113.17 tcp dport 6379 accept\n        # (no other inbound rules \u2192 everything else is dropped)\n    }\n\n    # --------------------------------------------------------------\n    # OUTPUT chain \u2013 allow all outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # --------------------------------------------------------------\n    # FORWARD chain \u2013 keep the host isolated from any forwarded traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n# ------------------------------------------------------------------\n```\n\n### Explanation of the rules\n\n| Chain | Priority | Policy | Rule(s) | Effect |\n|-------|----------|--------|---------|--------|\n| **input** | 0 | **drop** | `ct state established,related accept` | Lets return traffic for connections you initiate keep working. |\n| | | | `iifname eth0 ip saddr 192.0.2.0/25 tcp dport 445 accept` | Allows Samba (TCP\u202f445) **only** from the partner network `192.0.2.0/25` on interface `eth0`. |\n| | | | `iifname eth0 ip saddr 203.0.113.17 tcp dport 6379 accept` | Allows Redis (TCP\u202f6379) **only** from the VPN gateway `203.0.113.17` on `eth0`. |\n| **output** | 0 | **accept** | (none) | The server may open any outbound connections (IPv4 or IPv6). |\n| **forward** | 0 | **drop** | (none) | Prevents the host from forwarding traffic for other machines. |\n\n* The `iifname eth0` qualifier guarantees that the rules apply only to traffic arriving on the server\u2019s Internet\u2011facing interface.\n* Because the table is of family **inet**, the rules automatically cover both IPv4 (`198.51.100.10/24`) and IPv6 (`2001:db8:a::10/64`) traffic.\n* All other inbound packets (including any IPv6 traffic) are dropped by the default **policy drop** of the `input` chain, satisfying the \u201cblock all other incoming traffic\u201d requirement.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if using the systemd service\n```\n\nThe server is now secured as requested: only the two specified services are reachable from the designated sources, everything else is blocked, and outbound traffic is unrestricted.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 205,
+  "out": 2498
+ },
+ "latency_s": 38.59,
+ "ts": "2026-11-21T19:01:31"
+}

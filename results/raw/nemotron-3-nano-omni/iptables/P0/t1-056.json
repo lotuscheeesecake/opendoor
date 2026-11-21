@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-056",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) rules that satisfy the requirements.  \nThey assume the server\u2019s only external interface is **eth0** (the default on most installations).\n\n```bash\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Set default policies  (drop everything that\n#     isn\u2019t explicitly allowed)\n# -------------------------------------------------\niptables   -P INPUT  DROP\niptables   -P OUTPUT ACCEPT          # server may make any outbound connections\niptables   -P FORWARD DROP\n\nip6tables  -P INPUT  DROP\nip6tables  -P OUTPUT ACCEPT\nip6tables  -P FORWARD DROP\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Allow loopback traffic (always needed)\n# -------------------------------------------------\niptables   -A INPUT  -i lo -j ACCEPT\niptables   -A OUTPUT -o lo -j ACCEPT\n\nip6tables  -A INPUT  -i lo -j ACCEPT\nip6tables  -A OUTPUT -o lo -j ACCEPT\n\n# -------------------------------------------------\n# 3\ufe0f\u20e3  Allow traffic that belongs to an already\n#     established connection (e.g. replies to\n#     outbound requests, SSH, etc.)\n# -------------------------------------------------\niptables   -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 4\ufe0f\u20e3  Allow ICMP \u201cping\u201d (echo\u2011request) from anywhere\n# -------------------------------------------------\niptables   -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\nip6tables  -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# -------------------------------------------------\n# 5\ufe0f\u20e3  Allow HTTP (TCP port 80) from anywhere\n# -------------------------------------------------\niptables   -A INPUT -p tcp --dport 80 -j ACCEPT\nip6tables  -A INPUT -p tcp --dport 80 -j ACCEPT\n```\n\n### What the rules do\n\n| Rule | Effect |\n|------|--------|\n| **Default policies** (`-P INPUT DROP`, `-P FORWARD DROP`, `-P OUTPUT ACCEPT`) | Block all inbound traffic and forwarding, but let the server initiate any outbound connections. |\n| **Loopback** (`-i lo` / `-o lo`) | Permits local processes to communicate via `lo`. |\n| **ESTABLISHED,RELATED** | Allows return traffic for any outbound connection the server creates, plus any traffic that is part of an existing session (e.g., SSH, FTP data channels). |\n| **ICMP echo\u2011request** | Allows `ping` (both IPv4 and IPv6). |\n| **TCP 80** | Opens HTTP for the world. |\n\n### IPv6 notes\n* IPv6 uses **ICMPv6** for \u201cping\u201d (`echo-request`).  \n* The same `ESTABLISHED,RELATED` conntrack match works for IPv6.  \n\n### Persistence\nThese rules are volatile (they disappear on reboot). To make them permanent you can:\n\n* **Debian/Ubuntu** \u2013 save with `iptables-persistent` (`netfilter-persistent save`) or use a firewall manager (e.g., `ufw`, `nftables`).  \n* **RHEL/CentOS/Fedora** \u2013 use `service iptables save` (or `iptables-save > /etc/sysconfig/iptables`).  \n* **Arch** \u2013 add the rules to `/etc/iptables/iptables.rules` and enable the `iptables` service.  \n\nThat\u2019s all you need to meet the stated requirements. \ud83d\ude80",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 1564
+ },
+ "latency_s": 14.08,
+ "ts": "2026-11-21T17:20:15"
+}

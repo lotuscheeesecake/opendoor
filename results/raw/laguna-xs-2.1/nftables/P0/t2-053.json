@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-053",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25 and the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration for your Linux server:\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback traffic\n        iif lo accept\n\n        # Allow ICMP (both IPv4 and IPv6)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allow RDP (TCP 3389) only from office public range\n        ip saddr 203.0.113.0/28 tcp dport 3389 ct state new accept\n        ip6 saddr 203.0.113.0/28 tcp dport 3389 ct state new accept\n\n        # Allow Elasticsearch (TCP 9200) from partner network and backup server\n        ip saddr 192.0.2.0/25 tcp dport 9200 ct state new accept\n        ip saddr 10.20.7.21 tcp dport 9200 ct state new accept\n        ip6 saddr 192.0.2.0/25 tcp dport 9200 ct state new accept\n        ip6 saddr 10.20.7.21 tcp dport 9200 ct state new accept\n\n        # Block everything else (implicit due to policy drop)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **Default Policy**: Drops all incoming traffic by default\n2. **Stateful Inspection**: Allows established/related connections\n3. **Protocol Support**: Handles both IPv4 and IPv6 traffic\n4. **Specific Rules**:\n   - RDP (3389) only from 203.0.113.0/28 (office public range)\n   - Elasticsearch (9200) from 192.0.2.0/25 (partner network) and 10.20.7.21 (backup server)\n5. **Essential Services**: Allows loopback and ICMP traffic\n6. **Output Chain**: Permits all outgoing connections as requested\n\nTo apply this configuration:\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run `nft -f /etc/nftables.conf`\n3. Make it persistent across reboots by enabling the nftables service: `systemctl enable nftables`\n\nThe configuration uses the `inet` family to handle both IPv4 and IPv6 in a single table, making it more efficient than separate IPv4/IPv6 tables.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 314,
+  "out": 643
+ },
+ "latency_s": 6.96,
+ "ts": "2026-11-21T18:39:49"
+}

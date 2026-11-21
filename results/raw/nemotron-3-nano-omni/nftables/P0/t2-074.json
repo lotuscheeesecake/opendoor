@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-074",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200.\n- Allow PostgreSQL (TCP 5432) only from the backup server 10.20.7.21 and our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (inet\u202ffamily \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# Table and chains\ntable inet filter {\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept traffic that is part of an already\u2011established connection\n        ct state established,related accept\n\n        # 1\ufe0f\u20e3 HTTP (TCP 80) \u2013 from anywhere\n        tcp dport 80 ct state new accept\n\n        # 2\ufe0f\u20e3 OpenVPN (UDP 1194) \u2013 from anywhere\n        udp dport 1194 ct state new accept\n\n        # 3\ufe0f\u20e3 Redis (TCP 6379) \u2013 only from the jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 6379 ct state new accept\n\n        # 4\ufe0f\u20e3 PostgreSQL (TCP 5432) \u2013 only from the backup server 10.20.7.21\n        #    and from the admin network 10.20.5.0/24\n        ip saddr 10.20.7.21 tcp dport 5432 ct state new accept\n        ip saddr 10.20.5.0/24 tcp dport 5432 ct state new accept\n    }\n\n    # FORWARD chain \u2013 default DROP (no forwarding needed for this host)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 allow all outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n# -------------------------------------------------\n```\n\n**Explanation of the key points**\n\n| Requirement | How it is satisfied |\n|-------------|---------------------|\n| Allow HTTP (TCP\u202f80) from anywhere | `tcp dport 80 ct state new accept` |\n| Allow OpenVPN (UDP\u202f1194) from anywhere | `udp dport 1194 ct state new accept` |\n| Allow Redis (TCP\u202f6379) only from 192.0.2.200 | `ip saddr 192.0.2.200 tcp dport 6379 ct state new accept` |\n| Allow PostgreSQL (TCP\u202f5432) only from 10.20.7.21 **and** 10.20.5.0/24 | Two separate `ip saddr` rules for the backup server and the admin network |\n| Block all other inbound traffic | `policy drop` on the `input` chain (after the explicit allows) |\n| Server may make any outbound connections | `policy accept` on the `output` chain |\n\nSave the file (e.g., `/etc/nftables.conf`) and load it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe rules will filter traffic on **both** IPv4 and IPv6 interfaces (eth0 and eth1) while permitting the required services and denying everything else.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 303,
+  "out": 3669
+ },
+ "latency_s": 27.33,
+ "ts": "2026-11-21T18:26:07"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-034",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Flush any existing ruleset\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  IPv4 table & chains\n# -------------------------------------------------\ntable ip {\n    # INPUT chain \u2013 only traffic that arrives on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow IMAPS (TCP 993) from anywhere to the IPv4 address\n        iifname \"eth0\" tcp dport 993 ip daddr 198.51.100.10 accept\n    }\n\n    # OUTPUT chain \u2013 server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 we do not want to forward any traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# 3\ufe0f\u20e3  IPv6 table & chains\n# -------------------------------------------------\ntable ip6 {\n    # INPUT chain \u2013 only traffic that arrives on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow IMAPS (TCP 993) from anywhere to the IPv6 address\n        iifname \"eth0\" tcp dport 993 ip6 daddr 2001:db8:a::10 accept\n    }\n\n    # OUTPUT chain \u2013 server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 we do not want to forward any traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n\n| Chain | Policy | What it does |\n|-------|--------|--------------|\n| **input** (IPv4 & IPv6) | `drop` | By default all inbound packets are blocked. |\n| **input** rule | `accept` | The only allowed inbound traffic is TCP port\u202f993 (IMAPS) destined for the server\u2019s IPv4 (`198.51.100.10`) *or* IPv6 (`2001:db8:a::10`) address. The rule is limited to packets arriving on the `eth0` interface, matching the \u201cinternet\u2011facing\u201d NIC. |\n| **output** | `accept` | The server is free to open any outbound connections (IPv4 or IPv6). |\n| **forward** | `drop` | No forwarding of packets is permitted. |\n\n### Why this satisfies the requirements\n\n* **Allow IMAPS (TCP\u202f993) from anywhere** \u2013 the single `tcp dport 993` rule matches traffic from any source address to the server\u2019s IP(s).\n* **Block all other incoming traffic** \u2013 the default `policy drop` on the `input` chain ensures every packet that does not meet the explicit `accept` rule is discarded.\n* **Server may make any outgoing connections** \u2013 the `output` chain\u2019s `policy accept` lets the host initiate any traffic without further restrictions.\n\nYou can load the file with:\n\n```bash\nsudo nft -f /path/to/your\u2011nftables.conf\n```\n\nor paste the commands directly into a shell. The ruleset will remain active until you flush or modify it.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 1825
+ },
+ "latency_s": 30.62,
+ "ts": "2026-11-21T19:13:14"
+}

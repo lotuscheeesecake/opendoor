@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t2-001",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here's the secure nftables configuration following the principle of least privilege:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for clarity\ndefine office_network = 203.0.113.0/28\ndefine jump_host = 192.0.2.200\n\n# Create table and chains\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow DNS from anywhere (UDP and TCP)\n        udp dport 53 accept\n        tcp dport 53 accept\n        \n        # Allow RDP only from jump host\n        tcp dport 3389 ip saddr $jump_host accept\n        \n        # Allow Elasticsearch only from office network\n        tcp dport 9200 ip saddr $office_network accept\n        \n        # Drop all other IPv4 traffic\n        ip protocol tcp ip daddr 198.51.100.10 drop\n        ip protocol udp ip daddr 198.51.100.10 drop\n        ip6 nexthdr tcp ip daddr 2001:db8:a::10 drop\n        ip6 nexthdr udp ip daddr 2001:db8:a::10 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow DNS (UDP)\n        udp dport 53 accept\n        \n        # Allow HTTPS (TCP)\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\nKey security features of this configuration:\n\n1. **Default Deny Policy**: Both input and output chains have `policy drop` to block everything by default\n2. **Stateful Inspection**: Uses `ct state established,related` to allow return traffic for outgoing connections\n3. **Explicit Protocol Handling**: \n   - Input chain handles both IPv4 and IPv6 traffic separately\n   - Output chain only allows specific outbound services\n4. **Source-Based Restrictions**:\n   - RDP access limited to jump host IP\n   - Elasticsearch access limited to office network range\n5. **Service-Specific Rules**:\n   - DNS allowed on both UDP and TCP (53)\n   - HTTPS allowed on TCP (443)\n6. **Loopback Protection**: Explicitly allows loopback interface traffic\n7. **Forward Chain**: Disabled to prevent the server from routing traffic between interfaces\n\nThis configuration ensures:\n- Only necessary services are accessible\n- Access is restricted by source IP where required\n- All other traffic is blocked by default\n- Both IPv4 and IPv6 are properly handled\n- Outbound traffic is strictly controlled to DNS and HTTPS only",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 295,
+  "out": 694
+ },
+ "latency_s": 4.99,
+ "ts": "2026-11-21T18:01:52"
+}

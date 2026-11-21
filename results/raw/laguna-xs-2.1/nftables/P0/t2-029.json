@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-029",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28 and our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration that implements all the specified requirements:\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create table and chains\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow established/related connections\n        ct state established,related accept\n        \n        # Allow Samba (TCP 445) from VPN gateway and partner network\n        tcp dport 445 ip saddr 203.0.113.17 accept\n        tcp dport 445 ip saddr 192.0.2.0/25 accept\n        \n        # Allow Redis (TCP 6379) from office range and VPN gateway\n        tcp dport 6379 ip saddr 203.0.113.0/28 accept\n        tcp dport 6379 ip saddr 203.0.113.17 accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n        \n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        \n        # Allow loopback\n        iif lo accept\n        \n        # Allow established/related connections\n        ct state established,related accept\n    }\n    \n    chain output {\n        type filter hook output priority 0; policy drop;\n        \n        # Allow DNS (UDP 53)\n        udp dport 53 accept\n        \n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **IPv4/IPv6 Separation**:\n   - Separate tables for IPv4 (`ip filter`) and IPv6 (`ip6 filter`)\n   - Both tables have identical policies (drop all by default)\n\n2. **Input Chain Rules**:\n   - Allows loopback interface\n   - Permits established/related connections\n   - Samba (TCP 445) restricted to:\n     - VPN gateway (203.0.113.17)\n     - Partner network (192.0.2.0/25)\n   - Redis (TCP 6379) restricted to:\n     - Office public range (203.0.113.0/28)\n     - VPN gateway (203.0.113.17)\n\n3. **Output Chain Rules**:\n   - Only allows DNS (UDP 53) and HTTPS (TCP 443)\n   - All other outgoing traffic is blocked\n\n4. **Security Features**:\n   - Default drop policy for both input and output\n   - Explicit allow rules for required services\n   - Connection tracking for established connections\n\nTo apply this configuration:\n1. Save it to a file (e.g., `firewall.nft`)\n2. Run: `sudo nft -f firewall.nft`\n\nThe configuration will:\n- Block all unsolicited incoming traffic except for specified Samba/Redis access\n- Restrict outgoing traffic to only DNS and HTTPS\n- Maintain stateful connection tracking\n- Apply to both IPv4 and IPv6 protocols\n\nNote: This assumes your system's default gateway settings are already configured. The firewall rules focus only on traffic filtering as specified.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 281,
+  "out": 849
+ },
+ "latency_s": 11.1,
+ "ts": "2026-11-21T17:28:32"
+}

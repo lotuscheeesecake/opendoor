@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-044",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow MySQL (TCP 3306) only from the backup server 10.20.7.21 and our monitoring server 10.20.9.4.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Here are the iptables commands to implement the specified firewall rules:\n\n```bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Allow MySQL (TCP 3306) from specific sources\niptables -A INPUT -s 10.20.7.21 -p tcp --dport 3306 -j ACCEPT\niptables -A INPUT -s 10.20.9.4 -p tcp --dport 3306 -j ACCEPT\n\n# Allow SNMP (UDP 161) from VPN gateway\niptables -A INPUT -s 203.0.113.17 -p udp --dport 161 -j ACCEPT\n\n# Allow ping from office LAN (ICMP)\niptables -A INPUT -s 10.20.0.0/16 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -s fd00:20::/64 -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow DNS (UDP 53) outbound\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# Allow HTTPS (TCP 443) outbound\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n### Key Notes:\n1. **Default Policies**: All incoming (`INPUT`) and outgoing (`OUTPUT`) traffic is blocked by default.\n2. **Established Connections**: Rules for `ESTABLISHED,RELATED` traffic ensure responses to outgoing requests are allowed.\n3. **SIP**: Open UDP port 5060 for incoming SIP traffic from any source.\n4. **MySQL**: Restricted to specific internal IPs (`10.20.7.21` and `10.20.9.4`).\n5. **SNMP**: Limited to the VPN gateway (`203.0.113.17`).\n6. **Ping**: ICMP echo requests are allowed only from the office LAN (`10.20.0.0/16` and `fd00:20::/64`).\n7. **Outbound Traffic**: Only DNS (UDP 53) and HTTPS (TCP 443) are permitted for outgoing connections.\n\n### IPv6 Support:\nFor IPv6, use `ip6tables` with analogous rules. Example for IPv6 ping:\n```bash\nip6tables -A INPUT -s fd00:20::/64 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n### Persistence:\nTo make rules persistent across reboots, save them using:\n```bash\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n(Ensure `iptables-persistent` or similar package is installed.)",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 362,
+  "out": 750
+ },
+ "latency_s": 5.96,
+ "ts": "2026-11-21T18:20:21"
+}

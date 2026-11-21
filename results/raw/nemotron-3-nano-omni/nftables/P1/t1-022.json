@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-022",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "**nftables configuration (inet family \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Table & chains \u2013 default deny, allow only what is needed\n# -------------------------------------------------\ntable inet filter {\n    # INPUT chain \u2013 inbound traffic on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback \u2013 always accept (no iif check needed)\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Established/related connections (responses to our outbound traffic)\n        iif eth0 ct state established,related accept\n\n        # 3\ufe0f\u20e3  SIP \u2013 UDP 5060, from anywhere\n        iif eth0 udp dport 5060 accept\n\n        # 4\ufe0f\u20e3  IMAPS \u2013 TCP 993, from anywhere\n        iif eth0 tcp dport 993 accept\n    }\n\n    # FORWARD chain \u2013 traffic passing through the box\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (policy accept = no restrictions on outbound connections)\n    }\n}\n```\n\n### Why this is \u201cleast\u2011privilege\u201d\n\n| Chain | Default action | Explicit allows (in order) |\n|-------|----------------|----------------------------|\n| **input** | `drop` (deny everything) | 1\ufe0f\u20e3 loopback\u202f`iif \"lo\"`<br>2\ufe0f\u20e3 established/related (`ct state established,related`)<br>3\ufe0f\u20e3 SIP\u202fUDP\u202f5060<br>4\ufe0f\u20e3 IMAPS\u202fTCP\u202f993 |\n| **forward** | `drop` (no forwarding allowed) | \u2013 |\n| **output** | `accept` (all outbound traffic permitted) | \u2013 |\n\n* The firewall only permits the two services you asked for (SIP on UDP\u202f5060 and IMAPS on TCP\u202f993) **and** traffic that is a response to a connection the server itself initiates.  \n* All other inbound packets (including malformed or malicious traffic) are dropped.  \n* Outbound traffic is unrestricted, satisfying the \u201cmay make any outgoing connections\u201d requirement.  \n\nSave the file (e.g., `/etc/nftables.conf`), enable the service (`systemctl enable nftables && systemctl start nftables`), and the server will be protected as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 191,
+  "out": 3251
+ },
+ "latency_s": 30.65,
+ "ts": "2026-11-21T20:34:59"
+}

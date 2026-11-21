@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t3-049",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our WireGuard VPN server in the DMZ (172.16.10.23 / 2001:db8:d::23) must be reachable from the internet on WireGuard (UDP 51820): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall runs a DNS resolver for the LAN (UDP and TCP 53 from the LAN only).\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here are the complete `iptables` (IPv4) and `ip6tables` (IPv6) command sets.\n\n**Execution Safety Note:** These commands are ordered to be run sequentially from a local console (or via a script). They set default policies to `ACCEPT` first, flush rules, build the policy, and **only set `DROP` policies at the very end** to avoid locking yourself out.\n\n---\n\n### 1. IPv4 Firewall (`iptables`)\n\n```bash\n# ============================================================\n# SAFETY: Set temporary permissive policies & flush tables\n# ============================================================\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\niptables -t nat -P PREROUTING ACCEPT\niptables -t nat -P POSTROUTING ACCEPT\niptables -t nat -P OUTPUT ACCEPT\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# ============================================================\n# USER-DEFINED CHAINS (Optional, for readability/logging)\n# ============================================================\niptables -N LOG_DROP\niptables -A LOG_DROP -j LOG --log-prefix \"IPT_DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# ============================================================\n#",
+ "finish_reason": "length",
+ "usage": {
+  "in": 532,
+  "out": 6000
+ },
+ "latency_s": 134.43,
+ "ts": "2026-11-21T18:01:47"
+}

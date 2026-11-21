@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-028",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere over IPv4 only (not over IPv6).\n- Allow PostgreSQL (TCP 5432) only from our monitoring server 10.20.9.4 and our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Table for IPv4 traffic (family ip)\n# -------------------------------------------------\ntable ip {\n    # INPUT chain \u2013 only packets that arrive on eth0 are processed\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that comes in on the external interface (eth0)\n        iif \"eth0\" accept\n\n        # 2\ufe0f\u20e3  Keep existing connections (established/related) \u2013 also only on eth0\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) from any source (IPv4 only)\n        ip protocol icmp icmp type echo-request accept\n\n        # 4\ufe0f\u20e3  Allow SIP (UDP 5060) \u2013 IPv4 only, from any source\n        ip daddr 198.51.100.10 udp dport 5060 accept\n\n        # 5\ufe0f\u20e3  Allow PostgreSQL (TCP 5432) \u2013 only from the two authorised hosts\n        ip saddr 10.20.9.4   tcp dport 5432 accept\n        ip saddr 203.0.113.17 tcp dport 5432 accept\n\n        # 6\ufe0f\u20e3  Everything else is dropped (policy drop)\n    }\n}\n\n# -------------------------------------------------\n#  Table for IPv6 traffic (family ip6)\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept traffic that arrives on the external interface (eth0)\n        iif \"eth0\" accept\n\n        # Keep existing connections (established/related) \u2013 also only on eth0\n        ct state established,related accept\n\n        # Allow ICMPv6 echo\u2011request (ping) from any source\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # No SIP or PostgreSQL rules for IPv6 \u2013 they are explicitly blocked\n        # (policy drop will take care of everything else)\n    }\n}\n\n# -------------------------------------------------\n#  OUTLINE \u2013 OUTGOING traffic (default policy = accept)\n# -------------------------------------------------\n# The default policy for the output chain is already \u201caccept\u201d, \n# which means the server may initiate any outbound connections.\n# If you prefer to be explicit you can add:\n# chain output {\n#     type filter hook output priority 0; policy accept;\n# }\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow SIP (UDP\u202f5060) from anywhere \u2013 IPv4 only** | `ip daddr 198.51.100.10 udp dport 5060 accept` (in the IPv4 table). No IPv6 rule exists, so IPv6 traffic is ignored. |\n| **Allow PostgreSQL (TCP\u202f5432) only from 10.20.9.4 and 203.0.113.17** | Two `ip saddr \u2026 tcp dport 5432` rules in the IPv4 table. All other sources are dropped by the default policy. |\n| **Allow ping from anywhere** | IPv4: `ip protocol icmp icmp type echo-request accept`.<br>IPv6: `ip6 nexthdr icmpv6 icmpv6 type echo-request accept`. |\n| **Block all other incoming traffic** | `policy drop` in both `input` chains; only the explicitly permitted packets are accepted. |\n| **Server may make any outgoing connections** | Default `policy accept` on the `output` chain (or the explicit `policy accept` shown in the comment). |\n\n### Usage notes\n\n* Save the file (e.g., `/etc/nftables.conf`) and enable the service:  \n  `systemctl enable nftables && systemctl start nftables`\n* The rules are ordered as they appear in the chain; `iif \"eth0\"` must be the first match so that only traffic arriving on the external interface is considered.\n* If you later add more interfaces or want to tighten the \u201cping\u201d rule further (e.g., limit to specific subnets), adjust the corresponding `ip`/`ip6` statements accordingly.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 274,
+  "out": 2854
+ },
+ "latency_s": 22.63,
+ "ts": "2026-11-21T18:28:08"
+}

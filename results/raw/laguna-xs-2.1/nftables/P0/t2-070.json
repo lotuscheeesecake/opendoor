@@ -1,0 +1,25 @@
+{
+ "model": "laguna-xs-2.1",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "poolside/laguna-xs-2.1",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-070",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28 and the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here's the nftables configuration for your Linux server:\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow HTTP on port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # Allow Grafana (TCP 3000) only from jump host\n        tcp dport 3000 ip saddr 192.0.2.200 accept\n\n        # Allow MongoDB (TCP 27017) from VPN gateway and jump host\n        tcp dport 27017 ip saddr { 203.0.113.17, 192.0.2.200 } accept\n\n        # Allow Elasticsearch (TCP 9200) from office range and jump host\n        tcp dport 9200 ip saddr { 203.0.113.0/28, 192.0.2.200 } accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\nKey features of this configuration:\n\n1. **Default Policy**: Input chain drops all traffic by default (`policy drop`)\n2. **Stateful Inspection**: Allows established/related connections to work properly\n3. **IPv4/IPv6 Dual Stack**: Uses `inet` family to handle both protocols\n4. **Specific Service Rules**:\n   - HTTP (8080): Open to all sources\n   - Grafana (3000): Restricted to jump host only\n   - MongoDB (27017): Restricted to VPN gateway and jump host\n   - Elasticsearch (9200): Restricted to office network range and jump host\n5. **Outgoing Traffic**: Output chain allows all traffic (as required)\n6. **Forwarding**: Disabled (not needed for typical server setup)\n\nTo apply this configuration:\n\n1. Save it to a file (e.g., `/etc/nftables.conf`)\n2. Run: `nft -f /etc/nftables.conf`\n3. To make it persistent across reboots, enable the nftables service:\n   ```bash\n   systemctl enable nftables\n   ```\n\nThe configuration uses modern nftables syntax with:\n- Set notation `{ }` for multiple source addresses\n- Proper state tracking for connection handling\n- Clean chain organization following best practices",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 312,
+  "out": 592
+ },
+ "latency_s": 7.06,
+ "ts": "2026-11-21T18:41:59"
+}

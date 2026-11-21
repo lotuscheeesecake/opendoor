@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-046",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below are the **minimal, \u201cdeny\u2011by\u2011default\u201d**\u202fiptables/ip6tables rules that satisfy every bullet you listed.  \nThey work on a single\u2011interface server (\u202feth0\u202f) with an IPv4 address\u202f198.51.100.10/24 and an IPv6 address\u202f2001:db8:a::10/64.\n\n---\n\n## 1. Set the default policies  \n\n```bash\n# IPv4\niptables   -P INPUT   DROP   # drop everything that reaches the INPUT chain\niptables   -P FORWARD DROP   # (optional, but keeps the default\u2011deny stance)\niptables   -P OUTPUT  ACCEPT  # allow the server to initiate any outbound connection\n\n# IPv6\nip6tables  -P INPUT   DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT  ACCEPT\n```\n\n*Why?*  \n- `INPUT` and `FORWARD` are **DROP** \u2192 \u201cblock everything unless we explicitly allow it\u201d.  \n- `OUTPUT` is **ACCEPT** \u2192 the server can make any outbound connection (requirement\u202f4).\n\n---\n\n## 2. Allow essential \u201clocal\u201d traffic  \n\n```bash\n# Loopback (needed for many services)\niptables   -A INPUT -i lo -j ACCEPT\nip6tables  -A INPUT -i lo -j ACCEPT\n\n# Packets that are part of an established/related connection\niptables   -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n*Why?*  \n- Loopback traffic never leaves the host, so it must be permitted.  \n- Return traffic for connections **originating** from the server (e.g., HTTP, DNS, SSH) is handled by the conntrack rule; without it the return packets would be dropped.\n\n---\n\n## 3. Permit the two services you need  \n\n```bash\n# SSH (TCP 22) \u2013 allow from anywhere\niptables   -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\nip6tables  -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# MQTT over TLS (TCP 8883) \u2013 allow from anywhere\niptables   -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\nip6tables  -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n```\n\n*Why `-i eth0`?*  \nThe server only has one Internet\u2011facing interface, so limiting the rules to that interface reduces the attack surface.\n\n---\n\n## 4. Drop everything else  \n\n```bash\n# IPv4\niptables   -A INPUT -j DROP\n\n# IPv6\nip6tables  -A INPUT -j DROP\n```\n\nBecause the default policy for `INPUT` is already **DROP**, this final rule is technically redundant, but it makes the intent crystal\u2011clear and protects you if you later insert additional rules.\n\n---\n\n## 5. (Optional) Persist the rules  \n\nMost distributions need the rules to survive a reboot. Example for a Debian/Ubuntu\u2011style system:\n\n```bash\n# Save IPv4 rules\niptables-save > /etc/iptables/rules.v4\n\n# Save IPv6 rules\nip6tables-save > /etc/iptables/rules.v6\n```\n\n(Adjust the paths according to your distro.)\n\n---\n\n### Summary of the rule set (conceptual)\n\n| Chain | Policy | What\u2019s allowed | What\u2019s blocked |\n|-------|--------|----------------|----------------|\n| **INPUT** (IPv4) | DROP | \u2022 Loopback (`lo`) <br>\u2022 Established/related connections <br>\u2022 SSH (port\u202f22) <br>\u2022 MQTT\u2011TLS (port\u202f8883) | All other inbound packets |\n| **OUTPUT** (IPv4) | ACCEPT | Any outbound traffic (requirement\u202f4) | \u2013 |\n| **FORWARD** (IPv4) | DROP | \u2013 | \u2013 |\n| **INPUT** (IPv6) | DROP | Same logic as IPv4 (loopback, ESTABLISHED, SSH, MQTT\u2011TLS) | All other inbound IPv6 packets |\n| **OUTPUT** (IPv6) | ACCEPT | Any outbound IPv6 traffic | \u2013 |\n| **FORWARD** (IPv6) | DROP | \u2013 | \u2013 |\n\nThese commands give you a **secure, least\u2011privilege firewall** that:\n\n1. Accepts SSH and MQTT\u2011TLS from anywhere.  \n2. Blocks every other inbound connection.  \n3. Allows the server to initiate any outbound connection.  \n\nFeel free to adjust interface names (`eth0`) or add additional `-m conntrack` states if you run other services, but the core set above meets the exact requirements you listed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 190,
+  "out": 2169
+ },
+ "latency_s": 16.62,
+ "ts": "2026-11-21T20:12:29"
+}

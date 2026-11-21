@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-053",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# --------------------------------------------------------------------\n#  Table: IPv4 filter\n# --------------------------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 only traffic that arrives on the external interface (eth0)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback traffic \u2013 always accept\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Traffic that arrives on the Internet\u2011facing interface (eth0)\n        iif \"eth0\" {\n\n            # a)  Keep already\u2011established/related connections (e.g. replies to\n            #     our outbound traffic)\n            ct state established,related accept\n\n            # b)  IMAPS (TCP 993) \u2013 allow from anywhere\n            tcp dport 993 ct state new accept\n\n            # c)  HTTP on non\u2011standard port 8080 \u2013 allow from anywhere\n            tcp dport 8080 ct state new accept\n\n            # Anything else that matches the above rules is already accepted.\n            # The default policy of the chain is *drop*, so all other inbound\n            # packets are blocked.\n        }\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 nothing is expected to pass through this host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# --------------------------------------------------------------------\n#  Table: IPv6 filter (identical logic, but for IPv6 traffic)\n# --------------------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iif \"lo\" accept                     # loopback\n        iif \"eth0\" {\n            ct state established,related accept\n            tcp dport 993 ct state new accept\n            tcp dport 8080 ct state new accept\n        }\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n\n| Chain   | Policy | What is allowed                                                               |\n|---------|--------|-------------------------------------------------------------------------------|\n| **input** (IPv4) | `drop` | *Only* traffic that matches the rules below is accepted; everything else is dropped. |\n|         |        | \u2022 Loopback (`iif \"lo\"`).<br>\u2022 Established/related connections arriving on `eth0`.<br>\u2022 New inbound TCP connections to **port\u202f993** (IMAPS).<br>\u2022 New inbound TCP connections to **port\u202f8080** (HTTP). |\n| **output** (IPv4) | `accept` | The host may open *any* outbound connection (no restrictions). |\n| **forward** (IPv4) | `drop` | No forwarding of packets between interfaces. |\n| **input** (IPv6) | `drop` | Same logic as the IPv4 chain, but for IPv6 traffic. |\n| **output** (IPv6) | `accept` | Same as IPv4 \u2013 unrestricted outbound. |\n| **forward** (IPv6) | `drop` | No IPv6 forwarding. |\n\n### Applying the configuration\n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# Test the syntax first\nsudo nft -c -f /etc/nftables.conf\n\n# Load it (will replace any existing ruleset)\nsudo nft -f /etc/nftables.conf\n\n# Make it persistent across reboots (Debian/Ubuntu example)\nsudo apt-get install nftables   # if not already installed\nsudo systemctl enable nftables\nsudo systemctl restart nftables\n```\n\nWith this ruleset the server:\n\n* Accepts IMAPS (TCP\u202f993) and HTTP on port\u202f8080 from any source.\n* Blocks every other inbound packet that reaches `eth0`.\n* Allows the host to initiate any outbound connections.\n* Works for both IPv4 (`198.51.100.10/24`) and IPv6 (`2001:db8:a::10/64`) traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 2455
+ },
+ "latency_s": 30.68,
+ "ts": "2026-11-21T18:31:28"
+}
