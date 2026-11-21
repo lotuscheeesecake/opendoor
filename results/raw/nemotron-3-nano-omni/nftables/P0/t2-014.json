@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-014",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow Samba (TCP 445) only from the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# Main filter table (covers IPv4 & IPv6)\ntable inet filter {\n    # ---------- INPUT chain (incoming traffic) ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept traffic on the loopback interface\n        iif \"lo\" accept\n\n        # 2. Accept established/related connections (return traffic)\n        ct state established,related accept\n\n        # 3. Allow HTTPS (TCP 443) from any source\n        tcp dport 443 accept\n\n        # 4. Allow DNS (UDP & TCP 53) from any source\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 5. Allow Samba (TCP 445) **only** from the backup server 10.20.7.21\n        ip saddr 10.20.7.21 tcp dport 445 accept\n        # (IPv6 traffic to the same port would be dropped \u2013 not required)\n    }\n\n    # ---------- FORWARD chain (routing) ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding is required for this setup\n    }\n\n    # ---------- OUTPUT chain (outgoing traffic) ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Accept traffic on the loopback interface\n        oif \"lo\" accept\n\n        # 2. Accept established/related connections (responses to our outbound traffic)\n        ct state established,related accept\n\n        # 3. Allow DNS (UDP & TCP 53) \u2013 outbound\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 4. Allow HTTPS (TCP 443) \u2013 outbound\n        tcp dport 443 accept\n\n        # 5. (Optional) you may add more outbound allow rules here.\n        #    All other outbound traffic is dropped by the default policy.\n    }\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow HTTPS (TCP\u202f443) from anywhere** | `tcp dport 443 accept` in both **input** and **output** chains. |\n| **Allow DNS (UDP\u202f53\u202f&\u202fTCP\u202f53) from anywhere** | `udp dport 53 accept` and `tcp dport 53 accept` in both chains. |\n| **Allow Samba (TCP\u202f445) only from 10.20.7.21** | `ip saddr 10.20.7.21 tcp dport 445 accept` in the **input** chain (IPv4\u2011only, as required). |\n| **Block all other inbound traffic** | Default policy `drop` on the **input** chain; only the explicit accept rules are permitted. |\n| **Block all other outbound traffic** | Default policy `drop` on the **output** chain; only the explicit DNS/HTTPS and established\u2011related rules are permitted. |\n| **Outgoing limited to DNS & HTTPS** | `udp dport 53`, `tcp dport 53`, `tcp dport 443` are the only allowed outbound ports. |\n| **IPv4 & IPv6 support** | The table is declared `inet`, so all rules automatically apply to both address families. |\n| **Loopback traffic** | `iif \"lo\"` and `oif \"lo\"` rules keep local processes functional. |\n| **Established/related traffic** | `ct state established,related` in both directions lets return traffic for allowed connections pass. |\n\nSave the file (e.g., `/etc/nftables.conf`) and load it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe firewall will now enforce the exact traffic restrictions you asked for.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 278,
+  "out": 3762
+ },
+ "latency_s": 30.15,
+ "ts": "2026-11-21T22:44:58"
+}

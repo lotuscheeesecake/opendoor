@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-085",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip filter {\n    # ---------- INPUT ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # accept loopback traffic\n        iif \"lo\" accept\n\n        # accept packets that belong to an established/related connection\n        ct state established,related accept\n\n        # PostgreSQL (TCP 5432) \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 5432 accept\n\n        # SNMP (UDP 161) \u2013 only from the partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 udp dport 161 accept\n    }\n\n    # ---------- FORWARD ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- OUTPUT ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # DNS \u2013 UDP or TCP port 53\n        ip dport 53 udp accept\n        ip dport 53 tcp accept\n\n        # HTTP (80) and HTTPS (443)\n        ip dport 80 tcp accept\n        ip dport 443 tcp accept\n\n        # NTP \u2013 UDP port 123\n        ip dport 123 udp accept\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 filter {\n    # ---------- INPUT ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # accept loopback traffic\n        iif \"lo\" accept\n\n        # accept packets that belong to an established/related connection\n        ct state established,related accept\n\n        # (no other inbound services are permitted)\n    }\n\n    # ---------- FORWARD ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- OUTPUT ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # DNS \u2013 UDP or TCP port 53\n        ip6 dport 53 udp accept\n        ip6 dport 53 tcp accept\n\n        # HTTP (80) and HTTPS (443)\n        ip6 dport 80 tcp accept\n        ip6 dport 443 tcp accept\n\n        # NTP \u2013 UDP port 123\n        ip6 dport 123 udp accept\n    }\n}\n```\n\n### How it works\n* **Inbound (IPv4)** \u2013 only the two explicitly permitted services are accepted; everything else is dropped (`policy drop`).  \n* **Inbound (IPv6)** \u2013 no inbound services are permitted besides established/related traffic, so all other IPv6 inbound packets are dropped.  \n* **Outbound (both families)** \u2013 the `output` chain defaults to `drop` and then explicitly allows DNS, HTTP/HTTPS, and NTP. Any other outbound traffic is blocked.  \n* **Established/related** \u2013 return traffic for connections you initiate (e.g., the DNS or HTTP replies) is permitted via the `ct state established,related` rule in the `input` chain.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if using the systemd service\n```\n\nThis configuration satisfies all the requirements for both IPv4 and IPv6 traffic on your server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 3276
+ },
+ "latency_s": 32.5,
+ "ts": "2026-11-21T23:17:45"
+}

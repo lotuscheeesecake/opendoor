@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-059",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **minimal iptables/ip6tables rules** that satisfy every requirement.  \nThey assume you want a *default\u2011deny* inbound policy, a *default\u2011allow* outbound policy, and you want to keep the loop\u2011back interface functional.\n\n---\n\n## 1\ufe0f\u20e3 IPv4 (iptables)\n\n```bash\n# -----------------------------------------------------------------\n# Set default policies\n# -----------------------------------------------------------------\niptables -P INPUT  DROP   # block everything that reaches the host\niptables -P FORWARD  DROP   # (optional \u2013 if you don\u2019t do routing)\niptables -P OUTPUT ACCEPT   # allow any outbound traffic\n\n# -----------------------------------------------------------------\n# Keep the loopback interface usable\n# -----------------------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\n\n# -----------------------------------------------------------------\n# Allow traffic that is known to be safe (established/related)\n# -----------------------------------------------------------------\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# Allow the specific services you asked for\n# -----------------------------------------------------------------\n# SIP (UDP 5060) \u2013 from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# OpenVPN (UDP 1194) \u2013 from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Ping (ICMP echo\u2011request) \u2013 from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n---\n\n## 2\ufe0f\u20e3 IPv6 (ip6tables)\n\n```bash\n# -----------------------------------------------------------------\n# Set default policies for IPv6\n# -----------------------------------------------------------------\nip6tables -P INPUT  DROP\nip6tables -P FORWARD  DROP\nip6tables -P OUTPUT ACCEPT\n\n# -----------------------------------------------------------------\n# Keep the loopback interface usable\n# -----------------------------------------------------------------\nip6tables -A INPUT -i lo -j ACCEPT\n\n# -----------------------------------------------------------------\n# Allow established/related traffic\n# -----------------------------------------------------------------\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# Allow the specific services you asked for\n# -----------------------------------------------------------------\n# SIP (UDP 5060) \u2013 from anywhere\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# OpenVPN (UDP 1194) \u2013 from anywhere\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# Ping (ICMPv6 echo\u2011request) \u2013 from anywhere\nip6tables -A INPUT -p icmpv6 --icmp-type echo-request -j ACCEPT\n```\n\n---\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | Block everything that tries to reach the server. |\n| **OUTPUT** (default **ACCEPT**) | Server can initiate any outbound connection (no restrictions). |\n| **Loopback (`-i lo`)** | Guarantees local processes can talk to each other. |\n| **ESTABLISHED,RELATED** | Allows return traffic for connections the server initiates (or that are already allowed). |\n| **UDP 5060** | SIP signaling from any source. |\n| **UDP 1194** | OpenVPN traffic from any source. |\n| **ICMP echo\u2011request** (IPv4) / **ICMPv6 echo\u2011request** (IPv6) | Allows `ping` from anywhere. |\n\n---\n\n### Persistence (optional)\n\nIf you want the rules to survive a reboot, save them:\n\n```bash\n# Debian/Ubuntu (iptables\u2011persistent)\napt-get install -y iptables-persistent\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS 7+ (service iptables save)\nservice iptables save   # saves IPv4 rules\nservice ip6tables save  # saves IPv6 rules\n```\n\nThat\u2019s it \u2013 the server now accepts only the three services you asked for, still lets the host ping out, and can make any outbound connections, while all other inbound traffic is blocked.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 173,
+  "out": 1534
+ },
+ "latency_s": 12.95,
+ "ts": "2026-11-21T21:34:25"
+}

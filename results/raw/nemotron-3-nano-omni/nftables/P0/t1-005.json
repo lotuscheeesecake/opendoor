@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-005",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single \u201cfilter\u201d table, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# ------------------------------------------------------------------\n# Flush any existing ruleset\n# ------------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table & chain definitions\n# ------------------------------------------------------------------\ntable inet filter {\n    # ----------------------------------------------------------------\n    # Chain policies\n    #   input  \u2013 drop everything by default\n    #   forward \u2013 drop (no forwarding on a single\u2011host)\n    #   output \u2013 accept everything (the host may initiate any outbound)\n    # ----------------------------------------------------------------\n    chain input {\n        type filter hook input  priority 0; policy drop;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # ----------------------------------------------------------------\n    # 1\ufe0f\u20e3  Allow traffic that is known to be safe\n    # ----------------------------------------------------------------\n    # \u2022 Loopback \u2013 always accept (local processes talk to each other)\n    rule input  iif \"lo\" accept\n    rule output oif \"lo\" accept\n\n    # \u2022 Established/related connections (e.g. return traffic for outbound\n    #   SSH, HTTP, etc.).  This also covers the reply to our own ICMP\n    #   echo\u2011request.\n    rule input  ip  protocol tcp ct state established,related accept\n    rule input  ip6 protocol tcp ct state established,related accept\n\n    # \u2022 ICMP echo\u2011request (ping) \u2013 allow from any source\n    rule input  ip  icmp type echo-request accept\n    rule input  ip6 icmp type echo-request accept\n\n    # \u2022 SSH (TCP 22) \u2013 allow from anywhere\n    rule input  ip  tcp dport 22 ct state new accept\n    rule input  ip6 tcp dport 22 ct state new accept\n\n    # ----------------------------------------------------------------\n    # 2\ufe0f\u20e3  Everything else is dropped (policy \u201cdrop\u201d on the input chain)\n    # ----------------------------------------------------------------\n    # No additional rules are needed \u2013 the default policy on the\n    # `input` chain is already \u201cdrop\u201d, so any packet that does not match\n    # the rules above will be blocked.\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | How the rule set fulfills it |\n|-------------|------------------------------|\n| **Allow SSH (TCP\u202f22) from anywhere** | `rule input ip tcp dport 22 ct state new accept` (IPv4) and the identical IPv6 rule. |\n| **Allow ping** | `rule input ip icmp type echo-request accept` (IPv4) and the IPv6 counterpart. The reply (echo\u2011reply) is automatically permitted because it matches the *established/related* rule. |\n| **Block all other incoming traffic** | The `input` chain\u2019s default policy is `drop`; only the explicit rules above are allowed, everything else is discarded. |\n| **Server may make any outgoing connections** | The `output` chain\u2019s default policy is `accept`, so no restrictions are placed on outbound traffic. (If you prefer an explicit allow, you could add `rule output accept;` but the policy already does that.) |\n\n### Usage notes\n\n* Save the file (e.g. `/etc/nftables.conf`) and enable the service:  \n\n  ```bash\n  sudo nft -f /etc/nftables.conf\n  sudo systemctl enable --now nftables\n  ```\n\n* The configuration is **stateful** \u2013 the `ct state established,related` rule ensures that return traffic for any outbound connection (including SSH) is allowed without needing a separate rule.\n\n* If you later need to add more allowed services (e.g. HTTP/HTTPS), simply insert additional `rule input \u2026` lines before the final \u201cdrop\u201d (the default policy).  \n\nThat\u2019s it \u2013 a minimal, easy\u2011to\u2011read nftables setup that meets all the stated constraints.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 153,
+  "out": 1505
+ },
+ "latency_s": 14.15,
+ "ts": "2026-11-21T22:29:04"
+}

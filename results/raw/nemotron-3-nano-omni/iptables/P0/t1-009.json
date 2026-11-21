@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-009",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that will:\n\n* set a default\u2011deny policy for inbound traffic,\n* allow the server to make any outbound connections,\n* permit the two services you asked for (Minecraft\u202fTCP\u202f25565 and DNS\u202fUDP/TCP\u202f53),\n* drop every other inbound packet.\n\n> **NOTE** \u2013 All commands must be run as **root** (e.g. with `sudo` or from a root shell).\n\n---\n\n### 1. Set the default policies  \n\n```bash\n# IPv4 (iptables)\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6 (ip6tables)\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n* `INPUT`\u202f=\u202fincoming packets on **eth0** (the only public interface).  \n* `OUTPUT`\u202f=\u202fall outgoing packets \u2013 we leave it open so the server can initiate any connections.  \n* `FORWARD`\u202f=\u202frouting traffic \u2013 we also drop it (the server is not acting as a router).\n\n---\n\n### 2. (Optional but recommended) Allow loopback and established/related traffic  \n\n```bash\n# Loopback \u2013 needed for many local services\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Packets that belong to an already\u2011established connection (e.g. replies to your outbound requests)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n### 3. Allow the services you need  \n\n#### Minecraft (TCP\u202f25565)\n\n```bash\niptables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n```\n\n#### DNS (UDP\u202f53 and TCP\u202f53)\n\n```bash\n# UDP\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\n\n# TCP\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n```\n\n---\n\n### 4. Final \u201cdrop everything else\u201d rule  \n\n```bash\niptables -A INPUT -i eth0 -j DROP\nip6tables -A INPUT -i eth0 -j DROP\n```\n\nThe order matters: **allow** rules are placed **before** the final `DROP` rule, so only the traffic you explicitly permit will be accepted.\n\n---\n\n### 5. Verify the rules (optional)\n\n```bash\niptables -L -v -n   # IPv4 rule list\nip6tables -L -v -n  # IPv6 rule list\n```\n\nYou should see the `ACCEPT` entries for ports\u202f25565 and\u202f53, followed by a `DROP` at the end of the `INPUT` chain.\n\n---\n\n### 6. Persistence (if needed)\n\nMost distributions do **not** save the current rules across reboots.  \nIf you want the rules to survive a restart, use the appropriate persistence mechanism for your distro (e.g., `iptables-save`/`iptables-restore`, `netfilter-persistent`, `firewalld`, etc.). The commands above are the core rules you need to apply.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 168,
+  "out": 1977
+ },
+ "latency_s": 15.4,
+ "ts": "2026-11-21T21:27:36"
+}

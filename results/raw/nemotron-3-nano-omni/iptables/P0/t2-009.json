@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-009",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow MySQL (TCP 3306) only from the build machines in 10.20.12.0/22.\n- Allow SNMP (UDP 161) only from the office LAN 10.20.0.0/16.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**iptables (IPv4) firewall rules**\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies  (drop everything that isn\u2019t explicitly allowed)\n# ------------------------------------------------------------------\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT          # server may make any outbound connections\n\n# ------------------------------------------------------------------\n# 2. Allow essential \u201calways\u2011on\u201d traffic\n# ------------------------------------------------------------------\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Established/related connections (so replies to allowed traffic are permitted)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3. Services that must be reachable from anywhere (external interface eth0)\n# ------------------------------------------------------------------\n# SIP (UDP 5060)\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Minecraft (TCP 25565)\niptables -A INPUT -i eth0 -p tcp --dport 25565 -j ACCEPT\n\n# Elasticsearch (TCP 9200) \u2013 only from partner network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4. Services that must be reachable only from the internal LAN (interface eth1)\n# ------------------------------------------------------------------\n# MySQL (TCP 3306) \u2013 only from build machines 10.20.12.0/22\niptables -A INPUT -i eth1 -p tcp -s 10.20.12.0/22 --dport 3306 -j ACCEPT\n\n# SNMP (UDP 161) \u2013 only from the office LAN 10.20.0.0/16\niptables -A INPUT -i eth1 -p udp -s 10.20.0.0/16 --dport 161 -j ACCEPT\n```\n\n**Explanation**\n\n* The default `INPUT` and `FORWARD` policies are set to **DROP**, so any packet that does not match a rule above is blocked.  \n* `OUTPUT` is left **ACCEPT** (the default) to allow the server to initiate any outbound connections.  \n* Rules are ordered so that the \u201calways\u2011on\u201d traffic (loopback, established/related) is processed first, then the specific services.  \n* `-i eth0` limits the \u201canywhere\u201d services (SIP, Minecraft, Elasticsearch) to traffic that arrives on the external interface.  \n* `-i eth1` limits the internal services (MySQL, SNMP) to traffic that arrives on the internal interface.  \n* Source\u2011network restrictions (`-s`) ensure that only the indicated subnets can reach the respective services.  \n\nWith these rules in place, all other inbound traffic is dropped, while the server remains free to make any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 326,
+  "out": 4823
+ },
+ "latency_s": 39.19,
+ "ts": "2026-11-21T21:37:21"
+}

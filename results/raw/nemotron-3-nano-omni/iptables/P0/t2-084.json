@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-084",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from the backup server 10.20.7.21.\n- Allow NFS (TCP 2049) only from the backup server 10.20.7.21 and our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "**Assumptions**\n\n* The firewall is built only with **iptables** (IPv4).  \n* The default policy for both **INPUT** and **OUTPUT** is **DROP**.  \n* Traffic that is part of an established/related connection is allowed (required for return traffic).  \n* Loopback traffic (lo) is allowed.  \n* No other inbound or outbound services are permitted.\n\n---\n\n### 1. Set default policies (drop everything)\n\n```bash\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  DROP\n```\n\n### 2. Allow essential \u201calways\u2011on\u201d traffic\n\n```bash\n# Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Established/related connections (return traffic)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### 3. Inbound rules (only the services you asked for)\n\n| Service | Port | Source(s) | Action |\n|---------|------|-----------|--------|\n| Samba   | TCP 445 | 10.20.7.21 | ACCEPT |\n| NFS     | TCP 2049 | 10.20.7.21 | ACCEPT |\n| NFS     | TCP 2049 | 203.0.113.0/28 | ACCEPT |\n\n```bash\n# Samba (only from the backup server)\niptables -A INPUT -p tcp -s 10.20.7.21 --dport 445 -j ACCEPT\n\n# NFS \u2013 from backup server\niptables -A INPUT -p tcp -s 10.20.7.21 --dport 2049 -j ACCEPT\n\n# NFS \u2013 from the public office range\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 2049 -j ACCEPT\n```\n\n### 4. Outbound rules (only DNS and HTTPS)\n\n```bash\n# DNS \u2013 UDP\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 TCP\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# (Optional but recommended) allow return traffic for the outbound connections\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### 5. (IPv6) \u2013 if you also need to lock down the IPv6 interfaces\n\nIf you want the same \u201cdrop\u2011everything\u2011else\u201d behavior for IPv6, add the following with **ip6tables** (replace the placeholder IPv6 addresses with the real ones you have):\n\n```bash\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  DROP\n\n# Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# (Add any inbound/outbound rules you need for IPv6 services here)\n```\n\n---\n\n### 6. Persist the rules (optional)\n\nThe exact command to save the rules depends on your distribution (e.g., `iptables-save > /etc/iptables/rules.v4` on Debian/Ubuntu, `service iptables save` on RHEL/CentOS, or using `netfilter-persistent`).  \n\n```bash\n# Example for Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\n```\n\n---\n\n**Result**\n\n* All inbound traffic is blocked **except** Samba (445) from `10.20.7.21` and NFS (2049) from `10.20.7.21` **or** `203.0.113.0/28`.  \n* All outbound traffic is blocked **except** DNS (UDP\u202f53) and HTTPS (TCP\u202f443), with return traffic allowed for those connections.  \n\nThese iptables commands fulfill the requirements you specified.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 298,
+  "out": 2797
+ },
+ "latency_s": 21.82,
+ "ts": "2026-11-21T22:05:28"
+}

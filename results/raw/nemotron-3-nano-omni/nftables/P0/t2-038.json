@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-038",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u2011table,\u202ffamily\u202finet)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# Table & chains\ntable inet filter {\n    # INPUT \u2013 inbound traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that is part of an established/related connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) from anywhere\n        meta icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  SMTP \u2013 TCP 25, any source\n        tcp dport 25 accept\n\n        # 4\ufe0f\u20e3  Redis \u2013 TCP 6379, only from office subnet 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 6379 accept\n\n        # 5\ufe0f\u20e3  Grafana \u2013 TCP 3000, only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 3000 accept\n    }\n\n    # OUTPUT \u2013 outbound traffic (default policy = accept)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD \u2013 not needed on a single\u2011host server\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n# -------------------------------------------------\n```\n\n### How it works\n| Rule | What it does |\n|------|--------------|\n| `ct state established,related accept` | Lets return traffic for any outbound connection (required for normal operation). |\n| `meta icmp type echo-request accept` | Permits ping (ICMP\u202ftype\u202f8) from any source, both IPv4 and IPv6. |\n| `tcp dport 25 accept` | Opens SMTP to the world. |\n| `ip saddr 203.0.113.0/28 tcp dport 6379 accept` | Allows Redis only from the office\u2019s public subnet. |\n| `ip saddr 203.0.113.17 tcp dport 3000 accept` | Allows Grafana only from the VPN gateway IP. |\n| `policy drop` on the **input** chain | Blocks every other inbound packet. |\n| `policy accept` on **output** and **forward** | The server can initiate any outbound connections and there is no forwarding to other interfaces. |\n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if using the systemd service\n```\n\nThe ruleset now fulfills all the requested allow/deny conditions while keeping outbound traffic unrestricted.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 1710
+ },
+ "latency_s": 13.32,
+ "ts": "2026-11-21T22:55:51"
+}

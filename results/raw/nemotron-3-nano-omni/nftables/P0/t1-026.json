@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-026",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements.\n\n* **Table** `inet filter` \u2013 handles both IPv4 (`eth0`) and IPv6 (`eth0`) traffic.  \n* **Chain** `input` \u2013 default **drop** policy, then we whitelist the two services and keep the usual \u201callow\u2011established/related\u201d and loopback traffic.  \n* **Chain** `output` \u2013 default **accept** (the server may make any outbound connections).  \n* **Chain** `forward` \u2013 default **drop** (no forwarding is expected on a single\u2011host setup).  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Table that will hold both IPv4 and IPv6 rules\n# -------------------------------------------------\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 traffic destined for the server\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep the loopback interface alive\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Allow traffic that is part of an already\u2011established\n        #     connection (e.g. replies to outbound requests)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow IMAPS (TCP 993) from any address\n        tcp dport 993 ct state new accept\n\n        # 4\ufe0f\u20e3  Allow HTTP (TCP 80) from any address\n        tcp dport 80 ct state new accept\n\n        # (nothing else \u2013 everything else is dropped by the policy)\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 traffic originating from the server\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # No restrictions \u2013 the server may open any outbound connections.\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 traffic passing through the box\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to apply it\n\n```bash\n# Save the file, e.g. /etc/nftables.conf\nsudo nft -f /etc/nftables.conf   # load the rules\nsudo nft list ruleset              # verify they are present\n```\n\n### Why this works\n\n| Requirement | nftables rule(s) that satisfy it |\n|-------------|----------------------------------|\n| **Allow IMAPS (TCP\u202f993) from anywhere** | `tcp dport 993 ct state new accept` |\n| **Allow HTTP (TCP\u202f80) from anywhere** | `tcp dport 80 ct state new accept` |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain (everything not explicitly accepted is dropped) |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain |\n| **IPv4\u202f+\u202fIPv6** | Using `table inet` makes the same rules apply to both address families; no separate IPv4/IPv6 tables needed. |\n| **Loopback & established traffic** | `iif \"lo\" accept` and `ct state established,related accept` keep the system usable. |\n\nFeel free to adjust the comment style (`# \u2026`) or add extra rules (e.g., logging, ICMP handling) as your environment requires. The core logic above meets the exact specification you gave.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 164,
+  "out": 1166
+ },
+ "latency_s": 13.07,
+ "ts": "2026-11-21T22:34:42"
+}

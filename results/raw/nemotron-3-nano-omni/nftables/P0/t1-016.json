@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-016",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n#  Server:  eth0  \u2013  IPv4 198.51.100.10/24   IPv6 2001:db8:a::10/64\n#  Goal:\n#   \u2022 Allow inbound TCP\u202f8080 (HTTP) from any source\n#   \u2022 Allow inbound ICMP echo\u2011request (ping)\n#   \u2022 Block every other inbound packet\n#   \u2022 Allow all outbound traffic (the server may initiate any connection)\n# ------------------------------------------------------------------\n\n# ------------------------------------------------------------------\n#  Define the interface we care about\n# ------------------------------------------------------------------\ndefine iface = \"eth0\"\n\n# ------------------------------------------------------------------\n#  IPv4 table (family ip)\n# ------------------------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 traffic that arrives on eth0\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep already\u2011established/related connections (e.g. replies to\n        #     our outbound traffic)\n        iifname \"$iface\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) \u2013 IPv4 only\n        ip protocol icmp icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  Allow TCP port 8080 (the HTTP service you want to expose)\n        tcp dport 8080 accept\n\n        # Anything else that reaches this chain is dropped (policy drop)\n    }\n\n    # OUTPUT chain \u2013 traffic that leaves eth0\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (policy accept means \u201callow everything outbound\u201d.  If you prefer\n        #  a more restrictive stance you can add a rule that only permits\n        #  new connections, but the requirement says \u201cthe server may make\n        #  any outgoing connections\u201d, so we accept all.)\n    }\n}\n\n# ------------------------------------------------------------------\n#  IPv6 table (family ip6)\n# ------------------------------------------------------------------\ntable ip6 filter {\n    # INPUT chain \u2013 traffic that arrives on eth0 (IPv6)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep already\u2011established/related connections\n        iifname \"$iface\" ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMPv6 echo\u2011request (ping) \u2013 IPv6 only\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # 3\ufe0f\u20e3  Allow TCP port 8080 (the same service as IPv4)\n        tcp dport 8080 accept\n\n        # Everything else is dropped (policy drop)\n    }\n\n    # OUTPUT chain \u2013 traffic that leaves eth0 (IPv6)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n\n| Chain | Direction | Policy | What is allowed | What is dropped |\n|-------|-----------|--------|-----------------|-----------------|\n| **input** (IPv4) | inbound on *eth0* | `drop` | \u2022 established/related connections  <br>\u2022 ICMP\u202fecho\u2011request (ping) <br>\u2022 TCP\u202f8080 | all other inbound packets |\n| **output** (IPv4) | outbound on *eth0* | `accept` | **any** outbound traffic (the server may initiate any connection) |\n| **input** (IPv6) | inbound on *eth0* | `drop` | \u2022 established/related connections  <br>\u2022 ICMPv6 echo\u2011request (ping) <br>\u2022 TCP\u202f8080 | all other inbound packets |\n| **output** (IPv6) | outbound on *eth0* | `accept` | **any** outbound traffic (IPv6) |\n\n*The `iifname \"$iface\"` match restricts the rules to traffic that enters or leaves the server on the intended interface (`eth0`).*  \n\nYou can load the file with:\n\n```bash\nsudo nft -f /path/to/your\u2011nftables.conf\n```\n\nAfter loading, verify the rules with `sudo nft list ruleset`. The configuration fulfills all the requested requirements.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 162,
+  "out": 2507
+ },
+ "latency_s": 33.0,
+ "ts": "2026-11-21T22:33:30"
+}

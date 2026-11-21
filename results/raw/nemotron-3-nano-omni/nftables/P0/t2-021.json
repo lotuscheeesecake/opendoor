@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-021",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow MongoDB (TCP 27017) only from the office LAN 10.20.0.0/16.\n- Allow Prometheus node exporter (TCP 9100) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip filter {\n    # ---------- INPUT ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. loopback\n        iif \"lo\" accept\n\n        # 2. packets that belong to an existing connection\n        ct state established,related accept\n\n        # 3. external interface (eth0) \u2013 HTTP on 8080 from anywhere\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # 4. internal interface (eth1) \u2013 MongoDB from the office LAN\n        iifname \"eth1\" tcp dport 27017 ip saddr 10.20.0.0/16 accept\n\n        # 5. internal interface (eth1) \u2013 Prometheus node\u2011exporter from the monitoring server\n        iifname \"eth1\" tcp dport 9100 ip saddr 10.20.9.4 accept\n    }\n\n    # ---------- FORWARD ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- OUTPUT ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # a) loopback\n        oif \"lo\" accept\n\n        # b) packets that belong to an existing connection\n        ct state established,related accept\n\n        # c) DNS (UDP/TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # d) HTTP and HTTPS\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # e) NTP\n        udp dport 123 accept\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 filter {\n    # ---------- INPUT ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iif \"lo\" accept\n        ct state established,related accept\n\n        # HTTP on 8080 from anywhere (IPv6)\n        tcp dport 8080 ip6 saddr ::/0 accept\n    }\n\n    # ---------- FORWARD ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------- OUTPUT ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        oif \"lo\" accept\n        ct state established,related accept\n\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        udp dport 123 accept\n    }\n}\n```\n\n### How the rules satisfy the requirements  \n\n| Requirement | IPv4 rule(s) | IPv6 rule(s) |\n|-------------|--------------|--------------|\n| **Allow HTTP on port\u202f8080 from anywhere** | `iifname \"eth0\" tcp dport 8080 accept` (external interface) | `tcp dport 8080 ip6 saddr ::/0 accept` |\n| **Allow MongoDB (TCP\u202f27017) only from 10.20.0.0/16** | `iifname \"eth1\" tcp dport 27017 ip saddr 10.20.0.0/16 accept` | (optional) `tcp dport 27017 ip6 saddr fd00:20::/64 accept` |\n| **Allow Prometheus exporter (TCP\u202f9100) only from 10.20.9.4** | `iifname \"eth1\" tcp d",
+ "finish_reason": "length",
+ "usage": {
+  "in": 323,
+  "out": 8000
+ },
+ "latency_s": 57.56,
+ "ts": "2026-11-21T22:48:36"
+}

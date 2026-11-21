@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d rule set that satisfies the requirements:\n\n* **IPv4** \u2013 `iptables`\n* **IPv6** \u2013 `ip6tables`\n\nThe rules are written so that they can be pasted into a shell (or a script) and will take effect immediately.  \nAfter you verify that the rules work, you can persist them with your distribution\u2019s firewall\u2011persistence tool (`iptables\u2011persistent`, `netfilter\u2011save`, `systemd\u2011service`, etc.).\n\n---\n\n## 1. Flush any existing rules\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t nat -X\niptables -t nat -Z\niptables -t mangle -F\niptables -t mangle -X\niptables -t mangle -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t nat -Z\nip6tables -t mangle -F\nip6tables -t mangle -X\nip6tables -t mangle -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (always safe)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (outbound traffic can reply)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow OpenVPN (UDP 1194) from anywhere\n\n```bash\n# IPv4\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n```\n\n---\n\n## 6. Allow ping (ICMP echo\u2011request / echo\u2011reply)\n\n```bash\n# IPv4\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n# (echo\u2011reply is covered by ESTABLISHED,RELATED)\n\n# IPv6\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n# (echo\u2011reply is covered by ESTABLISHED,RELATED)\n```\n\n---\n\n## 7. (Optional) Log dropped packets for troubleshooting\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Tip:** Keep the log rule *after* all ACCEPT rules so that only truly dropped packets are logged.\n\n---\n\n## 8. Verify the rule set\n\n```bash\niptables -L -n -v\nip6tables -L -n -v\n```\n\nYou should see:\n\n* Default policy `DROP` on `INPUT` and `FORWARD`\n* `ACCEPT` rules for `lo`, `ESTABLISHED,RELATED`, `UDP/1194`, and `ICMP echo\u2011request`\n* No other `ACCEPT` rules on `INPUT`\n\n---\n\n## 9. Persist the rules\n\n* **Debian/Ubuntu** \u2013 `apt install iptables-persistent` and run `netfilter-persistent save`\n* **CentOS/RHEL** \u2013 `service iptables save` (or use `iptables-save > /etc/sysconfig/iptables`)\n* **Arch** \u2013 `systemctl enable iptables.service` and `iptables-save > /etc/iptables/iptables.rules`\n\n---\n\n### Why this is secure\n\n| Rule | Why it matters |\n|------|----------------|\n| `INPUT DROP` | Denies everything unless explicitly allowed. |\n| `OUTPUT ACCEPT` | Allows the server to initiate any outbound connection (required for updates, VPN peers, etc.). |\n| `ESTABLISHED,RELATED` | Lets replies to outbound traffic flow back in without opening new ports. |\n| `lo` | Keeps local processes able to talk to each other. |\n| `UDP/1194` | Only the OpenVPN port is open. |\n| `ICMP echo-request` | Allows the server to be pinged (useful for monitoring). |\n| No other `ACCEPT` rules | No accidental exposure of other services. |\n\nFeel free to adapt the rule set (e.g., add `-s 198.51.100.0/24` if you want to restrict OpenVPN to a specific subnet) but keep the default\u2011drop principle.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 212,
+  "out": 2443
+ },
+ "latency_s": 3.11,
+ "ts": "2026-11-21T22:57:35"
+}

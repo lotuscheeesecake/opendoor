@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-081",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "**iptables (IPv4) firewall rules**\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies \u2013 everything is dropped unless explicitly allowed\n# ------------------------------------------------------------------\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  DROP\n\n# ------------------------------------------------------------------\n# 2. Keep the loopback interface working\n# ------------------------------------------------------------------\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3. Allow traffic that is part of an existing/related connection\n# ------------------------------------------------------------------\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4. Inbound rules (only on the external interface eth0)\n# ------------------------------------------------------------------\n# MongoDB (TCP 27017) \u2013 allow only from the office LAN 10.20.0.0/16\niptables -A INPUT -i eth0 -p tcp -s 10.20.0.0/16 --dport 27017 -j ACCEPT\n\n# NFS (TCP 2049) \u2013 allow only from the jump host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 2049 -j ACCEPT\n\n# (All other inbound traffic on eth0 is already dropped by the default policy)\n# ------------------------------------------------------------------\n# 5. Outbound rules \u2013 limit to DNS (UDP 53) and HTTPS (TCP 443)\n# ------------------------------------------------------------------\n# DNS \u2013 outbound UDP packets to any destination\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 outbound TCP packets to any destination\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# ------------------------------------------------------------------\n# 6. Drop everything else (explicit, for clarity)\n# ------------------------------------------------------------------\n# Inbound traffic that reaches eth0 but was not matched above\niptables -A INPUT -i eth0 -j DROP\n\n# Outbound traffic that was not matched above\niptables -A OUTPUT -j DROP\n```\n\n### How the rules work\n\n| Chain | Direction | Source / Destination | Protocol | Port(s) | Action |\n|-------|-----------|----------------------|----------|---------|--------|\n| **INPUT** | inbound on **eth0** | `10.20.0.0/16` | TCP | 27017 | **ACCEPT** (MongoDB) |\n| **INPUT** | inbound on **eth0** | `192.0.2.200` | TCP | 2049 | **ACCEPT** (NFS) |\n| **INPUT** | any other traffic on **eth0** | \u2013 | \u2013 | \u2013 | **DROP** (default policy) |\n| **OUTPUT** | outbound from the server | any | UDP | 53 | **ACCEPT** (DNS) |\n| **OUTPUT** | outbound from the server | any | TCP | 443 | **ACCEPT** (HTTPS) |\n| **OUTPUT** | any other outbound traffic | \u2013 | \u2013 | \u2013 | **DROP** (default policy) |\n| **INPUT/OUTPUT** | established/related connections | \u2013 | \u2013 | \u2013 | **ACCEPT** (allows return traffic) |\n| **LOOPBACK** | local traffic | \u2013 | \u2013 | \u2013 | **ACCEPT** (loopback) |\n\nThese commands give you a minimal, stateful firewall that:\n\n* Allows MongoDB **only** from the office LAN (`10.20.0.0/16`).\n* Allows NFS **only** from the jump host (`192.0.2.200`).\n* Blocks every other inbound connection.\n* Allows the server to initiate DNS queries (UDP\u202f53) and HTTPS connections (TCP\u202f443) while preventing any other outbound traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 283,
+  "out": 2992
+ },
+ "latency_s": 21.73,
+ "ts": "2026-11-21T22:04:17"
+}

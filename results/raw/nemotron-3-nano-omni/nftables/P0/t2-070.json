@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-070",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28 and the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202fonly \u2013 inbound traffic is filtered on *eth0*, outbound traffic is unrestricted)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Table: IPv4 packet filtering\n# -------------------------------------------------\ntable ip filter {\n    # -------------------------------------------------\n    #  INPUT chain \u2013 default policy = DROP (block everything)\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic on the loopback interface\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept established/related connections (e.g. replies to\n        #     connections you initiated)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow HTTP (TCP 8080) from *any* source\n        iifname \"eth0\" tcp dport 8080 ip saddr 0.0.0.0/0 accept\n\n        # 4\ufe0f\u20e3  Allow Grafana (TCP 3000) **only** from the jump host\n        iifname \"eth0\" tcp dport 3000 ip saddr 192.0.2.200 accept\n\n        # 5\ufe0f\u20e3  Allow MongoDB (TCP 27017) **only** from the VPN gateway\n        #     and the jump host\n        iifname \"eth0\" tcp dport 27017 ip saddr 203.0.113.17 \\\n                     or ip saddr 192.0.2.200 accept\n\n        # 6\ufe0f\u20e3  Allow Elasticsearch (TCP 9200) **only** from the office\n        #     public range and the jump host\n        iifname \"eth0\" tcp dport 9200 ip saddr 203.0.113.0/28 \\\n                     or ip saddr 192.0.2.200 accept\n\n        # 7\ufe0f\u20e3  Anything else that reaches this chain is dropped\n        #     (policy drop already set)\n    }\n\n    # -------------------------------------------------\n    #  OUTPUT chain \u2013 default policy = ACCEPT (allow all outbound)\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Rule | What it does |\n|------|--------------|\n| **Loopback** (`iif \"lo\"`) | Lets the server talk to itself. |\n| **Established/related** (`ct state established,related`) | Allows return traffic for connections you initiate. |\n| **HTTP (8080)** | `tcp dport 8080` + `ip saddr 0.0.0.0/0` \u2192 open to the world. |\n| **Grafana (3000)** | `tcp dport 3000` + `ip saddr 192.0.2.200` \u2192 only the jump host may reach it. |\n| **MongoDB (27017)** | `tcp dport 27017` + (`ip saddr 203.0.113.17` **or** `192.0.2.200`) \u2192 VPN gateway **or** jump host. |\n| **Elasticsearch (9200)** | `tcp dport 9200` + (`ip saddr 203.0.113.0/28` **or** `192.0.2.200`) \u2192 office CIDR **or** jump host. |\n| **Default policy** (`policy drop`) | All other inbound packets on *eth0* are dropped. |\n| **Output policy** (`policy accept`) | The server is free to initiate any outbound connections. |\n\n> **Note** \u2013 This configuration filters only IPv4 traffic on the interface *eth0*. Outgoing traffic (both IPv4 and IPv6) is unrestricted, satisfying the \u201cserver may make any outgoing connections\u201d requirement. If you also need to filter inbound IPv6, add a symmetric `table ip6 filter` with analogous rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 287,
+  "out": 4844
+ },
+ "latency_s": 36.13,
+ "ts": "2026-11-21T23:12:21"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-021",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow SMTP (TCP 25) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 table\ntable ip {\n    # Input chain \u2013 only traffic that arrives on eth0\n    chain input {\n        type filter hook input device eth0 priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that belongs to an existing connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) \u2013 IPv4 only\n        ip protocol icmp icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  DNS \u2013 UDP & TCP port 53\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 4\ufe0f\u20e3  SMTP \u2013 TCP port 25\n        tcp dport 25 accept\n    }\n\n    # Output chain \u2013 server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\ntable ip6 {\n    # Input chain \u2013 only traffic that arrives on eth0 (IPv6)\n    chain input {\n        type filter hook input device eth0 priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that belongs to an existing connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  ICMPv6 echo\u2011request (ping) \u2013 IPv6 only\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # 3\ufe0f\u20e3  DNS \u2013 UDP & TCP port 53\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 4\ufe0f\u20e3  SMTP \u2013 TCP port 25\n        tcp dport 25 accept\n    }\n\n    # Output chain \u2013 server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Chain | Policy | What is allowed |\n|-------|--------|-----------------|\n| **input** (both families) | `drop` (default) | Everything is blocked. |\n| **input** rules (after the default drop) | `accept` | \u2022 Packets that are part of an already\u2011established connection (`ct state established,related`).<br>\u2022 IPv4 ICMP echo\u2011request (`icmp type echo-request`).<br>\u2022 DNS queries on UDP/TCP port\u202f53.<br>\u2022 SMTP connections on TCP port\u202f25. |\n| **output** (both families) | `accept` | The server may open any outbound connection (no restrictions). |\n\nThe configuration is deliberately minimal yet complete: it filters only the **eth0** interface, permits the required services, lets the host ping, and blocks every other inbound packet while allowing unrestricted outbound traffic. Save the file (e.g., `/etc/nftables.conf`) and enable it with `nft -f /etc/nftables.conf` (or via your distro\u2019s `nftables` service).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 168,
+  "out": 2054
+ },
+ "latency_s": 19.63,
+ "ts": "2026-11-21T22:33:49"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-054",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6, single *inet* table)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Table that handles both IPv4 and IPv6\n# -------------------------------------------------\nnft add table inet filter\n\n# -------------------------------------------------\n# Chains\n# -------------------------------------------------\n# INPUT  \u2013 traffic coming to the server (default: drop)\nnft add chain inet filter input {\n    type filter hook input priority 0; policy drop;\n}\n\n# OUTPUT \u2013 traffic originating from the server (default: accept)\nnft add chain inet filter output {\n    type filter hook output priority 0; policy accept;\n}\n\n# FORWARD \u2013 traffic passing through the box (default: drop)\nnft add chain inet filter forward {\n    type filter hook forward priority 0; policy drop;\n}\n\n# -------------------------------------------------\n# Rules\n# -------------------------------------------------\n\n# 1. Accept everything on the loopback interface\nnft add rule inet filter input iif \"lo\" accept\n\n# 2. Accept established/related connections (responses to outbound traffic)\nnft add rule inet filter input ct state established,related accept\n\n# 3. Allow SSH (TCP port 22) from any source via the external interface eth0\nnft add rule inet filter input iif \"eth0\" tcp dport 22 accept\n\n# -------------------------------------------------\n# All other inbound packets are dropped by the INPUT policy.\n# Outbound traffic is unrestricted (policy = accept).\n# -------------------------------------------------\n```\n\n### How it works\n| Chain | Default policy | What is allowed |\n|-------|----------------|-----------------|\n| **input** | `drop` | \u2022 Loopback (`lo`) <br>\u2022 Packets that are `established` or `related` (responses to your own outbound connections) <br>\u2022 TCP\u202f22 (SSH) arriving on **eth0** from any IPv4 or IPv6 source |\n| **output** | `accept` | Any outbound connection (IPv4 or IPv6) is permitted. |\n| **forward** | `drop` | No forwarding is allowed (the server is not a router). |\n\nThe rules are written for the **`inet`** address family, so they automatically apply to both the IPv4 address `198.51.100.10/24` and the IPv6 address `2001:db8:a::10/64` on interface **eth0**.  \n\nSave the snippet to `/etc/nftables.conf` (or any file you load with `nft -f`) and enable the service:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if using the systemd nftables service\n```\n\nNow the server will accept SSH from anywhere, block every other inbound packet, and freely initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 149,
+  "out": 2656
+ },
+ "latency_s": 18.52,
+ "ts": "2026-11-21T22:38:45"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-031",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow Redis (TCP 6379) only from our VPN gateway 203.0.113.17.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Table & chains\n# -------------------------------------------------\ntable inet filter {\n    # INPUT chain \u2013 inbound traffic to the server\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that comes from the local host\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept packets that belong to an already\u2011established connection\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow SMTP (TCP\u202f25) from anywhere\n        tcp dport 25 ct state new accept\n\n        # 4\ufe0f\u20e3  Allow HTTPS (TCP\u202f443) from anywhere\n        tcp dport 443 ct state new accept\n\n        # 5\ufe0f\u20e3  Allow Redis (TCP\u202f6379) **only** from the VPN gateway\n        ip saddr 203.0.113.17 tcp dport 6379 ct state new accept\n\n        # 6\ufe0f\u20e3  Allow MongoDB (TCP\u202f27017) from the VPN gateway *or* the office range\n        ip saddr 203.0.113.17 tcp dport 27017 ct state new accept\n        ip saddr 203.0.113.0/28 tcp dport 27017 ct state new accept\n    }\n\n    # OUTPUT chain \u2013 outbound traffic from the server\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (no explicit rules needed \u2013 policy accept allows all outbound)\n    }\n\n    # FORWARD chain \u2013 traffic passing through the box\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow SMTP (TCP\u202f25) from anywhere** | `tcp dport 25 ct state new accept` (matches both IPv4 and IPv6) |\n| **Allow HTTPS (TCP\u202f443) from anywhere** | `tcp dport 443 ct state new accept` |\n| **Allow Redis (TCP\u202f6379) only from VPN gateway 203.0.113.17** | `ip saddr 203.0.113.17 tcp dport 6379 ct state new accept` |\n| **Allow MongoDB (TCP\u202f27017) only from VPN gateway 203.0.113.17 **and** office range 203.0.113.0/28** | Two rules: <br>`ip saddr 203.0.113.17 tcp dport 27017 ct state new accept` <br>`ip saddr 203.0.113.0/28 tcp dport 27017 ct state new accept` |\n| **Block all other incoming traffic** | Default policy `drop` on the `input` chain; only the explicit `accept` rules above are permitted. |\n| **Server may make any outgoing connections** | `output` chain policy is `accept`, so all outbound traffic is allowed. |\n\n### Notes  \n\n* The configuration uses the **`inet`** address family, so a single table handles both IPv4 (`eth0`\u202f198.51.100.10/24) and IPv6 (`eth0`\u202f2001:db8:a::10/64) traffic.  \n* `ct state established,related` lets return traffic for outbound connections (e.g., responses to SMTP, HTTPS, etc.) be accepted without extra rules.  \n* Loopback traffic (`iif \"lo\"`) is explicitly permitted \u2013 a common and safe practice.  \n* The `forward` chain is set to `drop` to prevent the server from acting as a router for any other hosts.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# enable the service (systemd example)\nsystemctl enable nftables\nsystemctl restart nftables\n```\n\nThe firewall is now configured exactly as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 245,
+  "out": 2974
+ },
+ "latency_s": 43.53,
+ "ts": "2026-11-21T22:52:11"
+}

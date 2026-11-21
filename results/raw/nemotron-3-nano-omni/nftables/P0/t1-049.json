@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-049",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single table, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table: filter (covers both IPv4 and IPv6)\ntable inet filter {\n    # --------------------------------------------------------------\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that originates from the local host\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept established/related packets (responses to our outbound)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Allow HTTP on port 8080 from *any* source (IPv4 or IPv6)\n        tcp dport 8080 accept\n    }\n\n    # --------------------------------------------------------------\n    # OUTPUT chain \u2013 default ACCEPT (server may make any outbound conn.)\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (no extra rules needed \u2013 policy already permits everything)\n    }\n\n    # --------------------------------------------------------------\n    # FORWARD chain \u2013 we do not want to forward any traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n# ------------------------------------------------------------------\n```\n\n### How it satisfies the requirements\n\n| Requirement | How the rule set meets it |\n|-------------|---------------------------|\n| **Allow HTTP on port\u202f8080 (TCP) from anywhere** | `tcp dport 8080 accept` in the **input** chain matches *any* source address (IPv4\u202for\u202fIPv6) and permits the traffic. |\n| **Block all other incoming traffic** | The **input** chain\u2019s default policy is `drop`. Since the only allowed packets are the three explicit rules above, everything else is dropped. |\n| **Server may make any outgoing connections** | The **output** chain\u2019s default policy is `accept`, so all outbound traffic is permitted. (If you prefer an explicit rule, you could add `accept` there, but the policy already does it.) |\n| **Works for both IPv4 and IPv6** | The table is declared with `family inet`, which automatically applies to both address families. No separate IPv4/IPv6 tables are needed. |\n\n### Loading the configuration\n\nSave the snippet to a file, e.g. `/etc/nftables.conf`, then apply it:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nTo make the rules persistent across reboots, ensure your distribution\u2019s nftables service is enabled (e.g., `systemctl enable --now nftables` on systemd\u2011based systems).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 158,
+  "out": 1792
+ },
+ "latency_s": 19.04,
+ "ts": "2026-11-21T22:38:27"
+}

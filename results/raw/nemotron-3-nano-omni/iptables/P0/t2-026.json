@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-026",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **IPv4 (iptables)** and **IPv6 (ip6tables)** commands that satisfy every requirement.  \nThey assume the server only has the single external interface **eth0** and that you want the default policy for the **INPUT** chain to be *drop* (everything blocked) while allowing all outbound traffic.\n\n```bash\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Set default policies (optional \u2013 do this once)\n# -------------------------------------------------\niptables   -P INPUT  DROP   # block everything that reaches INPUT\niptables   -P FORWARD DROP   # block forwarding (if any)\niptables   -P OUTPUT ACCEPT  # allow all outbound connections\n\nip6tables  -P INPUT  DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT ACCEPT\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Allow traffic that is part of an established/related session\n# -------------------------------------------------\niptables   -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -------------------------------------------------\n# 3\ufe0f\u20e3  Allow WireGuard (UDP 51820) from anywhere\n# -------------------------------------------------\niptables   -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\nip6tables  -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# -------------------------------------------------\n# 4\ufe0f\u20e3  Allow MongoDB (TCP 27017) **only** from the VPN gateway 203.0.113.17\n# -------------------------------------------------\niptables   -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\n# (No ip6tables rule \u2013 MongoDB is IPv4\u2011only in this scenario)\n\n# -------------------------------------------------\n# 5\ufe0f\u20e3  Block all other inbound traffic\n# -------------------------------------------------\niptables   -A INPUT -i eth0 -j DROP\nip6tables  -A INPUT -i eth0 -j DROP\n\n# -------------------------------------------------\n# 6\ufe0f\u20e3  (Optional) make sure outbound traffic is truly unrestricted\n# -------------------------------------------------\n# The default OUTPUT policy is already ACCEPT, so no further rules are needed.\n```\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** | `ESTABLISHED,RELATED` | Lets return traffic for outbound connections (e.g., HTTP responses) be allowed. |\n| **INPUT** | UDP 51820 (WireGuard) | Permits WireGuard tunnels from any source IP/interface. |\n| **INPUT** | TCP 27017 from **203.0.113.17** | Opens MongoDB only to the specified VPN gateway. |\n| **INPUT** | `DROP` (final rule) | Anything not matched above is dropped \u2013 \u201cblock all other incoming traffic\u201d. |\n| **OUTPUT** | `ACCEPT` (default policy) | Allows the server to initiate any outbound connections. |\n\n### IPv6 note\n- The IPv6 rules mirror the IPv4 ones, except there is **no specific MongoDB rule** because the allowed source (`203.0.113.17`) is an IPv4 address.  \n- If you ever need to allow IPv6 MongoDB traffic from a different IPv6 gateway, add a similar `-s <ipv6\u2011addr> --dport 27017` rule.\n\nApply the commands as root (or with `sudo`). After loading them, you can verify the rule set with:\n\n```bash\niptables -L -v -n\nip6tables -L -v -n\n```\n\nThat\u2019s it \u2013 the server now accepts WireGuard and the single\u2011source MongoDB traffic, blocks everything else inbound, and freely makes outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 2065
+ },
+ "latency_s": 21.78,
+ "ts": "2026-11-21T21:43:46"
+}

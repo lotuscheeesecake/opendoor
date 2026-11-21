@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-011",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (save as e.g.\u202f`/etc/nftables.conf` and load with `nft -f /etc/nftables.conf`)**\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip {\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow ping (ICMP echo\u2011request/reply) \u2013 inbound on eth0\n        iif eth0 ip icmp type echo-request accept\n        iif eth0 ip icmp type echo-reply accept\n\n        # 2\ufe0f\u20e3  Allow SIP (UDP 5060) \u2013 inbound on eth0\n        iif eth0 ip udp dport 5060 accept\n\n        # 3\ufe0f\u20e3  Allow HTTPS (TCP 443) \u2013 inbound on eth0\n        iif eth0 ip tcp dport 443 accept\n\n        # 4\ufe0f\u20e3  Allow established/related traffic (optional but usual)\n        iif eth0 ip ct state established,related accept\n    }\n\n    # OUTPUT chain \u2013 allow everything outbound\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 {\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow ping (ICMP echo\u2011request/reply) \u2013 inbound on eth0\n        iif eth0 ip6 icmp type echo-request accept\n        iif eth0 ip6 icmp type echo-reply accept\n\n        # 2\ufe0f\u20e3  Allow SIP (UDP 5060) \u2013 inbound on eth0\n        iif eth0 ip6 udp dport 5060 accept\n\n        # 3\ufe0f\u20e3  Allow HTTPS (TCP 443) \u2013 inbound on eth0\n        iif eth0 ip6 tcp dport 443 accept\n\n        # 4\ufe0f\u20e3  Allow established/related traffic (optional but usual)\n        iif eth0 ip6 ct state established,related accept\n    }\n\n    # OUTPUT chain \u2013 allow everything outbound\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n* **Tables** `ip` and `ip6` hold the rules for IPv4 and IPv6 respectively.  \n* The **`input`** chain is set to **`policy drop`**, meaning *all* inbound traffic is blocked unless a rule explicitly permits it.  \n* Each permitted service is matched with `iif eth0` so only traffic arriving on the server\u2019s external interface `eth0` is considered.  \n* **Ping** \u2013 ICMP type\u202f`echo-request` (request) and `echo-reply` (reply).  \n* **SIP** \u2013 UDP destination port\u202f`5060`.  \n* **HTTPS** \u2013 TCP destination port\u202f`443`.  \n* **Established/related** \u2013 allows return traffic for connections the server initiates (e.g., outbound HTTP, SSH, etc.).  \n* **Output** chain is set to **`policy accept`**, so the server can make any outbound connections without restriction.\n\nAfter saving the file, activate it:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe firewall is now configured exactly as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 169,
+  "out": 2976
+ },
+ "latency_s": 39.62,
+ "ts": "2026-11-21T22:31:18"
+}

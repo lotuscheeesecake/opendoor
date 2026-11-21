@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-006",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single file, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Flush any existing ruleset\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Create a table for the INET (IPv4\u202f+\u202fIPv6) family\n# -------------------------------------------------\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 traffic destined for the server\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;   # default: block everything\n\n        # \u2460  Allow traffic that is part of an already\u2011established connection\n        #     (required so return traffic for outbound connections is permitted)\n        ct state established,related accept\n\n        # \u2461  Allow IMAPS (TCP 993) from any source\n        tcp dport 993 accept\n\n        # (no other rules \u2013 everything else falls through to the policy drop)\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 traffic originating from the server\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept; # allow all outbound\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 traffic passing through the box\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements  \n\n| Requirement | How the rule set meets it |\n|-------------|---------------------------|\n| **Allow IMAPS (TCP\u202f993) from anywhere** | `tcp dport 993 accept` matches **any** source address and **any** destination (the server\u2019s IPv4\u202f`198.51.100.10` and IPv6\u202f`2001:db8:a::10`). |\n| **Block all other incoming traffic** | The `input` chain\u2019s default policy is `drop`. Only the two explicit `accept` statements (established/related and IMAPS) are permitted; everything else is discarded. |\n| **Server may make any outgoing connections** | The `output` chain\u2019s default policy is `accept`, so all outbound packets are allowed. (The `ct state established,related` rule in `input` also lets the return traffic for those outbound connections be accepted.) |\n| **Works for both IPv4 and IPv6** | The table is declared with `family inet`, which automatically handles both address families. No separate IPv4/IPv6 tables are needed. |\n\n### Quick test\n\n```bash\n# Verify the rules are loaded\nsudo nft list ruleset\n\n# Test IMAPS (should be allowed)\nnc -vz 198.51.100.10 993   # (or any other client)\n\n# Test a random inbound port (should be blocked)\nnc -vz 198.51.100.10 22    # should time\u2011out / be refused\n```\n\nThat\u2019s all you need \u2013 a minimal, easy\u2011to\u2011read nftables configuration that fulfills the three bullet points. Feel free to add logging or additional rules (e.g., ICMP) later, but the core policy above already meets the specification.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 1658
+ },
+ "latency_s": 24.91,
+ "ts": "2026-11-21T22:29:29"
+}

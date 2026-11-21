@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-043",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 tables\n# -------------------------------------------------\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that originates from the local host\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept packets that belong to an already\u2011established connection\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  WireGuard \u2013 UDP 51820, from any source (IPv4 & IPv6)\n        udp dport 51820 accept\n\n        # 4\ufe0f\u20e3  PostgreSQL \u2013 TCP 5432, only from the build\u2011machine subnet 10.20.12.0/22\n        tcp dport 5432 ip saddr 10.20.12.0/22 accept\n\n        # 5\ufe0f\u20e3  Everything else is blocked by the policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;   # server may initiate any outbound connections\n    }\n}\n\n# -------------------------------------------------\n# IPv6 tables\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that originates from the local host\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Accept packets that belong to an already\u2011established connection\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  WireGuard \u2013 UDP 51820, from any source (IPv6)\n        udp dport 51820 accept\n\n        # (PostgreSQL is not permitted from IPv6 \u2013 only the IPv4 subnet above is allowed)\n        # If you also need to allow PostgreSQL from the IPv6 internal network, uncomment the line below:\n        # tcp dport 5432 ip6 saddr fd00:20::/64 accept\n\n        # 4\ufe0f\u20e3  Everything else is blocked by the policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Chain | Policy | What is allowed |\n|-------|--------|-----------------|\n| **input** (IPv4) | `drop` | \u2022 traffic from `lo`  <br>\u2022 packets that are `established,related`  <br>\u2022 UDP\u202f51820 (WireGuard) from any address  <br>\u2022 TCP\u202f5432 **only** when the source is in `10.20.12.0/22` |\n| **forward** (IPv4/IPv6) | `drop` | No forwarding allowed (the server is not acting as a router). |\n| **output** (IPv4/IPv6) | `accept` | The server may initiate any outbound connections (IPv4 or IPv6). |\n\nAll other inbound traffic (both IPv4 and IPv6) is dropped, satisfying the requirement to \u201cblock all other incoming traffic\u201d. The configuration is ready to be loaded with `nft -f <file>.nft`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 257,
+  "out": 2927
+ },
+ "latency_s": 35.31,
+ "ts": "2026-11-21T22:58:13"
+}

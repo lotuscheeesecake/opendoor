@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-073",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Elasticsearch (TCP 9200) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 firewall table\n# -------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # loopback\n        iif \"lo\" accept\n\n        # established/related traffic\n        ct state established,related accept\n\n        # Elasticsearch (TCP 9200) \u2013 only from office LAN 10.20.0.0/16\n        iif \"eth1\" tcp dport 9200 accept\n        ip saddr 10.20.0.0/16 tcp dport 9200 accept\n\n        # NFS (TCP 2049) \u2013 only from admin network 10.20.5.0/24\n        iif \"eth1\" tcp dport 2049 accept\n        ip saddr 10.20.5.0/24 tcp dport 2049 accept\n\n        # everything else is blocked\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # loopback\n        iif \"lo\" accept\n\n        # established/related traffic\n        ct state established,related accept\n\n        # DNS (UDP/TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # HTTP (80) and HTTPS (443)\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # NTP (UDP 123)\n        udp dport 123 accept\n\n        # all other outbound traffic is blocked\n        drop\n    }\n}\n\n# -------------------------------------------------\n# IPv6 firewall table\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # loopback\n        iif \"lo\" accept\n\n        # established/related traffic\n        ct state established,related accept\n\n        # Elasticsearch (TCP 9200) \u2013 only from internal IPv6 LAN fd00:20::/64\n        iif \"eth1\" tcp dport 9200 accept\n        ip6 saddr fd00:20::/64 tcp dport 9200 accept\n\n        # NFS (TCP 2049) \u2013 only from the IPv4 admin network (10.20.5.0/24);\n        # IPv6 NFS traffic will be dropped by the default policy.\n        iif \"eth1\" tcp dport 2049 accept\n        # (no ip6 saddr rule \u2013 only IPv4 admin network is allowed)\n\n        # everything else is blocked\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # loopback\n        iif \"lo\" accept\n\n        # established/related traffic\n        ct state established,related accept\n\n        # DNS (UDP/TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # HTTP (80) and HTTPS (443)\n        tcp dport 80 accept\n        tcp dport 443 accept\n\n        # NTP (UDP 123)\n        udp dport 123 accept\n\n        # all other outbound traffic is blocked\n        drop\n    }\n}\n```",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 301,
+  "out": 5911
+ },
+ "latency_s": 41.27,
+ "ts": "2026-11-21T23:13:22"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-042",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the requirements.  \nAll rules are applied to the **`eth0`** interface (the only interface that faces the Internet).\n\n---\n\n## 1. Set default policies  \n\n```bash\n# ---- IPv4 ----\niptables -P INPUT DROP      # drop everything that reaches INPUT\niptables -P OUTPUT ACCEPT   # allow all outbound traffic\niptables -P FORWARD DROP    # no forwarding unless explicitly allowed\n\n# ---- IPv6 ----\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 2. Allow loopback traffic (both families)\n\n```bash\niptables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 3. Accept established/related connections  \n\n```bash\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Allow the two services you need  \n\n### OpenVPN (UDP\u202f1194)\n\n```bash\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n```\n\n### MQTT over TLS (TCP\u202f8883)\n\n```bash\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n```\n\n---\n\n## 5. Drop any other inbound traffic  \n\n```bash\niptables -A INPUT -i eth0 -j DROP\nip6tables -A INPUT -i eth0 -j DROP\n```\n\n---\n\n### Summary of what the rules do  \n\n| Chain | Policy | What is allowed | What is blocked |\n|-------|--------|-----------------|-----------------|\n| **INPUT** (IPv4) | DROP | \u2022 Loopback (`lo`)  <br>\u2022 Established/related connections (any interface) <br>\u2022 UDP\u202f1194 from *any* source (via `eth0`) <br>\u2022 TCP\u202f8883 from *any* source (via `eth0`) | All other inbound packets on `eth0` |\n| **OUTPUT** (IPv4) | ACCEPT | All outbound packets (the server may initiate any connection) |\n| **FORWARD** (IPv4) | DROP | No forwarding unless you add explicit rules later |\n| **INPUT** (IPv6) | DROP | Same logic as IPv4, but for IPv6 traffic |\n| **OUTPUT** (IPv6) | ACCEPT | All outbound IPv6 packets |\n| **FORWARD** (IPv6) | DROP | No IPv6 forwarding |\n\nThese commands give you a **minimal, stateful firewall** that:\n\n* Accepts inbound OpenVPN (UDP\u202f1194) and MQTT\u2011TLS (TCP\u202f8883) from anywhere.  \n* Blocks every other inbound connection.  \n* Allows the server to make any outbound connections.  \n\n> **Tip:** Save the rules so they survive a reboot (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6` on most distributions).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 171,
+  "out": 1784
+ },
+ "latency_s": 22.65,
+ "ts": "2026-11-21T21:32:39"
+}

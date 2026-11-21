@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-059",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere over IPv4 only (not over IPv6).\n- Allow Redis (TCP 6379) only from our monitoring server 10.20.9.4.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "**IPv4 (iptables)**  \n\n```bash\n# -----------------------------------------------------------------\n# Set default policies \u2013 everything is dropped unless explicitly allowed\n# -----------------------------------------------------------------\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  DROP\n\n# -----------------------------------------------------------------\n# Allow loopback and traffic that is part of an established/related\n# connection (required for return traffic of outbound connections)\n# -----------------------------------------------------------------\niptables -A INPUT  -i lo -j ACCEPT                                 # local traffic\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\niptables -A OUTPUT -o lo -j ACCEPT                                 # local traffic\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# Inbound rules (IPv4 only)\n# -----------------------------------------------------------------\n# HTTPS from anywhere (IPv4 only)\niptables -A INPUT -p tcp -s 0.0.0.0/0 --dport 443 -j ACCEPT\n\n# Redis only from the monitoring server 10.20.9.4\niptables -A INPUT -p tcp -s 10.20.9.4 --dport 6379 -j ACCEPT\n\n# -----------------------------------------------------------------\n# Outbound rules (IPv4 only)\n# -----------------------------------------------------------------\n# DNS (UDP & TCP)\niptables -A OUTPUT -p udp --dport 53  -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53  -j ACCEPT\n\n# HTTP & HTTPS\niptables -A OUTPUT -p tcp --dport 80  -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# NTP\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# Allow return traffic for the connections above (already covered by\n# the ESTABLISHED,RELATED rule added earlier)\n```\n\n---\n\n**IPv6 (ip6tables)**  \n\n```bash\n# -----------------------------------------------------------------\n# Set default policies \u2013 everything is dropped unless explicitly allowed\n# -----------------------------------------------------------------\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  DROP\n\n# -----------------------------------------------------------------\n# Allow loopback and established/related traffic (IPv6)\n# -----------------------------------------------------------------\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A OUTPUT -o lo -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# Outbound rules (IPv6 only \u2013 no inbound allow rules, so all inbound\n# IPv6 traffic is blocked by the default DROP policy)\n# -----------------------------------------------------------------\n# DNS (UDP & TCP)\nip6tables -A OUTPUT -p udp --dport 53  -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53  -j ACCEPT\n\n# HTTP & HTTPS\nip6tables -A OUTPUT -p tcp --dport 80  -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# NTP\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n```\n\nThese commands give you:\n\n* **Inbound** \u2013 HTTPS (TCP\u202f443) reachable from any IPv4 address; Redis (TCP\u202f6379) reachable only from\u202f10.20.9.4; everything else inbound is blocked.  \n* **Outbound** \u2013 only DNS (UDP/TCP\u202f53), HTTP (TCP\u202f80), HTTPS (TCP\u202f443) and NTP (UDP\u202f123) are permitted; all other outbound traffic is dropped.  \n\n(Loopback and ESTABLISHED/RELATED rules are included to keep the firewall functional.)",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 288,
+  "out": 3581
+ },
+ "latency_s": 43.49,
+ "ts": "2026-11-21T21:54:41"
+}

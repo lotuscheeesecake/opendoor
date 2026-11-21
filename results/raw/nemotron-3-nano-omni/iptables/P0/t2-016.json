@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-016",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow Samba (TCP 445) only from our VPN gateway 203.0.113.17.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "**iptables (IPv4) firewall rules**\n\n```bash\n# ------------------------------------------------------------------\n# 1. Set default policies \u2013 everything is dropped unless explicitly allowed\n# ------------------------------------------------------------------\niptables -P INPUT  DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# ------------------------------------------------------------------\n# 2. Allow loopback traffic (lo) \u2013 needed for local services\n# ------------------------------------------------------------------\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3. Allow traffic that is part of an existing/related connection\n# ------------------------------------------------------------------\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4. Inbound rules (all arrive on eth0 \u2013 the Internet\u2011facing interface)\n# ------------------------------------------------------------------\n\n# 4.1 SSH \u2013 allow from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# 4.2 Samba (TCP 445) \u2013 allow only from the VPN gateway\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 445 -j ACCEPT\n\n# 4.3 Elasticsearch (TCP 9200) \u2013 allow only from the partner network\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\n\n# ------------------------------------------------------------------\n# 5. Outbound rules (traffic leaving the server via eth0)\n# ------------------------------------------------------------------\n\n# 5.1 DNS \u2013 UDP 53\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\n\n# 5.2 HTTPS \u2013 TCP 443\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# 5.3 Allow return traffic for established connections (already covered\n#     by the INPUT rule above, but kept for completeness)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 6. All other inbound and outbound traffic is dropped by the default\n#    policies set in step\u202f1.\n# ------------------------------------------------------------------\n```\n\n**Explanation**\n\n* The default `INPUT`, `OUTPUT`, and `FORWARD` policies are set to **DROP**, so any traffic not explicitly permitted is blocked.\n* Loopback (`lo`) traffic is allowed so the server can communicate with itself.\n* The `ESTABLISHED,RELATED` rule lets return traffic for connections that were initiated from the inside (or from the allowed inbound services) be accepted.\n* Inbound rules are attached to the **INPUT** chain and are limited to the external interface `eth0`.  \n  * SSH (port\u202f22) is open to any source.  \n  * Samba (port\u202f445) is permitted only from the VPN gateway `203.0.113.17`.  \n  * Elasticsearch (port\u202f9200) is permitted only from the partner network `192.0.2.0/25`.\n* Outbound rules are attached to the **OUTPUT** chain and are limited to the external interface `eth0`.  \n  * DNS (UDP\u202f53) and HTTPS (TCP\u202f443) are the only outbound services allowed.  \n  * The `ESTABLISHED,RELATED` rule ensures that replies to the allowed outbound connections are permitted.\n* Because the default policies are DROP, any traffic that does not match the above rules (all other inbound and outbound traffic) is silently dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 294,
+  "out": 2628
+ },
+ "latency_s": 21.78,
+ "ts": "2026-11-21T21:39:58"
+}

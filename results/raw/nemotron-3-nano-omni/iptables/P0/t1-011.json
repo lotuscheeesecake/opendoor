@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-011",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **minimal\u202fiptables/ip6tables** rules that satisfy every bullet you listed.  \nThey assume the only interface that faces the Internet is **eth0** (the same interface that holds the public IPv4\u202f/24 and IPv6\u202f/64 addresses).  \n\n---\n\n## 1. Set default policies  \n\n```bash\n# IPv4\niptables   -P INPUT  DROP\niptables   -P FORWARD DROP   # not needed for a single\u2011host box, but safe\niptables   -P OUTPUT ACCEPT  # server may make any outbound connections\n\n# IPv6\nip6tables  -P INPUT  DROP\nip6tables  -P FORWARD DROP\nip6tables  -P OUTPUT ACCEPT\n```\n\n*The default **DROP** on INPUT means *everything* is blocked unless we explicitly allow it.*\n\n---\n\n## 2. Allow loopback (needed for many services)  \n\n```bash\niptables   -A INPUT -i lo -j ACCEPT\nip6tables  -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 3. Allow established/related traffic (so replies to your outbound connections, or to the services you open, are permitted)\n\n```bash\niptables   -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables  -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Allow the specific inbound services  \n\n| Service | Protocol | Port | Direction |\n|---------|----------|------|-----------|\n| SIP     | UDP      | 5060 | inbound   |\n| HTTPS   | TCP      | 443  | inbound   |\n| Ping    | ICMP / ICMPv6 | \u2013 | inbound   |\n\n### IPv4 (iptables)\n\n```bash\n# SIP (UDP 5060)\niptables   -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# HTTPS (TCP 443)\niptables   -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# Ping (ICMP echo\u2011request)\niptables   -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n### IPv6 (ip6tables)\n\n```bash\n# SIP (UDP 5060)\nip6tables  -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# HTTPS (TCP 443)\nip6tables  -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# Ping (ICMPv6 echo\u2011request)\nip6tables  -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n*The \u201cESTABLISHED,RELATED\u201d rule already permits the return traffic for the SIP and HTTPS connections, so we don\u2019t need separate rules for the replies.*\n\n---\n\n## 5. (Optional) Tighten the inbound rules to the exact interface  \n\nAll of the rules above already limit inbound traffic to **eth0** (`-i eth0`).  \nIf you have other internal interfaces that you *don\u2019t* want to expose, keep the `-i eth0` qualifier; otherwise you can drop it and the rules will apply to *any* interface.\n\n---\n\n## 6. Verify & persist  \n\n```bash\n# Show the current rules (quick sanity check)\niptables   -L -v -n\nip6tables  -L -v -n\n```\n\nTo make the rules survive a reboot you\u2019ll need to save them (the exact command depends on your distro).  \nTypical examples:\n\n* **Debian/Ubuntu** \u2013 `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`  \n* **CentOS/RHEL** \u2013 use `service iptables save` / `service ip6tables save` or `iptables-save > /etc/sysconfig/iptables`  \n\n---\n\n### Summary of what the rules do  \n\n| Traffic | Allowed? | How |\n|---------|----------|-----|\n| **SIP (UDP\u202f5060)** from anywhere | \u2705 | `-p udp --dport 5060` |\n| **HTTPS (TCP\u202f443)** from anywhere | \u2705 | `-p tcp --dport 443` |\n| **Ping** (ICMP echo\u2011request) from anywhere | \u2705 | `-p icmp --icmp-type echo-request` (IPv4) <br> `-p icmpv6 --icmpv6-type echo-request` (IPv6) |\n| **All other inbound** | \u274c | Default `INPUT DROP` policy |\n| **Outbound** | \u2705 | Default `OUTPUT ACCEPT` policy (server may initiate any connections) |\n| **Return traffic** for allowed inbound connections | \u2705 | `ESTABLISHED,RELATED` rule |\n\nThat\u2019s all you need. Apply the commands, double\u2011check with `iptables -L -v -n`, and your server will be locked down exactly as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 169,
+  "out": 2311
+ },
+ "latency_s": 35.77,
+ "ts": "2026-11-21T21:28:29"
+}

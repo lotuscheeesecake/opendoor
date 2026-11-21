@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-084",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow Samba (TCP 445) only from the backup server 10.20.7.21.\n- Allow NFS (TCP 2049) only from the backup server 10.20.7.21 and our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n#  Firewall for a dual\u2011stack server\n#  eth0 \u2013 Internet\u2011facing (198.51.100.10/24, 2001:db8:a::10/64)\n#  eth1 \u2013 Internal LAN (10.20.0.10/16, fd00:20::10/64)\n# -------------------------------------------------\nflush ruleset\n\ntable inet filter {\n    # -------------------------------------------------\n    #  INPUT chain  \u2013 traffic coming to the server\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that is part of an already\u2011established connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Samba (TCP 445) \u2013 only from the backup server (IPv4)\n        ip saddr 10.20.7.21 tcp dport 445 accept\n\n        # 3\ufe0f\u20e3  NFS (TCP 2049) \u2013 only from the backup server (IPv4)\n        ip saddr 10.20.7.21 tcp dport 2049 accept\n\n        # 4\ufe0f\u20e3  NFS (TCP 2049) \u2013 also from the office\u2019s public range\n        ip saddr 203.0.113.0/28 tcp dport 2049 accept\n\n        # (optional) allow loopback traffic\n        iif \"lo\" accept\n    }\n\n    # -------------------------------------------------\n    #  FORWARD chain \u2013 routing traffic through the box\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -------------------------------------------------\n    #  OUTPUT chain \u2013 traffic originating from the server\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that is part of an already\u2011established connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  DNS \u2013 UDP 53 (both IPv4 and IPv6)\n        udp dport 53 accept\n\n        # 3\ufe0f\u20e3  HTTPS \u2013 TCP 443 (both IPv4 and IPv6)\n        tcp dport 443 accept\n\n        # (optional) allow loopback traffic\n        iif \"lo\" accept\n    }\n}\n```\n\n### How it works\n\n| Chain | Default policy | What is allowed | What is blocked |\n|-------|----------------|-----------------|-----------------|\n| **input** | `drop` | \u2022 Established/related connections  <br>\u2022 Samba (TCP\u202f445) from **10.20.7.21**  <br>\u2022 NFS (TCP\u202f2049) from **10.20.7.21**  <br>\u2022 NFS (TCP\u202f2049) from **203.0.113.0/28**  <br>\u2022 Loopback | All other inbound packets (including any traffic from eth1, the Internet, or other internal subnets) |\n| **forward** | `drop` | \u2013 (no explicit rules) | Any forwarded packets |\n| **output** | `drop` | \u2022 Established/related connections  <br>\u2022 DNS (UDP\u202f53)  <br>\u2022 HTTPS (TCP\u202f443)  <br>\u2022 Loopback | All other outbound traffic (e.g., HTTP, FTP, SMTP, SSH, etc.) |\n\nThe configuration uses the **`inet`** family, so it automatically handles both IPv4 and IPv6 traffic. The rules are ordered top\u2011to\u2011bottom; the first matching rule decides the fate of a packet. By setting the policy to `drop` and then explicitly `accept` the required services, everything else is denied.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nMake sure `nftables` is started at boot (`systemctl enable nftables`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 298,
+  "out": 2788
+ },
+ "latency_s": 30.62,
+ "ts": "2026-11-21T23:17:13"
+}

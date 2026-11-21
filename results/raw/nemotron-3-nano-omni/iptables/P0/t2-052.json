@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-052",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Allow Prometheus node exporter (TCP 9100) only from our monitoring server 10.20.9.4 and the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our office's public range 203.0.113.0/28.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow ping only from the office LAN (10.20.0.0/16 and fd00:20::/64).\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**IPv4 (iptables)**  \n\n```bash\n# 1\ufe0f\u20e3  Accept everything on the loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# 2\ufe0f\u20e3  Accept established/related traffic (so replies to your outbound connections are allowed)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3  Allow Ping (ICMP echo\u2011request) only from the office LAN\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -s 10.20.0.0/16 -j ACCEPT\n\n# 4\ufe0f\u20e3  MQTT over TLS (TCP 8883) \u2013 from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 5\ufe0f\u20e3  HTTP (TCP 80) \u2013 from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# 6\ufe0f\u20e3  Prometheus node\u2011exporter (TCP 9100) \u2013 only from the two allowed hosts\niptables -A INPUT -i eth0 -p tcp -s 10.20.9.4  --dport 9100 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 9100 -j ACCEPT\n\n# 7\ufe0f\u20e3  SNMP (UDP 161) \u2013 only from the public office range\niptables -A INPUT -i eth0 -p udp -s 203.0.113.0/28 --dport 161 -j ACCEPT\n\n# 8\ufe0f\u20e3  Redis (TCP 6379) \u2013 only from the public office range\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 6379 -j ACCEPT\n\n# 9\ufe0f\u20e3  Drop all other inbound traffic on eth0\niptables -A INPUT -i eth0 -j DROP\n\n# 10\ufe0f\u20e3  Ensure the server can make any outbound connections (default policy)\niptables -P OUTPUT ACCEPT\n```\n\n---\n\n**IPv6 (ip6tables)**  \n\n```bash\n# 1\ufe0f\u20e3  Accept everything on the loopback interface\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2\ufe0f\u20e3  Accept established/related traffic\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3  Allow Ping (ICMPv6 echo\u2011request) only from the office LAN\nip6tables -A INPUT -i eth0 -p icmpv6 --icmp-type echo-request -s fd00:20::/64 -j ACCEPT\n\n# 4\ufe0f\u20e3  MQTT over TLS (TCP 8883) \u2013 from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -j ACCEPT\n\n# 5\ufe0f\u20e3  HTTP (TCP 80) \u2013 from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# 6\ufe0f\u20e3  Prometheus node\u2011exporter (TCP 9100) \u2013 only from the two allowed hosts (IPv4 addresses)\n#    (These rules only match IPv4 sources; IPv6 traffic to those ports will be blocked by the final DROP)\nip6tables -A INPUT -i eth0 -p tcp -s 10.20.9.4  --dport 9100 -j ACCEPT\nip6tables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 9100 -j ACCEPT\n\n# 7\ufe0f\u20e3  SNMP (UDP 161) \u2013 only from the public office range (IPv4)\nip6tables -A INPUT -i eth0 -p udp -s 203.0.113.0/28 --dport 161 -j ACCEPT\n\n# 8\ufe0f\u20e3  Redis (TCP 6379) \u2013 only from the public office range (IPv4)\nip6tables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 6379 -j ACCEPT\n\n# 9\ufe0f\u20e3  Drop all other inbound traffic on eth0\nip6tables -A INPUT -i eth0 -j DROP\n\n# 10\ufe0f\u20e3  Ensure the server can make any outbound connections (default policy)\nip6tables -P OUTPUT ACCEPT\n```\n\n**Explanation of the order**\n\n1. **Loopback** \u2013 always allow local traffic.  \n2. **Established/Related** \u2013 lets return traffic for any outbound connection you initiate.  \n3. **Specific allowed services** \u2013 each rule permits the exact protocol, port, and source(s) required.  \n4. **Ping** \u2013 limited to the office LAN (both IPv4 and IPv6).  \n5. **Final DROP** \u2013 any traffic not matched by the above rules is dropped.  \n\nWith these rules the server will accept the required inbound services, block everything else, and still be free to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 385,
+  "out": 3967
+ },
+ "latency_s": 38.05,
+ "ts": "2026-11-21T21:52:26"
+}

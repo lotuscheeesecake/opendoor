@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-013",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the requirements.  \nAll rules are applied to the *eth0* interface (the only interface that faces the Internet).\n\n```bash\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Set default policies  (drop everything,\n#    then explicitly allow what we need)\n# -------------------------------------------------\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP          # optional \u2013 blocks forwarded traffic\niptables -P OUTPUT ACCEPT         # allow any outbound traffic\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Allow the specific inbound services\n# -------------------------------------------------\n# IPv4 \u2013 ICMP echo\u2011request (ping)\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv4 \u2013 SIP over UDP port 5060 (anywhere)\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IPv4 \u2013 keep already\u2011established/related connections (so replies to\n# allowed traffic are permitted)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6 \u2013 ICMPv6 echo\u2011request (ping)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmp-type echo-request -j ACCEPT\n\n# IPv6 \u2013 SIP over UDP port 5060 (anywhere)\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IPv6 \u2013 keep already\u2011established/related connections\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | **Allow** ICMP echo\u2011request (IPv4) | Enables `ping`. |\n| **INPUT** (default **DROP**) | **Allow** UDP\u202f5060 (IPv4) | Accepts SIP traffic from any source. |\n| **INPUT** (default **DROP**) | **Allow** ESTABLISHED,RELATED connections (IPv4) | Permits return traffic for the above services and any other outbound connections the server initiates. |\n| **INPUT** (default **DROP**) | **Allow** ICMPv6 echo\u2011request (IPv6) | Enables `ping` over IPv6. |\n| **INPUT** (default **DROP**) | **Allow** UDP\u202f5060 (IPv6) | Accepts SIP traffic over IPv6. |\n| **INPUT** (default **DROP**) | **Allow** ESTABLISHED,RELATED connections (IPv6) | Same as IPv4 \u2013 lets return traffic flow. |\n| **OUTPUT** (default **ACCEPT**) | \u2013 | The server may initiate any outbound connections (no restriction). |\n\n### Quick sanity check\n\n```bash\n# Verify the rules\niptables -L -v -n\nip6tables -L -v -n\n```\n\nYou should see the **DROP** policies for INPUT/FORWARD and the four **ACCEPT** rules (two per address family) listed at the top of the INPUT chain (because they are inserted **before** the default DROP policy takes effect). All other inbound traffic will be silently dropped, while the server is free to make any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 1836
+ },
+ "latency_s": 13.8,
+ "ts": "2026-11-21T21:28:43"
+}

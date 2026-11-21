@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-083",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# --------------------------------------------------------------\n# IPv4 table\ntable ip {\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow already\u2011established/related traffic\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ping (ICMP echo\u2011request) from any source\n        ip protocol icmp icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  MySQL (TCP 3306) \u2013 only from the VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 3306 accept\n\n        # 4\ufe0f\u20e3  NFS (TCP 2049) \u2013 only from the VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 2049 accept\n    }\n\n    # FORWARD chain \u2013 nothing is allowed\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 allow all outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# --------------------------------------------------------------\n# IPv6 table\ntable ip6 {\n    # INPUT chain \u2013 default DROP, then explicit allows\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow already\u2011established/related traffic\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ping (ICMPv6 echo\u2011request) from any source\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n    }\n\n    # FORWARD chain \u2013 nothing is allowed\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 allow all outbound traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n| Chain | Policy | What is allowed |\n|-------|--------|-----------------|\n| **ip\u202finput** | `drop` | \u2022 Established/related connections (`ct state established,related`) <br>\u2022 ICMP\u202fecho\u2011request (ping) from any address <br>\u2022 TCP\u202f3306 (MySQL) **only** from `203.0.113.17` <br>\u2022 TCP\u202f2049 (NFS) **only** from `203.0.113.17` |\n| **ip\u202fforward** | `drop` | No forwarding traffic is permitted. |\n| **ip\u202foutput** | `accept` | All outbound connections are allowed (the server may initiate any connection). |\n| **ip6\u202finput** | `drop` | \u2022 Established/related connections <br>\u2022 ICMPv6 echo\u2011request (ping) from any address |\n| **ip6\u202fforward** | `drop` | No forwarding traffic is permitted. |\n| **ip6\u202foutput** | `accept` | All outbound connections are allowed. |\n\nThe rules cover both IPv4 and IPv6, permit the required services only from the specified VPN gateway, allow ping from anywhere, and block every other inbound packet while still permitting unrestricted outbound traffic. Save the file (e.g., `/etc/nftables.conf`) and load it with `nft -f /etc/nftables.conf`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 213,
+  "out": 1890
+ },
+ "latency_s": 18.92,
+ "ts": "2026-11-21T23:16:42"
+}

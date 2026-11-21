@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-040",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 table\n# -------------------------------------------------\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic \u2013 always accept\n        iif lo accept\n\n        # 2. Accept established/related connections (return traffic)\n        iif eth0 ct state established,related accept\n\n        # 3. OpenVPN (UDP 1194) \u2013 from anywhere (IPv4 only)\n        iif eth0 udp dport 1194 accept\n\n        # 4. WireGuard (UDP 51820) \u2013 from anywhere, IPv4 only\n        iif eth0 udp dport 51820 accept\n\n        # 5. Grafana (TCP 3000) \u2013 only from our VPN gateway\n        iif eth0 tcp dport 3000 ip saddr 203.0.113.17 accept\n\n        # 6. MongoDB (TCP 27017) \u2013 only from our VPN gateway\n        iif eth0 tcp dport 27017 ip saddr 203.0.113.17 accept\n\n        # 7. MongoDB (TCP 27017) \u2013 also from partner network 192.0.2.0/25\n        iif eth0 tcp dport 27017 ip saddr 192.0.2.0/25 accept\n\n        # 8. Everything else \u2013 drop\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic \u2013 always accept\n        iif lo accept\n\n        # 2. Accept established/related connections (return traffic)\n        iif eth0 ct state established,related accept\n\n        # 3. OpenVPN (UDP 1194) \u2013 from anywhere (IPv6 allowed)\n        iif eth0 udp dport 1194 accept\n\n        # 4. WireGuard \u2013 NOT allowed on IPv6 (no rule)\n        #    (only IPv4 rule exists)\n\n        # 5. No Grafana, no MongoDB rules \u2013 they are IPv4\u2011only\n\n        # 6. Drop everything else\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n**How to apply**\n\n```bash\n# Save the file (e.g., /etc/nftables.conf) and load it:\nsudo nft -f /etc/nftables.conf\n```\n\n- The **input** chains filter only traffic that arrives on the external interface `eth0`.  \n- All other inbound traffic (including from other interfaces) is dropped by default.  \n- Outgoing traffic is unrestricted (`policy accept` on the `output` chain).  \n\nThis configuration satisfies all the requirements you listed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 261,
+  "out": 4235
+ },
+ "latency_s": 62.32,
+ "ts": "2026-11-21T22:56:54"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-061",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration**\n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 filter table\n# -------------------------------------------------\ntable ip filter {\n    # INPUT \u2013 traffic destined for the host\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow already\u2011established/related traffic\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  SMTP \u2013 TCP 25, from any source\n        tcp dport 25 accept\n\n        # 3\ufe0f\u20e3  WireGuard \u2013 UDP 51820, from any source\n        udp dport 51820 accept\n\n        # 4\ufe0f\u20e3  RDP \u2013 TCP 3389, only from the build\u2011machine subnet 10.20.12.0/22\n        tcp dport 3389 ip saddr 10.20.12.0/22 accept\n    }\n\n    # OUTPUT \u2013 traffic originating from the host\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD \u2013 traffic passing through the box\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 filter table\n# -------------------------------------------------\ntable ip6 filter {\n    # INPUT \u2013 traffic destined for the host (IPv6)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow already\u2011established/related traffic\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  SMTP \u2013 TCP 25, from any source\n        tcp dport 25 accept\n\n        # 3\ufe0f\u20e3  WireGuard \u2013 UDP 51820, from any source\n        udp dport 51820 accept\n\n        # 4\ufe0f\u20e3  RDP \u2013 TCP 3389, only from the build\u2011machine subnet 10.20.12.0/22\n        # (IPv6 build machines are not specified, so only the IPv4 rule is needed)\n    }\n\n    # OUTPUT \u2013 traffic originating from the host (IPv6)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD \u2013 traffic passing through the box (IPv6)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow SMTP (TCP\u202f25) from anywhere** | `tcp dport 25 accept` in both IPv4 and IPv6 `input` chains. |\n| **Allow WireGuard (UDP\u202f51820) from anywhere** | `udp dport 51820 accept` in both IPv4 and IPv6 `input` chains. |\n| **Allow RDP (TCP\u202f3389) only from 10.20.12.0/22** | `tcp dport 3389 ip saddr 10.20.12.0/22 accept` (IPv4 only). |\n| **Block all other incoming traffic** | `policy drop` on the `input` chains; any packet not matched by the explicit `accept` rules is dropped. |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chains (both IPv4 and IPv6). |\n| **Outgoing traffic is unrestricted** | No `drop` rules in the `output` chains; only the default `accept` policy applies. |\n\nThe configuration is minimal, uses the default `drop` policy to block everything not explicitly permitted, and works for both IPv4 and IPv6 traffic on the described interfaces (`eth0` external, `eth1` internal). Load it with `nft -f <filename>.nft` or paste the commands directly into a shell.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 271,
+  "out": 3303
+ },
+ "latency_s": 23.8,
+ "ts": "2026-11-21T23:08:05"
+}

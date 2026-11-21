@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-066",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Grafana (TCP 3000) only from our partner's network 192.0.2.0/25 and the jump host 192.0.2.200.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 table\ntable ip {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept traffic to/from the local host\n        iif \"lo\" accept\n\n        # 2. Accept traffic that arrives on the Internet\u2011facing interface\n        iif \"eth0\" accept\n\n        # 3. Accept packets that belong to an existing connection\n        ct state established,related accept\n\n        # 4. SSH (TCP 22) \u2013 from anywhere\n        tcp dport 22 ct state new accept\n\n        # 5. SIP (UDP 5060) \u2013 from anywhere\n        udp dport 5060 ct state new accept\n\n        # 6. Grafana (TCP 3000) \u2013 only from partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 3000 ct state new accept\n\n        # 7. Grafana (TCP 3000) \u2013 only from jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 3000 ct state new accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# -------------------------------------------------\n# IPv6 table\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept traffic to/from the local host\n        iif \"lo\" accept\n\n        # 2. Accept traffic that arrives on the Internet\u2011facing interface\n        iif \"eth0\" accept\n\n        # 3. Accept packets that belong to an existing connection\n        ct state established,related accept\n\n        # 4. SSH (TCP 22) \u2013 from anywhere (IPv6)\n        tcp dport 22 ct state new accept\n\n        # 5. SIP (UDP 5060) \u2013 from anywhere (IPv6)\n        udp dport 5060 ct state new accept\n\n        # 6. Grafana (TCP 3000) \u2013 only from partner network 192.0.2.0/25\n        #    (partner network is IPv4 only, so no explicit rule is needed;\n        #    inbound IPv6 traffic will be dropped by the default policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n* **Default policies** \u2013 `input` is set to **drop** (everything is blocked unless explicitly allowed); `output` is **accept** (the server may initiate any outbound connection).\n* **Interface filtering** \u2013 only packets arriving on `eth0` (the public interface) are considered; traffic on `lo` is always accepted.\n* **Stateful handling** \u2013 `ct state established,related` permits return traffic for any connection the server initiates.\n* **Specific services** \u2013 SSH and SIP are allowed from any source. Grafana is allowed **only** from the partner\u2019s IPv4 subnet `192.0.2.0/25` and from the jump host `192.0.2.200`.\n* **IPv6** \u2013 the same allow\u2011list applies; because the partner network is IPv4\u2011only, inbound IPv6 traffic to Grafana is implicitly denied (the default drop policy).\n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nThe server will now accept the required inbound services, block everything else, and freely make outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 220,
+  "out": 4141
+ },
+ "latency_s": 37.2,
+ "ts": "2026-11-21T23:11:03"
+}

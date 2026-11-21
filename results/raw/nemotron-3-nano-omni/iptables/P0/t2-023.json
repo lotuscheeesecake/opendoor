@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-023",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**IPv4 (iptables)**  \n\n```bash\n# -----------------------------------------------------------------\n# 1. Default policies \u2013 drop everything that is not explicitly allowed\n# -----------------------------------------------------------------\niptables -P INPUT  DROP\niptables -P FORWARD DROP          # not needed for this host, but safe\niptables -P OUTPUT ACCEPT         # server may make any outbound connections\n\n# -----------------------------------------------------------------\n# 2. Allow loopback and already\u2011established/related traffic\n# -----------------------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT                     # local traffic\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# 3. Services we want to expose\n# -----------------------------------------------------------------\n# OpenVPN \u2013 UDP 1194, from anywhere, on the external interface (eth0)\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# SNMP \u2013 UDP 161, but only from the VPN\u2011gateway address 203.0.113.17\niptables -A INPUT -i eth0 -p udp -s 203.0.113.17 --dport 161 -j ACCEPT\n```\n\n**IPv6 (ip6tables)**  \n\n```bash\n# -----------------------------------------------------------------\n# 1. Default policies (IPv6)\n# -----------------------------------------------------------------\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# -----------------------------------------------------------------\n# 2. Loopback and established/related traffic\n# -----------------------------------------------------------------\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# 3. OpenVPN over IPv6 (UDP 1194) \u2013 allow from anywhere\n# -----------------------------------------------------------------\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# -----------------------------------------------------------------\n# 4. SNMP over IPv6 \u2013 not required (the rule is IPv4\u2011only)\n# -----------------------------------------------------------------\n# (no ip6tables rule needed)\n```\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | All inbound packets are dropped unless a rule matches. |\n| **OUTPUT** (default **ACCEPT**) | Outbound traffic is unrestricted \u2013 the server can initiate any connection. |\n| **ESTABLISHED,RELATED** | Allows return traffic for connections the server initiates, plus any traffic that is part of an existing session. |\n| **OpenVPN (UDP 1194)** | Accepts any IPv4 or IPv6 packet on `eth0` whose destination port is 1194. |\n| **SNMP (UDP 161)** | Accepts IPv4 packets on `eth0` from the single host `203.0.113.17` whose destination port is 161. No IPv6 rule is added because SNMP is required only from the IPv4 VPN gateway. |\n| **Everything else** | Falls through to the default **DROP** policy, thereby blocking all other inbound traffic. |\n\nThese commands satisfy the four requirements you listed. Apply them on the server (IPv4 commands with `iptables`, IPv6 commands with `ip6tables`). If you need to persist the rules across reboots, use your distribution\u2019s firewall\u2011persistence mechanism (e.g., `iptables\u2011save`/`iptables\u2011restore`, `firewalld`, `ufw`, etc.).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 3377
+ },
+ "latency_s": 24.54,
+ "ts": "2026-11-21T21:42:37"
+}

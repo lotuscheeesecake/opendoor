@@ -1,0 +1,25 @@
+{
+ "model": "nemotron3-ultra",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-032",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere over IPv4 only (not over IPv6).\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17 and our partner's network 192.0.2.0/25.\n- Allow Prometheus node exporter (TCP 9100) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Here are the `iptables` (IPv4) and `ip6tables` (IPv6) commands to implement the requested policy.\n\n### Important Notes\n1.  **Order matters**: Rules are processed top-down. The \"Established/Related\" and \"Loopback\" rules must come first.\n2.  **IPv6 ICMP**: Unlike IPv4, IPv6 **requires** ICMPv6 for basic connectivity (Neighbor Discovery, Router Advertisements, Path MTU Discovery). The IPv6 rules below explicitly allow `icmpv6`; blocking it will break IPv6 on the server.\n3.  **Persistence**: These rules are runtime only. To survive a reboot, install `iptables-persistent` (Debian/Ubuntu) or use `iptables-save`/`ip6tables-save` to write to `/etc/iptables/rules.v4` and `/etc/iptables/rules.v6`.\n\n---\n\n### 1. IPv4 Rules (`iptables`)\n\n```bash\n# --- Flush existing rules & chains ---\niptables -F\niptables -X\n\n# --- Set Default Policies ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (responses to outgoing traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP (Ping, Destination Unreachable, etc.) - Optional but recommended\niptables -A INPUT -p icmp -j ACCEPT\n\n# --- Service Rules (IPv4 Only) ---\n\n# 1. WireGuard (UDP 51820) - Allow from ANYWHERE (0.0.0.0/0 implied)\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 2. NFS (TCP 2049) - VPN Gateway (203.0.113.17)\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 2049 -j ACCEPT\n\n# 3. NFS (TCP 2049) - Partner Network (192.0.2.0/25)\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 2049 -j ACCEPT\n\n# 4. Prometheus Node Exporter (TCP 9100) - Office Range (203.0.113.0/28)\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9100 -j ACCEPT\n\n# 5. Elasticsearch (TCP 9200) - Partner Network (192.0.2.0/25)\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\n\n# --- End of Rules ---\n# All other IPv4 traffic is dropped by the default INPUT policy.\n```\n\n---\n\n### 2. IPv6 Rules (`ip6tables`)\n\n**No service ports are opened on IPv6** per your requirements. We only allow essential infrastructure traffic.\n\n```bash\n# --- Flush existing rules & chains ---\nip6tables -F\nip6tables -X\n\n# --- Set Default Policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# CRITICAL: Allow ALL ICMPv6\n# IPv6 breaks without Neighbor Discovery (RS/RA/NS/NA) and PMTUD.\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n\n# --- Service Rules ---\n# NONE. \n# WireGuard, NFS, Prometheus, Elasticsearch are explicitly IPv4 only per requirements.\n\n# --- End of Rules ---\n# All other IPv6 traffic is dropped by the default INPUT policy.\n```\n\n---\n\n### 3. Verification Commands\n\nRun these to verify the rules are loaded correctly:\n\n```bash\n# Check IPv4 rules with line numbers and verbose counters\niptables -nvL --line-numbers\n\n# Check IPv6 rules\nip6tables -nvL --line-numbers\n```\n\n### 4. Making Rules Persistent (Debian/Ubuntu Example)\n\n```bash\napt-get update && apt-get install -y iptables-persistent\n# During install, select \"Yes\" to save current rules.\n\n# Or manually save later:\nmkdir -p /etc/iptables\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n```\n\n*(On RHEL/CentOS/Fedora: `service iptables save` / `service ip6tables save` or use `iptables-save > /etc/sysconfig/iptables`)*.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 290,
+  "out": 2337
+ },
+ "latency_s": 62.94,
+ "ts": "2026-11-21T22:40:54"
+}

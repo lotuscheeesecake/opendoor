@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-019",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our partner's network 192.0.2.0/25.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u2011file, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# Table & chains\ntable inet filter {\n    # INPUT chain \u2013 the only place we filter inbound traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that is part of an established/related session\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP \u201cping\u201d (echo\u2011request/reply) from *any* source\n        # IPv4\n        ip protocol icmp icmp type echo-request accept\n        ip protocol icmp icmp type echo-reply accept\n        # IPv6\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n        ip6 protocol icmpv6 icmpv6 type echo-reply accept\n\n        # 3\ufe0f\u20e3  Allow MySQL (TCP 3306) **only** from the partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 3306 accept\n\n        # 4\ufe0f\u20e3  Accept traffic on the loopback interface (just in case)\n        iif lo accept\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any outbound connections\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (policy accept already permits everything; the explicit rule below\n        #  is optional but makes the intent clear)\n        ct state established,related accept\n    }\n\n    # FORWARD chain \u2013 no forwarding is expected, drop everything\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow MySQL (TCP\u202f3306) only from 192.0.2.0/25** | `ip saddr 192.0.2.0/25 tcp dport 3306 accept` \u2013 matches only IPv4 sources in that subnet. |\n| **Allow ping from anywhere** | Two rules (IPv4\u202fICMP\u202fecho\u2011request/reply and IPv6\u202fICMPv6\u202fecho\u2011request/reply) that match any source address. |\n| **Block all other incoming traffic** | The `input` chain\u2019s default policy is `drop`; only the explicit rules above are permitted. |\n| **Server may make any outgoing connections** | `output` chain policy is `accept`; additionally a `ct state established,related` rule ensures return traffic for outbound sessions is allowed. |\n| **IPv4 and IPv6 handling** | Separate rules for IPv4 (`ip \u2026 icmp \u2026`) and IPv6 (`ip6 \u2026 icmpv6 \u2026`). |\n\nSave the file (e.g., `/etc/nftables.conf`), enable the service, and reload:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable --now nftables   # if using the systemd nftables service\n```\n\nThe firewall is now locked down as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 175,
+  "out": 1754
+ },
+ "latency_s": 12.11,
+ "ts": "2026-11-21T22:47:05"
+}

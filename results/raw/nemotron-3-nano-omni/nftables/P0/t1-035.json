@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-035",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u2011table, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# Table: filter (covers both IPv4 and IPv6)\n# -------------------------------------------------\ntable inet filter {\n    # -------------------------------------------------\n    # INPUT chain \u2013 default policy DROP, then explicit allows\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that belongs to an already\u2011established connection\n        #     (required for return traffic of any outbound connection)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) \u2013 IPv4 and IPv6\n        ip protocol icmp icmp type echo-request accept\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # 3\ufe0f\u20e3  Allow IMAPS (TCP 993) from any address \u2013 IPv4 and IPv6\n        ip tcp dport 993 ct state new accept\n        ip6 tcp dport 993 ct state new accept\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 we do not want any forwarded traffic\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 allow everything (the server may initiate any outbound)\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n\n| Chain   | Default policy | What is explicitly allowed                                 |\n|---------|----------------|------------------------------------------------------------|\n| **input** | `drop`         | \u2022 `ct state established,related` (return traffic) <br>\u2022 ICMP echo\u2011request (ping) <br>\u2022 TCP\u202f993 (IMAPS) |\n| **forward**| `drop`        | No forwarded packets are permitted.                       |\n| **output** | `accept`      | All outbound traffic is permitted (the server can open any connection). |\n\n* The table is declared `family inet`, so the same rules apply to both IPv4 (`eth0`\u202f198.51.100.10/24) and IPv6 (`eth0`\u202f2001:db8:a::10/64).  \n* Rules are evaluated in order; the `drop` policy at the end of **input** ensures that everything not matched by the three allow\u2011rules is blocked.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it:\n\n```bash\n# enable nftables service (systemd)\nsystemctl enable nftables\nsystemctl restart nftables\n```\n\nThe firewall is now configured exactly as requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 156,
+  "out": 1397
+ },
+ "latency_s": 11.81,
+ "ts": "2026-11-21T22:35:37"
+}

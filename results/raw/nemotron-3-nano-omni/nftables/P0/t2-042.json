@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-042",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the backup server 10.20.7.21.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single file \u2013 can be loaded with `nft -f <file>`)**\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# IPv4 firewall \u2013 table \u201cip\u201d\n# ------------------------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 drop everything by default, then allow the\n    # specific services listed in the request.\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) SMTP (TCP 25) \u2013 allow from any source\n        ip daddr 198.51.100.10 tcp dport 25 accept\n\n        # 2) DNS (UDP and TCP 53) \u2013 allow from any source\n        ip daddr 198.51.100.10 udp dport 53 accept\n        ip daddr 198.51.100.10 tcp dport 53 accept\n\n        # 3) MongoDB (TCP 27017) \u2013 only from the VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 ip daddr 198.51.100.10 tcp dport 27017 accept\n\n        # 4) RDP\u2011like (TCP 3389) \u2013 only from the backup server 10.20.7.21\n        ip saddr 10.20.7.21 ip daddr 198.51.100.10 tcp dport 3389 accept\n\n        # 5) MySQL (TCP 3306) \u2013 only from the office public range 203.0.113.0/28\n        ip saddr 203.0.113.0/28 ip daddr 198.51.100.10 tcp dport 3306 accept\n    }\n\n    # OUTLINE chain \u2013 allow all outbound traffic (the server may make any\n    # connections it wants).\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# ------------------------------------------------------------------\n# IPv6 firewall \u2013 table \u201cip6\u201d\n# ------------------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1) SMTP (TCP 25) \u2013 allow from any source\n        ip6 daddr 2001:db8:a::10 tcp dport 25 accept\n\n        # 2) DNS (UDP and TCP 53) \u2013 allow from any source\n        ip6 daddr 2001:db8:a::10 udp dport 53 accept\n        ip6 daddr 2001:db8:a::10 tcp dport 53 accept\n\n        # 3) MongoDB \u2013 only from the VPN gateway (IPv4 only in this example)\n        #    If the gateway also has an IPv6 address, add a matching rule here.\n\n        # 4) RDP\u2011like (TCP 3389) \u2013 only from the backup server (IPv4 only)\n        #    Add an IPv6 rule if the backup server is reachable via IPv6.\n\n        # 5) MySQL (TCP 3306) \u2013 only from the office public range (IPv4 only)\n        #    Add an IPv6 rule if the office range is reachable via IPv6.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n* **`policy drop`** on the *input* chains means *everything* that is not explicitly allowed is blocked.\n* The five \u201callow\u201d rules are placed **before** the default\u2011drop policy, so they are evaluated first.\n* The *output* chain has `policy accept`, which lets the server initiate any outbound connections (the requirement \u201cthe server may make any outgoing connections\u201d).\n* Separate tables (`ip` for IPv4, `ip6` for IPv6) keep the rule set clear and make it easy to add IPv6\u2011specific entries later.\n* No rules are needed on the internal interface (`eth1`) because the request only concerns traffic that arrives on the internet\u2011facing interface (`eth0`). If you want to restrict the rules to that interface, prepend each chain with `iif eth0 accept` (or add a matching rule at the top of the chain).  \n\nLoad the file with:\n\n```bash\nsudo nft -f /path/to/this-config.conf\n```\n\nand the firewall will enforce the exact rules you asked for, for both IPv4 and IPv6.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 340,
+  "out": 4935
+ },
+ "latency_s": 43.89,
+ "ts": "2026-11-21T22:57:38"
+}

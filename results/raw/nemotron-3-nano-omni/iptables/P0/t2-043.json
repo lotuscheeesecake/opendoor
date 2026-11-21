@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-043",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow WireGuard (UDP 51820) from anywhere.\n- Allow PostgreSQL (TCP 5432) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**IPv4 \u2013 iptables (eth0 = external interface)**  \n\n```bash\n# 1. Default policies \u2013 drop everything that is not explicitly allowed\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT          # server may make any outbound connections\niptables -P FORWARD DROP          # not needed for this host\n\n# 2. Keep the connection state \u2013 allow traffic that is part of an\n#    already\u2011established session (e.g. replies to outbound connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. WireGuard \u2013 UDP 51820 from any source (IPv4)\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 4. PostgreSQL \u2013 TCP 5432 only from the build\u2011machine subnet 10.20.12.0/22\niptables -A INPUT -i eth0 -p tcp -s 10.20.12.0/22 --dport 5432 -j ACCEPT\n\n# (Optional) allow loopback and ICMP if you wish\n# iptables -A INPUT -i lo -j ACCEPT\n# iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n```\n\n---\n\n**IPv6 \u2013 ip6tables (eth0 carries the IPv6 address)**  \n\n```bash\n# 1. Default policies \u2013 drop everything that is not explicitly allowed\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT          # server may make any outbound connections\nip6tables -P FORWARD DROP          # not needed for this host\n\n# 2. Keep the connection state \u2013 allow traffic that is part of an\n#    already\u2011established session\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. WireGuard \u2013 UDP 51820 from any source (IPv6)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 4. PostgreSQL \u2013 no explicit rule is required because the service is\n#    reachable only via IPv4 (10.20.12.0/22).  If you ever need IPv6\n#    PostgreSQL, add a rule similar to the IPv4 one, specifying the\n#    appropriate IPv6 source network.\n```\n\n**Explanation of the logic**\n\n* **Default DROP** on the `INPUT` chain ensures that *all* inbound traffic is blocked unless we explicitly allow it.  \n* **OUTPUT ACCEPT** (and the default `FORWARD DROP`) lets the server initiate any outbound connections without extra rules.  \n* The **conntrack** rule (`ESTABLISHED,RELATED`) permits return traffic for connections the server opens, which is required for normal operation.  \n* The **WireGuard** rule allows UDP\u202f51820 from any IPv4 or IPv6 address (the interface `-i eth0` limits the rule to the external interface).  \n* The **PostgreSQL** rule restricts TCP\u202f5432 to the single IPv4 subnet `10.20.12.0/22` (the build\u2011machine range). No IPv6 rule is needed because the service is IPv4\u2011only.  \n\nRun the commands as root (e.g., `sudo iptables \u2026` and `sudo ip6tables \u2026`). Persist the rules with your distribution\u2019s firewall\u2011save mechanism (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 257,
+  "out": 2650
+ },
+ "latency_s": 24.63,
+ "ts": "2026-11-21T21:48:15"
+}

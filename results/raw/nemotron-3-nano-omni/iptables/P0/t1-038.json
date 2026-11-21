@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-038",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) command sets that satisfy the requirements.  \nThey assume you want the **default policies** to be *drop* on INPUT and FORWARD and *accept* on OUTPUT (the server may make any outbound connections).  \nAll rules are written for the interface(s) you already have (eth0). If you have other interfaces, adjust the `-i`/`-o` specifications accordingly.\n\n---\n\n## IPv4 (iptables)\n\n```bash\n# Set default policies\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (so return traffic for outbound\n# connections, as well as any other services that use the conntrack state,\n# are permitted)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP echo\u2011request (ping) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow SSH (TCP 22) from anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# (Optional) Explicitly allow new outbound connections \u2013 not strictly needed\n# because OUTPUT is already ACCEPT, but it makes the intent clear:\niptables -A OUTPUT -m conntrack --ctstate NEW -j ACCEPT\n```\n\n---\n\n## IPv6 (ip6tables)\n\n```bash\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv6 echo\u2011request (ping) from anywhere\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# Allow SSH (TCP 22) from anywhere\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# (Optional) Explicitly allow new outbound connections\nip6tables -A OUTPUT -m conntrack --ctstate NEW -j ACCEPT\n```\n\n---\n\n### How it works\n\n| Chain | Policy | What the rules do |\n|-------|--------|-------------------|\n| **INPUT** | DROP | Everything is blocked by default. |\n| **OUTPUT** | ACCEPT | All outbound traffic is allowed (the server may make any outgoing connections). |\n| **FORWARD** | DROP | No forwarding of packets is permitted (unless you explicitly add rules). |\n| **Loopback** | ACCEPT | Traffic to/from `lo` is always allowed. |\n| **ESTABLISHED,RELATED** | ACCEPT | Return traffic for outbound connections and any other connections that are already tracked are permitted. |\n| **ICMP echo\u2011request** | ACCEPT | Allows `ping` (both IPv4 and IPv6). |\n| **TCP 22** | ACCEPT | SSH access from any source. |\n| **TCP 443** | ACCEPT | HTTPS access from any source. |\n| **Everything else** | DROP (implicit) | All other inbound packets are dropped. |\n\nThese rules are sufficient for the described use\u2011case and are easy to audit or modify later. Remember to save the rules (e.g., with `iptables-save` / `ip6tables-save` or your distro\u2019s firewall service) so they persist after a reboot.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 166,
+  "out": 1650
+ },
+ "latency_s": 12.22,
+ "ts": "2026-11-21T21:32:02"
+}

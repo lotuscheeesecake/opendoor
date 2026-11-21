@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-053",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow Elasticsearch (TCP 9200) only from our partner's network 192.0.2.0/25 and the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "**Assumptions**\n\n* Only IPv4 traffic is filtered with **iptables** (the IPv6 firewall would be handled with\u202f`ip6tables`).\n* The external interface is **eth0** (address\u202f198.51.100.10/24).  \n* All inbound traffic that is not explicitly allowed is dropped.  \n* Outbound traffic is unrestricted (the default `OUTPUT` policy is set to\u202fACCEPT).\n\n---\n\n### 1. Set the default policies  \n\n```bash\n# Drop everything that reaches the chains without an explicit rule\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT          # allow any outbound connection\n```\n\n### 2. Allow essential \u201calways\u2011on\u201d traffic  \n\n```bash\n# Loopback interface\niptables -A INPUT -i lo -j ACCEPT\n\n# Packets that are part of an established/related connection\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### 3. Permit the required inbound services  \n\n| Service | Destination port | Allowed source(s) | Rule |\n|---------|------------------|-------------------|------|\n| RDP (Remote Desktop) | TCP\u202f3389 | Office public range **203.0.113.0/28** | `iptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3389 -j ACCEPT` |\n| Elasticsearch | TCP\u202f9200 | Partner network **192.0.2.0/25** | `iptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT` |\n| Elasticsearch | TCP\u202f9200 | Backup server **10.20.7.21** | `iptables -A INPUT -i eth0 -p tcp -s 10.20.7.21 --dport 9200 -j ACCEPT` |\n\n### 4. (Optional) Explicit outbound rule \u2013 not required because `OUTPUT` is already ACCEPT, but shown for completeness  \n\n```bash\n# Allow any new outbound connection (redundant with default ACCEPT)\niptables -A OUTPUT -m conntrack --ctstate NEW -j ACCEPT\n```\n\n---\n\n### Full command set (copy\u2011paste)\n\n```bash\n# --- default policies -------------------------------------------------\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- always\u2011allow ----------------------------------------------------\niptables -A INPUT -i lo -j ACCEPT\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- RDP ------------------------------------------------------------\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3389 -j ACCEPT\n\n# --- Elasticsearch --------------------------------------------------\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp -s 10.20.7.21      --dport 9200 -j ACCEPT\n\n# (optional) explicit outbound rule\n# iptables -A OUTPUT -m conntrack --ctstate NEW -j ACCEPT\n```\n\nThese rules:\n\n* **Allow** RDP only from the office\u2019s public CIDR\u202f`203.0.113.0/28`.\n* **Allow** Elasticsearch only from the partner\u2019s CIDR\u202f`192.0.2.0/25` **and** the backup server\u202f`10.20.7.21`.\n* **Drop** every other inbound packet.\n* **Permit** the server to initiate any outbound connections.  \n\n*(If you also need to filter IPv6 traffic, repeat the same logic with `ip6tables` using the IPv6 addresses you listed.)*",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 291,
+  "out": 2421
+ },
+ "latency_s": 25.85,
+ "ts": "2026-11-21T21:52:52"
+}

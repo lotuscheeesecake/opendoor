@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-038",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u2011table, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# ------------------------------------------------------------------\n#  Flush any existing rules\n# ------------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------------\n#  Table & chains\n# ------------------------------------------------------------------\ntable inet filter {\n    # INPUT  \u2013 traffic coming to the server\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing/related connections (SSH, HTTPS, etc.)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP echo\u2011request (ping) \u2013 works for IPv4 and IPv6\n        icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  Allow SSH (TCP 22) from any address\n        tcp dport 22 ct state new accept\n\n        # 4\ufe0f\u20e3  Allow HTTPS (TCP 443) from any address\n        tcp dport 443 ct state new accept\n    }\n\n    # OUTPUT \u2013 traffic originating from the server\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (policy accept means the server may make any outbound connections)\n    }\n\n    # FORWARD \u2013 traffic passing through the box (none expected)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it satisfies the requirements\n\n| Requirement | nftables rule(s) |\n|-------------|------------------|\n| **Allow SSH (TCP\u202f22) from anywhere** | `tcp dport 22 ct state new accept` |\n| **Allow HTTPS (TCP\u202f443) from anywhere** | `tcp dport 443 ct state new accept` |\n| **Allow ping** | `icmp type echo-request accept` (covers both IPv4\u202fICMP echo\u2011request and IPv6\u202fICMPv6 echo\u2011request) |\n| **Block all other inbound traffic** | `policy drop` on the `input` chain (everything not matched by the explicit rules is dropped) |\n| **Server may make any outbound connections** | `policy accept` on the `output` chain (no restrictions on outbound traffic) |\n| **Default\u2011policy behaviour** | `input`\u202f\u2192\u202fdrop, `output`\u202f\u2192\u202faccept, `forward`\u202f\u2192\u202fdrop (typical for a single\u2011host server) |\n\n### Usage notes\n\n* Save the file (e.g., `/etc/nftables.conf`) and enable the service:  \n\n  ```bash\n  sudo nft -f /etc/nftables.conf\n  sudo systemctl enable nftables   # on systemd\u2011based distros\n  sudo systemctl start nftables\n  ```\n\n* The configuration is **family\u2011agnostic** (`family inet`) so the same rules apply to both the IPv4 address `198.51.100.10/24` and the IPv6 address `2001:db8:a::10/64`.  \n* If you prefer separate tables for IPv4 (`family ip`) and IPv6 (`family ip6`), you can duplicate the rules \u2013 the single\u2011table version shown above is simpler and fully functional for the scenario described.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 166,
+  "out": 1636
+ },
+ "latency_s": 48.54,
+ "ts": "2026-11-21T22:36:45"
+}

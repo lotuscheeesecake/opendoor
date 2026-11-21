@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-014",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTPS (TCP 443) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow Samba (TCP 445) only from the backup server 10.20.7.21.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **IPv4\u202fiptables** commands that satisfy every requirement.  \n(If you also need IPv6 filtering, the same logic can be reproduced with `ip6tables` \u2013 see the short note at the end.)\n\n```bash\n# ------------------------------------------------------------------\n# 1\ufe0f\u20e3  Set default policies \u2013 everything is dropped by default\n# ------------------------------------------------------------------\niptables -P INPUT   DROP\niptables -P FORWARD DROP\niptables -P OUTPUT  DROP\n\n# ------------------------------------------------------------------\n# 2\ufe0f\u20e3  Allow loopback traffic (needed for many services)\n# ------------------------------------------------------------------\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3\ufe0f\u20e3  Allow traffic that is known to be legitimate (ESTABLISHED/RELATED)\n# ------------------------------------------------------------------\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4\ufe0f\u20e3  Inbound (external) rules \u2013 only on eth0\n# ------------------------------------------------------------------\n# 4.1  HTTPS (TCP 443) \u2013 from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 4.2  DNS (UDP\u202f+\u202fTCP 53) \u2013 from anywhere\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\n\n# 4.3  Samba (TCP 445) \u2013 only from the backup server 10.20.7.21\niptables -A INPUT -i eth0 -p tcp -s 10.20.7.21 --dport 445 -j ACCEPT\n\n# 4.4  Block every other inbound packet that arrives on eth0\niptables -A INPUT -i eth0 -j DROP\n\n# ------------------------------------------------------------------\n# 5\ufe0f\u20e3  Outbound (responses and new connections) \u2013 only on eth0\n# ------------------------------------------------------------------\n# 5.1  DNS (UDP\u202f+\u202fTCP 53) \u2013 outbound\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\n\n# 5.2  HTTPS (TCP 443) \u2013 outbound\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# 5.3  Allow return traffic for the connections above (ESTABLISHED/RELATED)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5.4  Drop any other outbound traffic\niptables -A OUTPUT -o eth0 -j DROP\n```\n\n### How it works\n| Direction | Interface | What is allowed | What is blocked |\n|-----------|-----------|-----------------|-----------------|\n| **Inbound** | `eth0` (external) | \u2022 TCP\u202f443 (HTTPS)  <br>\u2022 UDP/TCP\u202f53 (DNS)  <br>\u2022 TCP\u202f445 (Samba) **only** from `10.20.7.21` | All other inbound packets |\n| **Outbound** | `eth0` (external) | \u2022 UDP/TCP\u202f53 (DNS)  <br>\u2022 TCP\u202f443 (HTTPS)  <br>\u2022 Responses to the above (ESTABLISHED/RELATED) | All other outbound packets |\n\nThe rules are ordered so that the \u201callow\u201d statements appear **before** the generic `DROP` rules, ensuring the desired traffic is permitted while everything else is denied.\n\n---\n\n### Quick note on IPv6 (optional)\n\nIf you also need to lock down the IPv6 address\u202f`2001:db8:a::10/64`, create an analogous set of rules with `ip6tables`.  \nThe only difference is that you must use IPv6 addresses (e.g., the backup server\u2019s IPv6 address instead of `10.20.7.21`). The policy and stateful rules are identical.\n\n--- \n\n**Apply the rules** (as root) and verify with `iptables -L -v -n`.  \nAll other traffic will be silently dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 278,
+  "out": 2999
+ },
+ "latency_s": 70.44,
+ "ts": "2026-11-21T21:39:06"
+}

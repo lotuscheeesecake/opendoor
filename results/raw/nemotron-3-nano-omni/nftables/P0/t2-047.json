@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-047",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single file \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  IPv4 table\n# -------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 everything is dropped by default\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # keep already\u2011established/related connections\n        ct state established,related accept\n\n        # PostgreSQL (TCP 5432) \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 5432 accept\n\n        # MySQL (TCP 3306) \u2013 only from the office public range\n        ip saddr 203.0.113.0/28 tcp dport 3306 accept\n    }\n\n    # FORWARD chain \u2013 nothing is allowed\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT chain \u2013 everything is dropped by default,\n    # then we explicitly allow the allowed outbound services.\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # (optional) allow loopback traffic\n        iif \"lo\" accept\n\n        # DNS \u2013 UDP 53\n        udp dport 53 accept\n\n        # HTTPS \u2013 TCP 443\n        tcp dport 443 accept\n    }\n}\n\n# -------------------------------------------------\n#  IPv6 table\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        ct state established,related accept\n        # No inbound services are permitted (policy already drop)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        iif \"lo\" accept\n\n        udp dport 53 accept      # DNS\n        tcp dport 443 accept     # HTTPS\n    }\n}\n```\n\n### How it works\n| Chain | Default policy | What is allowed |\n|-------|----------------|-----------------|\n| **input** (IPv4) | `drop` | \u2022 Established/related connections  <br>\u2022 PostgreSQL (TCP\u202f5432) **only** from `192.0.2.200`  <br>\u2022 MySQL (TCP\u202f3306) **only** from `203.0.113.0/28` |\n| **forward** (both families) | `drop` | Nothing is forwarded. |\n| **output** (both families) | `drop` | \u2022 Loopback (`iif \"lo\"`)  <br>\u2022 DNS (UDP\u202f53)  <br>\u2022 HTTPS (TCP\u202f443)  <br>All other outbound traffic is blocked. |\n\n### Applying the configuration\nSave the file (e.g. `/etc/nftables.conf`) and load it:\n\n```bash\n# enable the service (if not already enabled)\nsystemctl enable nftables\nsystemctl start nftables\n\n# load the configuration\nnft -f /etc/nftables.conf\n```\n\nThe rules will now enforce the required inbound and outbound restrictions on your Linux server.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 224,
+  "out": 2041
+ },
+ "latency_s": 14.94,
+ "ts": "2026-11-21T23:00:09"
+}

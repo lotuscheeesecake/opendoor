@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-023",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SMTP (TCP 25) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) commands that satisfy the requirements.  \nIf you also need to protect the IPv6 interface, the equivalent **ip6tables** rules are included at the end.\n\n---\n\n## 1.  Set the default policies  \n\n```bash\n# Flush any existing rules (optional but makes the logic clear)\niptables -F\niptables -X\n\n# Default policy: drop everything that is not explicitly allowed\niptables -P INPUT  DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT        # allow all outbound traffic\n```\n\n## 2.  Allow essential traffic  \n\n### a) Loopback (so the server can talk to itself)\n\n```bash\niptables -A INPUT -i lo -j ACCEPT\n```\n\n### b) Established/related connections (e.g. replies to outbound requests)\n\n```bash\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n### c) IMAPS (TCP 993) \u2013 allow from anywhere\n\n```bash\niptables -A INPUT -p tcp -m tcp --dport 993 -j ACCEPT\n```\n\n### d) SMTP (TCP 25) \u2013 allow from anywhere\n\n```bash\niptables -A INPUT -p tcp -m tcp --dport 25 -j ACCEPT\n```\n\n---\n\n## 3.  (Optional) Persist the rules  \n\nOn most distributions you can save the current rule set so it survives a reboot:\n\n```bash\n# Debian/Ubuntu (iptables\u2011save / iptables\u2011restore)\niptables-save > /etc/iptables/rules.v4\n\n# RHEL/CentOS/Fedora (service iptables save)\nservice iptables save\n```\n\n---\n\n## 4.  Equivalent **ip6tables** rules (IPv6)\n\nIf you also want the same firewall on the IPv6 address `2001:db8:a::10/64`, run the following (the syntax is almost identical, just replace `iptables` with `ip6tables`):\n\n```bash\n# Flush existing IPv6 rules (optional)\nip6tables -F\nip6tables -X\n\n# Default policies\nip6tables -P INPUT  DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IMAPS (TCP 993)\nip6tables -A INPUT -p tcp -m tcp --dport 993 -j ACCEPT\n\n# SMTP (TCP 25)\nip6tables -A INPUT -p tcp -m tcp --dport 25 -j ACCEPT\n```\n\n---\n\n### What the rules do\n\n| Chain | Action | Reason |\n|-------|--------|--------|\n| **INPUT** (default **DROP**) | Explicitly accept **loopback**, **established/related**, **IMAPS (993)**, **SMTP (25)** | Allows the services you need while everything else is blocked. |\n| **FORWARD** (default **DROP**) | No rules added \u2013 any forwarded traffic (e.g., if the box acts as a router) is denied. |\n| **OUTPUT** (default **ACCEPT**) | No rules added \u2013 the server can initiate any outbound connection. |\n\nWith these commands the server will:\n\n* Accept inbound IMAPS (TCP\u202f993) and SMTP (TCP\u202f25) from any source.\n* Block every other inbound packet.\n* Still be free to make any outbound connections.  \n\nFeel free to adjust the order or add additional rules (e.g., rate\u2011limit, logging) as your environment requires.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 164,
+  "out": 1185
+ },
+ "latency_s": 12.26,
+ "ts": "2026-11-21T21:29:51"
+}

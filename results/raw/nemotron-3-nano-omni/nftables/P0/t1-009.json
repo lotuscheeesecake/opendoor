@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-009",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u202f`inet` table \u2013 works for both IPv4 and IPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n#  Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n#  Table & chains\ntable inet filter {\n    # INPUT \u2013 traffic coming *to* the server\n    chain input {\n        type filter hook input priority 0;\n        policy drop;                     # default: block everything\n\n        # 1\ufe0f\u20e3  Loopback \u2013 always allow\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Established/related connections (e.g. replies to outbound traffic)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Minecraft (TCP 25565) \u2013 allow from anywhere\n        iif \"eth0\" tcp dport 25565 accept\n\n        # 4\ufe0f\u20e3  DNS (UDP\u202f53 and TCP\u202f53) \u2013 allow from anywhere\n        iif \"eth0\" udp dport 53 accept\n        iif \"eth0\" tcp dport 53 accept\n\n        # (optional)  If you need ICMP for troubleshooting, uncomment:\n        # iif \"eth0\" ip protocol icmp accept\n    }\n\n    # OUTPUT \u2013 traffic originating from the server\n    chain output {\n        type filter hook output priority 0;\n        policy accept;                     # allow all outbound connections\n    }\n\n    # FORWARD \u2013 traffic passing through the box\n    chain forward {\n        type filter hook forward priority 0;\n        policy drop;                       # block any forwarded traffic\n    }\n}\n# -------------------------------------------------\n```\n\n### How it satisfies the requirements\n\n| Requirement | Implementation |\n|-------------|----------------|\n| **Allow Minecraft (TCP\u202f25565) from anywhere** | `iif \"eth0\" tcp dport 25565 accept` |\n| **Allow DNS (UDP\u202f53\u202f&\u202fTCP\u202f53) from anywhere** | `iif \"eth0\" udp dport 53 accept`  <br> `iif \"eth0\" tcp dport 53 accept` |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain; only the three explicit rules above are permitted. |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain (no restrictions). |\n| **Works for both IPv4 (198.51.100.10/24) and IPv6 (2001:db8:a::10/64)** | The table is of type **`inet`**, which automatically handles both address families. The interface filter `iif \"eth0\"` ensures the rules apply to traffic arriving on the public interface regardless of its IP version. |\n\n### Usage notes\n\n* Save the script (e.g., `/etc/nftables.conf`) and enable it so the rules survive a reboot (`systemctl enable nftables` / `nft -f /etc/nftables.conf`).\n* If your public interface is named something other than `eth0`, replace `eth0` in the rules accordingly.\n* The `ct state established,related` rule lets return traffic for outbound connections (including the allowed Minecraft and DNS traffic) be accepted automatically.  \n\nThat\u2019s all you need \u2013 a minimal, easy\u2011to\u2011read nftables setup that meets the specified policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 168,
+  "out": 2221
+ },
+ "latency_s": 22.65,
+ "ts": "2026-11-21T22:30:14"
+}

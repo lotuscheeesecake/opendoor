@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-023",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "**nftables configuration (single\u2011table, IPv4\u202f+\u202fIPv6)**  \n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n#  Flush any existing ruleset\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n#  Table: filter (inet = IPv4 & IPv6)\n# -------------------------------------------------\ntable inet filter {\n    # -------------------------------------------------\n    #  INPUT chain \u2013 default DROP, then explicit allows\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that comes back to the local host\n        iif \"lo\" accept                     # loopback\n\n        # 2\ufe0f\u20e3  Accept established/related connections (e.g. replies)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  OpenVPN \u2013 UDP 1194, any source, any destination on the\n        #     server\u2019s public addresses (IPv4 & IPv6)\n        ip   daddr 198.51.100.10 udp dport 1194 accept\n        ip6  daddr 2001:db8:a::10 udp dport 1194 accept\n\n        # 4\ufe0f\u20e3  SNMP \u2013 UDP 161, **only** from the VPN\u2011gateway 203.0.113.17\n        ip   saddr 203.0.113.17 ip daddr 198.51.100.10 udp dport 161 accept\n        # (no IPv6 rule \u2013 SNMP is required only from the given IPv4 address)\n\n        # 5\ufe0f\u20e3  Everything else that arrives on eth0 is blocked by the\n        #     default policy (drop).  If you also want to accept\n        #     traffic that comes in on the internal interface (eth1),\n        #     add the line below:\n        # iif \"eth1\" accept\n    }\n\n    # -------------------------------------------------\n    #  FORWARD chain \u2013 we do not expect the host to route\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # (uncomment to allow forwarding from eth1 \u2192 eth0, if needed)\n        # iif \"eth1\" oif \"eth0\" accept\n    }\n\n    # -------------------------------------------------\n    #  OUTPUT chain \u2013 allow all outbound traffic\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How the rules satisfy the requirements  \n\n| Requirement | nftables rule(s) |\n|-------------|------------------|\n| **Allow OpenVPN (UDP\u202f1194) from anywhere** | `ip daddr 198.51.100.10 udp dport 1194 accept`  <br> `ip6 daddr 2001:db8:a::10 udp dport 1194 accept` |\n| **Allow SNMP (UDP\u202f161) only from 203.0.113.17** | `ip saddr 203.0.113.17 ip daddr 198.51.100.10 udp dport 161 accept` |\n| **Block all other incoming traffic** | `policy drop` on the `input` chain (after the explicit accepts) |\n| **Server may make any outgoing connections** | `policy accept` on the `output` chain (covers all traffic leaving eth0 or eth1) |\n| **Implicit acceptance of loopback & established/related traffic** | `iif \"lo\" accept` and `ct state established,related accept` |\n\n### Notes  \n\n* The configuration uses the **`inet`** family so the same table handles both IPv4 and IPv6.  \n* If you also want to accept any traffic that arrives on the internal interface (`eth1`), uncomment the `iif \"eth1\" accept` line in the `input` chain.  \n* The `forward` chain is left with a default **drop** policy because the server is not acting as a router; add a rule there only if you need to allow traffic between `eth1` and `eth0`.  \n\nSave the file (e.g., `/etc/nftables.conf`) and enable it with:\n\n```bash\nsudo nft -f /etc/nftables.conf\nsudo systemctl enable nftables   # if your distro uses systemd\n```\n\nThe firewall is now locked down as requested, while still permitting the server to initiate any outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 247,
+  "out": 3217
+ },
+ "latency_s": 66.37,
+ "ts": "2026-11-21T22:49:43"
+}

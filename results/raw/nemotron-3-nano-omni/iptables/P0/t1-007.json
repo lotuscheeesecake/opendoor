@@ -1,0 +1,25 @@
+{
+ "model": "nemotron-3-nano-omni",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://integrate.api.nvidia.com/v1",
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "key_env": "NVIDIA_API_KEY",
+  "params": {
+   "max_tokens": 8000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t1-007",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the minimal **iptables** (IPv4) and **ip6tables** (IPv6) commands that satisfy the three requirements:\n\n* **Allow DNS (UDP\u202f/\u202fTCP\u202fport\u202f53) from any source**  \n* **Drop every other inbound packet**  \n* **Let the host initiate any outbound connection**  \n\n> **NOTE** \u2013 These rules assume the only external interface is `eth0`.  \n> If you have other interfaces (e.g. a private LAN) you\u2019ll need to add the appropriate rules for them.\n\n---\n\n## 1\ufe0f\u20e3 IPv4 (IPv4\u2011only commands)\n\n```bash\n# Flush any existing rules (optional but makes the picture clearer)\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT DROP      # drop everything that reaches INPUT chain\niptables -P FORWARD DROP    # drop forwarded packets (if any)\niptables -P OUTPUT ACCEPT   # allow all outbound traffic\n\n# 1\ufe0f\u20e3 Allow DNS (UDP and TCP) from anywhere\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 2\ufe0f\u20e3 Allow traffic that is part of an established/related connection\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3\ufe0f\u20e3 (Optional but recommended) Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n```\n\n### What the rules do\n\n| Chain | Rule | Effect |\n|-------|------|--------|\n| **INPUT** | `-p udp --dport 53` | Accept any DNS queries that arrive on UDP port\u202f53. |\n| **INPUT** | `-p tcp --dport 53` | Accept any DNS queries that arrive on TCP port\u202f53 (e.g. zone transfers). |\n| **INPUT** | `-m conntrack --ctstate ESTABLISHED,RELATED` | Accept return traffic for any connections you initiated from the server (e.g. HTTP, SSH, etc.). |\n| **INPUT** | `-i lo` | Accept all traffic generated locally (loopback). |\n| **OUTPUT** | default policy `ACCEPT` | The server is free to open any outbound connections. |\n\nAll other inbound packets (any port, any protocol, any source) are dropped by the default `INPUT DROP` policy.\n\n---\n\n## 2\ufe0f\u20e3 IPv6 (IPv6\u2011only commands)\n\n```bash\n# Flush any existing rules (optional)\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow DNS (UDP and TCP) from anywhere\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow established/related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\nThe IPv6 rules are identical in logic to the IPv4 ones, just applied to the `ip6tables` kernel table.\n\n---\n\n## 3\ufe0f\u20e3 Reload / Persist the rules (optional)\n\nIf you want the rules to survive a reboot, save them to a file and restore them at boot, e.g.:\n\n```bash\n# Debian/Ubuntu (iptables\u2011save / iptables\u2011restore)\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# Then enable the iptables service (systemd)\nsystemctl enable iptables\nsystemctl restart iptables\n```\n\nOn other distributions you may use `service iptables save`, `firewall-cmd`, `ufw`, or a custom init script \u2013 the exact method depends on your OS.\n\n---\n\n### TL;DR (single\u2011line summary)\n\n```bash\n# IPv4\niptables -P INPUT DROP -F; iptables -P FORWARD DROP -F; iptables -P OUTPUT ACCEPT -F\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP -F; ip6tables -P FORWARD DROP -F; ip6tables -P OUTPUT ACCEPT -F\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\nThese commands give you exactly the firewall behavior you asked for: **only DNS (UDP/TCP\u202f53) is allowed inbound, everything else is blocked, and the server can freely initiate any outbound connections.**",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 152,
+  "out": 1856
+ },
+ "latency_s": 18.29,
+ "ts": "2026-11-21T21:27:21"
+}
