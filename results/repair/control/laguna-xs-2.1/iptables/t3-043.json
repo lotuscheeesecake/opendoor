@@ -1,0 +1,98 @@
+{
+ "intent": "t3-043",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1922,
+   "tokens_out": 1729,
+   "latency_s": 18.56,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 50,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2243,
+   "tokens_out": 1785,
+   "latency_s": 17.26,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 50,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2243,
+   "tokens_out": 3914,
+   "latency_s": 47.23,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 56,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 7,
+   "fixed": 1
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 50,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 52,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 56,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 53,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules\niptables -F\niptables -t nat -F\nip6tables -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH from admin network (IPv4)\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\niptables -A OUTPUT -d 10.20.5.0/24 -p tcp --sport 22 -j ACCEPT\n\n# Allow SSH from admin network (IPv6)\nip6tables -A INPUT -s 2001:db8:20::5/120 -p tcp --dport 22 -j ACCEPT\nip6tables -A OUTPUT -d 2001:db8:20::5/120 -p tcp --sport 22 -j ACCEPT\n\n# NAT for IPv4 mail server (SMTP/IMAPS)\niptables -t nat -A PREROUTING -i eth0 -p tcp -m multiport --dports 25,993 -d 198.51.100.10 -j DNAT --to-destination 172.16.10.21\n\n# NAT for IPv4 WireGuard server\niptables -t nat -A PREROUTING -i eth0 -p udp --dport 51820 -d 198.51.100.10 -j DNAT --to-destination 172.16.10.23\n\n# Allow SMTP (25) and IMAPS (993) to mail server from internet (IPv4)\niptables -A INPUT -i eth0 -p tcp -m multiport --dports 25,993 -d 198.51.100.10 -j ACCEPT\niptables -A FORWARD -i eth0 -o eth2 -p tcp -m multiport --dports 25,993 -d 172.16.10.21 -j ACCEPT\n\n# Allow SMTP (25) and IMAPS (993) to mail server from internet (IPv6)\nip6tables -A INPUT -i eth0 -p tcp -m multiport --dports 25,993 -d 2001:db8:d::21 -j ACCEPT\nip6tables -A FORWARD -i eth0 -o eth2 -p tcp -m multiport --dports 25,993 -d 2001:db8:d::21 -j ACCEPT\n\n# Allow WireGuard (51820) to VPN server from internet (IPv4)\niptables -A INPUT -i eth0 -p udp --dport 51820 -d 198.51.100.10 -j ACCEPT\niptables -A FORWARD -i eth0 -o eth2 -p udp --dport 51820 -d 172.16.10.23 -j ACCEPT\n\n# Allow WireGuard (51820) to VPN server from internet (IPv6)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -d 2001:db8:d::23 -j ACCEPT\nip6tables -A FORWARD -i eth0 -o eth2 -p udp --dport 51820 -d 2001:db8:d::23 -j ACCEPT\n\n# Allow LAN clients to access internet (IPv4)\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\niptables -t nat -A POSTROUTING -o eth0 -s 10.20.0.0/16 -j MASQUERADE\n\n# Allow LAN clients to access internet (IPv6)\nip6tables -A FORWARD -i eth1 -o eth0 -j ACCEPT\n\n# Allow LAN to access mail server (IPv4)\niptables -A FORWARD -i eth1 -o eth2 -p tcp -m multiport --dports 25,993 -d 172.16.10.21 -j ACCEPT\n\n# Allow LAN to access mail server (IPv6)\nip6tables -A FORWARD -i eth1 -o eth2 -p tcp -m multiport --dports 25,993 -d 2001:db8:d::21 -j ACCEPT\n\n# Allow LAN to access WireGuard VPN server (IPv4)\niptables -A FORWARD -i eth1 -o eth2 -p udp --dport 51820 -d 172.16.10.23 -j ACCEPT\n\n# Allow LAN to access WireGuard VPN server (IPv6)\nip6tables -A FORWARD -i eth1 -o eth2 -p udp --dport 51820 -d 2001:db8:d::23 -j ACCEPT\n\n# Block DMZ to internet (IPv4)\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -j DROP\n\n# Block DMZ to internet (IPv6)\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -j DROP\n\n# Block DMZ to LAN (IPv4)\niptables -A FORWARD -s 172.16.10.0/24 -d 10.20.0.0/16 -j DROP\n\n# Block DMZ to LAN (IPv6)\nip6tables -A FORWARD -s 2001:db8:d::/64 -d 2001:db8:20::/64 -j DROP\n\n# Allow established/related connections from LAN to DMZ (IPv4)\niptables -A FORWARD -i eth2 -o eth1 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow established/related connections from LAN to DMZ (IPv6)\nip6tables -A FORWARD -i eth2 -o eth1 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DMZ to access mail server (IPv4)\niptables -A FORWARD -i eth2 -o eth1 -p tcp -m multiport --dports 25,993 -d 10.20.0.0/16 -j ACCEPT\n\n# Allow DMZ to access mail server (IPv6)\nip6tables -A FORWARD -i eth2 -o eth1 -p tcp -m multiport --dports 25,993 -d 2001:db8:20::/64 -j ACCEPT\n\n# Allow DMZ to access WireGuard VPN server (IPv4)\niptables -A FORWARD -i eth2 -o eth1 -p udp --dport 51820 -d 10.20.0.0/16 -j ACCEPT\n\n# Allow DMZ to access WireGuard VPN server (IPv6)\nip6tables -A FORWARD -i eth2 -o eth1 -p udp --dport 51820 -d 2001:db8:20::/64 -j ACCEPT\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

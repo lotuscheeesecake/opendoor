@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-045",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Security Principles Applied:\n1.  **Default Deny**: The `input` chain policy is set to `drop`.\n2.  **Stateful Inspection**: We use `ct state` to allow established/related connections and drop invalid ones. This is critical for performance and security.\n3.  **Loopback**: Explicitly allow loopback traffic (required for local services).\n4.  **ICMP**: Allow only `echo-request` (ping) and `echo-reply` (ping response). We do **not** allow all ICMP types (like redirects or router solicitations) to prevent potential attacks.\n5.  **Specific Ports**: Only UDP 1194 (OpenVPN) and TCP/UDP 53 (DNS) are allowed from anywhere.\n6.  **IPv6**: Rules are applied to both IPv4 and IPv6 families.\n7.  **Outgoing Traffic**: The `output` chain policy is `accept` (as requested: \"may make any outgoing connections\").\n\n---\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # Chain for incoming traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow loopback traffic\n        iif \"lo\" accept\n\n        # 2. Drop invalid packets (security best practice)\n        ct state invalid drop\n\n        # 3. Allow established and related connections (stateful)\n        ct state established,related accept\n\n        # 4. Allow new connections to specific services\n\n        # Allow OpenVPN (UDP 1194)\n        udp dport 1194 ct state new accept\n\n        # Allow DNS (TCP and UDP port 53)\n        tcp dport 53 ct state new accept\n        udp dport 53 ct state new accept\n\n        # 5. Allow ICMP (ping)\n        # Only allow echo-request (ping) and echo-reply (ping response)\n        icmp type { echo-request, echo-reply } accept\n        icmpv6 type { echo-request, echo-reply } accept\n\n        # 6. Drop everything else (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    # Chain for outgoing traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing traffic as per requirement\n        # No specific rules needed since policy is accept\n    }\n\n    # Chain for forwarded traffic (if server is not a router, this can be dropped)\n    # Since this is a server, not a router, we drop all forwarded traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Apply the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  To make it persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    systemctl enable nftables\n    ```\n\n### Verification\n\nAfter applying, you can verify the rules with:\n```bash\nnft list ruleset\n```\n\n### Notes:\n- **IPv6**: The rules for ICMPv6 and the port-based rules apply to both IPv4 and IPv6 because we used the `inet` family. The `icmpv6` type specification ensures that IPv6 ping is handled correctly.\n- **DNS**: Both TCP and UDP port 53 are allowed, as DNS can use either protocol (UDP for standard queries, TCP for large responses or zone transfers).\n- **OpenVPN**: Only UDP 1194 is allowed. If you use OpenVPN over TCP, you would need to add `tcp dport 1194 ct state new accept`.\n- **Forwarding**: The `forward` chain is set to `drop` because this is a server, not a router. If you need to forward traffic (e.g., for a DMZ), you would need to modify this chain.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 195,
+  "out": 956
+ },
+ "latency_s": 197.96,
+ "ts": "2026-11-22T14:34:53"
+}

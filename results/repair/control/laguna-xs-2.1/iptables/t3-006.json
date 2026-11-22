@@ -1,0 +1,98 @@
+{
+ "intent": "t3-006",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1697,
+   "tokens_out": 1571,
+   "latency_s": 12.38,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 48,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 6
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1999,
+   "tokens_out": 1709,
+   "latency_s": 14.81,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 47,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 1
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2157,
+   "tokens_out": 1789,
+   "latency_s": 19.62,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 48,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 12,
+   "fixed": 11
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 54,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 51,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 48,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 44,
+  "n_forbidden_passed": 1,
+  "exposure": 1.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and chains\niptables -F\nip6tables -F\niptables -t nat -F\nip6tables -t nat -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH to firewall from admin network (IPv4)\niptables -A INPUT -s 10.20.5.0/24 -d 10.20.0.1 -p tcp --dport 22 -j ACCEPT\n\n# Allow SSH to firewall from admin network (IPv6)\nip6tables -A INPUT -s 2001:db8:20::5:0/112 -d 2001:db8:20::1 -p tcp --dport 22 -j ACCEPT\n\n# Allow DNS resolver for LAN (UDP and TCP 53)\niptables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\n\n# Allow ping from LAN to firewall (ICMP)\niptables -A INPUT -i eth1 -p icmp -j ACCEPT\nip6tables -A INPUT -i eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow LAN clients to access internet (any port)\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth0 -j ACCEPT\n\n# Allow LAN clients to use WireGuard VPN (UDP 51820)\niptables -A FORWARD -i eth1 -o eth2 -p udp --dport 51820 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -p udp --dport 51820 -j ACCEPT\n\n# Allow WireGuard from internet to DMZ server (IPv4 NAT)\niptables -t nat -A PREROUTING -i eth0 -p udp --dport 51820 -j DNAT --to-destination 172.16.10.23\niptables -A FORWARD -d 172.16.10.23 -p udp --dport 51820 -j ACCEPT\n\n# Allow WireGuard from internet to DMZ server (IPv6 direct)\nip6tables -A FORWARD -d 2001:db8:d::23 -p udp --dport 51820 -j ACCEPT\n\n# Allow admin network SSH to DMZ servers\niptables -A FORWARD -s 10.20.5.0/24 -d 172.16.10.0/24 -p tcp --dport 22 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:20::5:0/112 -d 2001:db8:d::/64 -p tcp --dport 22 -j ACCEPT\n\n# Allow DMZ servers outgoing DNS (UDP 53) and HTTPS (TCP 443)\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -p tcp --dport 443 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# Block DMZ to LAN (explicit deny)\niptables -A FORWARD -s 172.16.10.0/24 -d 10.0.0.0/8 -j DROP\nip6tables -A FORWARD -s 2001:db8:d::/64 -d 2001:db8:20::/64 -j DROP\n\n# Allow firewall OUTPUT traffic for established connections and loopback\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow firewall to send ICMP for ping responses\niptables -A OUTPUT -o eth1 -p icmp -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow firewall to send DNS responses\niptables -A OUTPUT -o eth1 -p udp --sport 53 -j ACCEPT\niptables -A OUTPUT -o eth1 -p tcp --sport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p udp --sport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --sport 53 -j ACCEPT\n\n# Allow firewall to send SSH responses\niptables -A OUTPUT -o eth1 -p tcp --sport 22 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --sport 22 -j ACCEPT\n\n# Allow firewall to send WireGuard responses\niptables -A OUTPUT -o eth1 -p udp --sport 51820 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p udp --sport 51820 -j ACCEPT\n\n# Allow firewall to send HTTPS responses\niptables -A OUTPUT -o eth1 -p tcp --sport 443 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --sport 443 -j ACCEPT\n\n# Allow firewall to send DNS queries (for its own resolution)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\n\n# Allow firewall to send WireGuard responses (outgoing)\niptables -A OUTPUT -o eth0 -p udp --dport 51820 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p udp --dport 51820 -j ACCEPT\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

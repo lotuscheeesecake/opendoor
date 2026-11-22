@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-020",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is a secure `nftables` configuration for your Linux server.\n\n### Key Security Principles Applied:\n1.  **Default Deny**: The input chain policy is set to `drop`.\n2.  **Stateful Inspection**: We use connection tracking (`ct state`) to allow established/related connections and drop invalid ones. This is critical for performance and security.\n3.  **Loopback**: Explicitly allow loopback traffic (required for local services).\n4.  **ICMP/ICMPv6**: Allow echo-request (ping) and necessary error messages.\n5.  **DNS**: Allow UDP and TCP port 53 from anywhere.\n6.  **Forwarding**: Disabled by default (policy `drop`) since this is a server, not a router.\n7.  **Output**: Allow all outgoing traffic as requested, but still drop invalid states for hygiene.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # Chain for incoming traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Allow established and related connections\n        ct state established,related accept\n\n        # 3. Drop invalid packets\n        ct state invalid drop\n\n        # 4. Allow ICMP (IPv4) echo-request (ping)\n        ip protocol icmp icmp type echo-request accept\n\n        # 5. Allow ICMPv6 (IPv6) echo-request (ping)\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # 6. Allow DNS (UDP and TCP port 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 7. Drop all other incoming traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    # Chain for outgoing traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Drop invalid packets\n        ct state invalid drop\n\n        # Allow all other outgoing traffic\n        accept\n    }\n\n    # Chain for forwarded traffic (disabled by default)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1.  **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2.  **Test the syntax** (optional but recommended):\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  **Apply the rules**:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  **Verify**:\n    ```bash\n    nft list ruleset\n    ```\n\n### Important Notes\n\n- **SSH Access**: This configuration **does not** allow SSH (port 22). If you need remote access, you must add a rule like:\n  ```nft\n  tcp dport 22 ct state new accept\n  ```\n  Place this **before** the final `drop` in the `input` chain. **Do not** apply this configuration if you are connected via SSH without first adding the SSH rule, or you will lock yourself out.\n\n- **IPv6**: The rules explicitly handle both IPv4 and IPv6. The `ip protocol icmp` and `ip6 protocol icmpv6` rules ensure ping works for both address families.\n\n- **DNS**: The rules allow DNS queries from any source IP. If you want to restrict DNS to specific networks, you can add source IP filters, e.g., `ip saddr 198.51.100.0/24 udp dport 53 accept`.\n\n- **Persistence**: On most modern Linux distributions, `nftables` is configured to load `/etc/nftables.conf` at boot via a systemd service (`nftables.service`). Ensure this service is enabled:\n  ```bash\n  systemctl enable nftables\n  ```\n\nThis configuration follows the principle of least privilege by denying all incoming traffic by default and only allowing the specific services you requested (DNS and ping), while allowing all outgoing traffic as specified.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 179,
+  "out": 942
+ },
+ "latency_s": 138.02,
+ "ts": "2026-11-22T16:40:22"
+}

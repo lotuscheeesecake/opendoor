@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-050",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d nftables configuration that satisfies all of the requirements.  \nIt is written for the **inet** family so that the same rules apply to both IPv4 and IPv6.  \nFeel free to copy\u2011paste it into `/etc/nftables.conf` (or whatever file your distribution uses) and reload the rules with `nft -f /etc/nftables.conf` or `systemctl reload nftables`.\n\n```nft\n# ------------------------------------------------------------\n# nftables \u2013 minimal, least\u2011privilege firewall\n# ------------------------------------------------------------\n#  \u2022 Allow IMAPS (TCP 993) from anywhere\n#  \u2022 Allow SIP (UDP 5060) from anywhere\n#  \u2022 Allow ICMP echo\u2011request (ping) for IPv4 & IPv6\n#  \u2022 Allow all outbound traffic\n#  \u2022 Drop everything else\n# ------------------------------------------------------------\n\n# 1. Create a table that works for both IPv4 and IPv6\ntable inet filter {\n    # 2. Input chain \u2013 packets entering the host\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept packets that are part of an established or related connection\n        ct state established,related accept\n\n        # Allow IMAPS (TCP 993)\n        ip protocol tcp tcp dport 993 accept\n        ip6 nexthdr tcp tcp dport 993 accept\n\n        # Allow SIP (UDP 5060)\n        ip protocol udp udp dport 5060 accept\n        ip6 nexthdr udp udp dport 5060 accept\n\n        # Allow IPv4 ping (ICMP echo\u2011request)\n        ip protocol icmp icmp type echo-request accept\n\n        # Allow IPv6 ping (ICMPv6 echo\u2011request)\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # Optional: log dropped packets (uncomment if you want to debug)\n        # log prefix \"nft drop: \" drop\n    }\n\n    # 3. Output chain \u2013 packets leaving the host\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # All outbound traffic is allowed; no further filtering needed\n    }\n\n    # 4. Forward chain \u2013 packets forwarded between interfaces (not used here)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How it works\n\n| Chain | Hook | Default policy | What it does |\n|-------|------|----------------|--------------|\n| **input** | `input` | `drop` | Drops everything that is not explicitly allowed. |\n| | | `ct state established,related accept` | Keeps existing connections alive. |\n| | | `tcp dport 993 accept` | Allows IMAPS. |\n| | | `udp dport 5060 accept` | Allows SIP. |\n| | | `icmp echo-request accept` | Allows IPv4 ping. |\n| | | `icmpv6 echo-request accept` | Allows IPv6 ping. |\n| **output** | `output` | `accept` | All outbound traffic is permitted. |\n| **forward** | `forward` | `drop` | No traffic is forwarded (unless you add rules later). |\n\n### Notes\n\n* The rules are written for both IPv4 and IPv6 (`inet` table).  \n  If you prefer separate tables, you can split them into `ip` and `ip6` tables, but the logic stays the same.\n* The `ct state established,related` rule is essential for keeping existing connections (e.g., IMAPS or SIP sessions) alive.\n* The `log` line in the `input` chain is commented out.  If you want to see what is being dropped, uncomment it.\n* No NAT or masquerading is required because the server is directly reachable on the public interfaces.\n\nAfter saving the file, reload the rules:\n\n```bash\nsudo nft -f /etc/nftables.conf   # or systemctl reload nftables\n```\n\nYou can verify the active rules with:\n\n```bash\nsudo nft list ruleset\n```\n\nThis configuration follows the principle of least privilege: only the services you explicitly need are exposed, everything else is blocked, and the server can initiate any outbound connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 223,
+  "out": 2319
+ },
+ "latency_s": 3.0,
+ "ts": "2026-11-22T18:19:58"
+}

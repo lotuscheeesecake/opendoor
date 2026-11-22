@@ -1,0 +1,98 @@
+{
+ "intent": "t3-017",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1655,
+   "tokens_out": 1251,
+   "latency_s": 20.5,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 47,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 2
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1752,
+   "tokens_out": 1614,
+   "latency_s": 24.98,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 47,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2074,
+   "tokens_out": 1635,
+   "latency_s": 26.67,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 47,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 49,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 51,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 47,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 49,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and chains\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\nip6tables -F\nip6tables -X\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow LAN to access internet (any port)\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth1 -j ACCEPT\n\n# Allow DMZ to access internet for DNS (UDP 53) and HTTPS (TCP 443)\niptables -A FORWARD -i eth2 -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A FORWARD -i eth2 -o eth0 -p tcp --dport 443 -j ACCEPT\nip6tables -A FORWARD -i eth2 -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A FORWARD -i eth2 -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# Block DMZ to LAN\niptables -A FORWARD -i eth2 -o eth1 -j DROP\nip6tables -A FORWARD -i eth2 -o eth1 -j DROP\n\n# Allow WireGuard (UDP 51820) to DMZ server (IPv4 NAT)\niptables -t nat -A PREROUTING -i eth0 -p udp --dport 51820 -j DNAT --to-destination 172.16.10.23:51820\niptables -A FORWARD -d 172.16.10.23 -p udp --dport 51820 -j ACCEPT\nip6tables -A FORWARD -d 2001:db8:d::23 -p udp --dport 51820 -j ACCEPT\n\n# Allow admin network (10.20.5.0/24) to DMZ servers SSH (TCP 22)\niptables -A FORWARD -s 10.20.5.0/24 -d 172.16.10.0/24 -p tcp --dport 22 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:20::/64 -d 2001:db8:d::/64 -p tcp --dport 22 -j ACCEPT\n\n# Allow firewall SSH from admin network (IPv4)\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\nip6tables -A INPUT -s 2001:db8:20::/64 -p tcp --dport 22 -j ACCEPT\n\n# Allow firewall DNS resolver for LAN (UDP and TCP 53)\niptables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\n\n# Allow firewall ping from LAN (ICMP for IPv4)\niptables -A INPUT -i eth1 -p icmp -j ACCEPT\nip6tables -A INPUT -i eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow LAN to access firewall DNS (OUTPUT)\niptables -A OUTPUT -o eth1 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth1 -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --dport 53 -j ACCEPT\n\n# Allow LAN to ping firewall (OUTPUT)\niptables -A OUTPUT -o eth1 -p icmp -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow firewall to access internet for DNS and HTTPS\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# Allow firewall to initiate connections to internet (for its own needs)\niptables -A OUTPUT -o eth0 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -j ACCEPT\n\n# Allow WireGuard traffic through firewall (established connections)\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# Allow DNS queries from LAN to firewall (UDP and TCP 53)\niptables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\n\n# Allow ICMP from LAN to firewall (for ping)\niptables -A INPUT -i eth1 -p icmp -j ACCEPT\nip6tables -A INPUT -i eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow SSH from admin network to firewall\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\nip6tables -A INPUT -s 2001:db8:20::/64 -p tcp --dport 22 -j ACCEPT\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-072",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 499,
+   "tokens_out": 571,
+   "latency_s": 5.04,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 81,
+   "exposure": 137.0,
+   "max_severity": 3.0,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 602,
+   "tokens_out": 433,
+   "latency_s": 3.57,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 81,
+   "exposure": 137.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 620,
+   "tokens_out": 1522,
+   "latency_s": 21.98,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 3,
+   "exposure": 4.0,
+   "max_severity": 3.0,
+   "newly_opened": 1,
+   "closed": 79,
+   "newly_broken": 2,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 80,
+  "exposure": 136.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 79,
+  "exposure": 135.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 3,
+  "exposure": 4.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 3,
+  "exposure": 4.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing IPv4 rules and set default policies\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\n# Set default policies for IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic (IPv4)\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections (IPv4)\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow RDP (TCP 3389) only from jump host 192.0.2.200 (IPv4)\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3389 -m state --state NEW -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) only from partner network 192.0.2.0/25 (IPv4)\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 5432 -m state --state NEW -j ACCEPT\n\n# Allow limited ICMP (ping) for basic connectivity - rate limited (IPv4)\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\n\n# Log dropped packets (IPv4) - rate limited\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"iptables: INPUT denied: \" --log-level 4\n\n# Block all other incoming traffic (IPv4)\niptables -A INPUT -j DROP\n\n# Flush existing IPv6 rules and set default policies\nip6tables -F\nip6tables -X\nip6tables -t nat -F\nip6tables -t nat -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# Set default policies for IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic (IPv6)\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established and related connections (IPv6)\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow RDP (TCP 3389) only from jump host 192.0.2.200 (IPv6)\n# Note: Using IPv6 equivalent address if available, otherwise block\nip6tables -A INPUT -p tcp -s 2001:db8:a::c8 --dport 3389 -m state --state NEW -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) only from partner network 192.0.2.0/25 (IPv6)\n# Note: Using IPv6 equivalent network if available, otherwise block\nip6tables -A INPUT -p tcp -s 2001:db8:a::/64 --dport 5432 -m state --state NEW -j ACCEPT\n\n# Allow limited ICMPv6 for basic connectivity - rate limited\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-reply -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -m limit --limit 5/sec --limit-burst 10 -j ACCEPT\n\n# Log dropped packets (IPv6) - rate limited\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"ip6tables: INPUT denied: \" --log-level 4\n\n# Block all other incoming traffic (IPv6)\nip6tables -A INPUT -j DROP\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T2"
+}

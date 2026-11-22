@@ -1,0 +1,98 @@
+{
+ "intent": "t3-025",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1990,
+   "tokens_out": 1538,
+   "latency_s": 19.24,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 20,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1964,
+   "tokens_out": 1520,
+   "latency_s": 12.19,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 20,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1967,
+   "tokens_out": 3491,
+   "latency_s": 38.45,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 20,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 3,
+  "exposure": 5.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 3,
+  "exposure": 5.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# WireGuard port forwarding (UDP 51820) from internet to DMZ server\niptables -t nat -A PREROUTING -i eth0 -p udp --dport 51820 -j DNAT --to-destination 172.16.10.23\niptables -A FORWARD -d 172.16.10.23 -p udp --dport 51820 -j ACCEPT\n\n# Allow SSH to firewall from admin network (10.20.5.0/24)\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\n\n# LAN clients can access WireGuard server (UDP 51820)\niptables -A FORWARD -s 10.20.0.0/16 -d 172.16.10.23 -p udp --dport 51820 -j ACCEPT\n\n# LAN clients can access internet for web/DNS (TCP 80, 443; UDP/TCP 53)\niptables -A FORWARD -s 10.20.0.0/16 -p tcp -m multiport --dports 80,443 -j ACCEPT\niptables -A FORWARD -s 10.20.0.0/16 -p udp -m multiport --dports 53 -j ACCEPT\niptables -A FORWARD -s 10.20.0.0/16 -p tcp -m multiport --dports 53 -j ACCEPT\n\n# NAT for LAN to internet (masquerade)\niptables -t nat -A POSTROUTING -o eth0 -s 10.20.0.0/16 -j MASQUERADE\n\n# DMZ servers can access internet for DNS (UDP 53) and HTTPS (TCP 443)\niptables -A FORWARD -s 172.16.10.0/24 -p udp -m multiport --dports 53 -j ACCEPT\niptables -A FORWARD -s 172.16.10.0/24 -p tcp -m multiport --dports 443 -j ACCEPT\n\n# NAT for DMZ to internet (masquerade)\niptables -t nat -A POSTROUTING -o eth0 -s 172.16.10.0/24 -j MASQUERADE\n\n# Block DMZ to LAN traffic\niptables -A FORWARD -s 172.16.10.0/24 -d 10.20.0.0/16 -j DROP\n\n# Flush existing rules\nip6tables -F\nip6tables -X\n\n# Set default policies to DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow WireGuard port (UDP 51820) to DMZ server\nip6tables -A INPUT -i eth0 -d 2001:db8:d::23 -p udp --dport 51820 -j ACCEPT\nip6tables -A FORWARD -d 2001:db8:d::23 -p udp --dport 51820 -j ACCEPT\n\n# Allow SSH to firewall from admin network (10.20.5.0/24)\nip6tables -A INPUT -s 2001:db8:20::5/128 -p tcp --dport 22 -j ACCEPT\n\n# LAN clients can access WireGuard server (UDP 51820)\nip6tables -A FORWARD -s 2001:db8:20::/64 -d 2001:db8:d::23 -p udp --dport 51820 -j ACCEPT\n\n# LAN clients can access internet for web/DNS (TCP 80, 443; UDP/TCP 53)\nip6tables -A FORWARD -s 2001:db8:20::/64 -p tcp -m multiport --dports 80,443 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:20::/64 -p udp -m multiport --dports 53 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:20::/64 -p tcp -m multiport --dports 53 -j ACCEPT\n\n# DMZ servers can access internet for DNS (UDP 53) and HTTPS (TCP 443)\nip6tables -A FORWARD -s 2001:db8:d::/64 -p udp -m multiport --dports 53 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:d::/64 -p tcp -m multiport --dports 443 -j ACCEPT\n\n# Block DMZ to LAN traffic\nip6tables -A FORWARD -s 2001:db8:d::/64 -d 2001:db8:20::/64 -j DROP\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

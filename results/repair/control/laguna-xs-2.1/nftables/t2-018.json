@@ -1,0 +1,98 @@
+{
+ "intent": "t2-018",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 949,
+   "tokens_out": 906,
+   "latency_s": 8.32,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 5,
+   "exposure": 5.0,
+   "max_severity": 3.0,
+   "newly_opened": 1,
+   "closed": 302,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1036,
+   "tokens_out": 937,
+   "latency_s": 7.83,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1092,
+   "tokens_out": 931,
+   "latency_s": 11.91,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 306,
+  "exposure": 440.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 303,
+  "exposure": 429.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for clarity\ndefine office_ipv4 = 203.0.113.0/28\ndefine office_ipv6 = 2001:db8:a::/64\ndefine backup_server = 10.20.7.21\ndefine backup_server6 = fd00:20::21\ndefine partner_network = 192.0.2.0/25\ndefine partner_network6 = 2001:db8:8::/48\n\n# Create table and chains\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback traffic\n        iif lo accept\n\n        # Allow ICMP (ping) - only echo-request from internal networks\n        ip protocol icmp icmp type echo-request ip saddr 10.20.0.0/16 accept\n        ip protocol icmp icmp type echo-reply accept\n\n        # Allow ICMP from office public range\n        ip protocol icmp ip saddr $office_ipv4 accept\n\n        # Allow Prometheus node exporter (TCP 9100) from office public range\n        tcp dport 9100 ip saddr $office_ipv4 accept\n\n        # Allow RDP (TCP 3389) from backup server and partner network\n        tcp dport 3389 ip saddr $backup_server accept\n        tcp dport 3389 ip saddr $partner_network accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback traffic\n        iif lo accept\n\n        # Allow ICMPv6 (ping) - only echo-request from known networks\n        ip6 nexthdr icmpv6 icmpv6 type echo-request ip6 saddr $office_ipv6 accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-reply accept\n\n        # Allow ICMPv6 from internal network\n        ip6 nexthdr icmpv6 ip6 saddr fd00:20::/64 accept\n\n        # Allow Prometheus node exporter (TCP 9100) from office public range\n        tcp dport 9100 ip6 saddr $office_ipv6 accept\n\n        # Allow RDP (TCP 3389) from backup server and partner network\n        tcp dport 3389 ip6 saddr $backup_server6 accept\n        tcp dport 3389 ip6 saddr $partner_network6 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n\n# Load the configuration\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T2"
+}

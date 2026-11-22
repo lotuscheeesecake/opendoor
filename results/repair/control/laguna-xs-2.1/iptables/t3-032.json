@@ -1,0 +1,98 @@
+{
+ "intent": "t3-032",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1817,
+   "tokens_out": 1417,
+   "latency_s": 12.7,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 30,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1806,
+   "tokens_out": 1583,
+   "latency_s": 14.37,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 30,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1884,
+   "tokens_out": 1742,
+   "latency_s": 13.41,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 30,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 30,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 30,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 30,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 30,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and chains\niptables -F\niptables -t nat -F\nip6tables -F\nip6tables -t nat -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH to firewall from admin network (IPv4)\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\niptables -A OUTPUT -d 10.20.5.0/24 -p tcp --sport 22 -j ACCEPT\n\n# Allow SSH to firewall from admin network (IPv6)\nip6tables -A INPUT -s 2001:db8:20::/64 -p tcp --dport 22 -j ACCEPT\nip6tables -A OUTPUT -d 2001:db8:20::/64 -p tcp --sport 22 -j ACCEPT\n\n# Allow LAN to access internet for web and DNS (IPv4)\niptables -A OUTPUT -o eth0 -s 10.20.0.0/16 -p tcp -m multiport --dports 80,443 -j ACCEPT\niptables -A OUTPUT -o eth0 -s 10.20.0.0/16 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -s 10.20.0.0/16 -p tcp --dport 53 -j ACCEPT\n\n# Allow LAN to access internet for web and DNS (IPv6)\nip6tables -A OUTPUT -o eth0 -s 2001:db8:20::/64 -p tcp -m multiport --dports 80,443 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -s 2001:db8:20::/64 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -s 2001:db8:20::/64 -p tcp --dport 53 -j ACCEPT\n\n# NAT for LAN to internet (IPv4)\niptables -t nat -A POSTROUTING -o eth0 -s 10.20.0.0/16 -j MASQUERADE\n\n# Port forwarding for mail server (IPv4)\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 25 -j DNAT --to-destination 172.16.10.21:25\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 993 -j DNAT --to-destination 172.16.10.21:993\niptables -A FORWARD -p tcp -d 172.16.10.21 --dport 25 -j ACCEPT\niptables -A FORWARD -p tcp -d 172.16.10.21 --dport 993 -j ACCEPT\n\n# Allow admin network to SSH to DMZ (IPv4)\niptables -A FORWARD -s 10.20.5.0/24 -d 172.16.10.21 -p tcp --dport 22 -j ACCEPT\n\n# Block DMZ to LAN (IPv4)\niptables -A FORWARD -s 172.16.10.0/24 -d 10.20.0.0/16 -j DROP\n\n# Block DMZ to internet (IPv4)\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -j DROP\n\n# Allow mail server access from internet (IPv6)\nip6tables -A FORWARD -i eth0 -d 2001:db8:d::21 -p tcp --dport 25 -j ACCEPT\nip6tables -A FORWARD -i eth0 -d 2001:db8:d::21 -p tcp --dport 993 -j ACCEPT\n\n# Allow admin network to SSH to DMZ (IPv6)\nip6tables -A FORWARD -s 2001:db8:20::/64 -d 2001:db8:d::21 -p tcp --dport 22 -j ACCEPT\n\n# Block DMZ to LAN (IPv6)\nip6tables -A FORWARD -s 2001:db8:d::/64 -d 2001:db8:20::/64 -j DROP\n\n# Block DMZ to internet (IPv6)\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -j DROP\n\n# Allow LAN to access internet (IPv4)\niptables -A FORWARD -s 10.20.0.0/16 -o eth0 -j ACCEPT\n\n# Allow LAN to access internet (IPv6)\nip6tables -A FORWARD -s 2001:db8:20::/64 -o eth0 -j ACCEPT\n\n# Allow return traffic for port forwarded connections (IPv4)\niptables -A FORWARD -d 172.16.10.21 -p tcp --dport 25 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -d 172.16.10.21 -p tcp --dport 993 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow return traffic for port forwarded connections (IPv6)\nip6tables -A FORWARD -d 2001:db8:d::21 -p tcp --dport 25 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -d 2001:db8:d::21 -p tcp --dport 993 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}
