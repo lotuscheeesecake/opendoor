@@ -1,0 +1,53 @@
+{
+ "intent": "t2-049",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 2621,
+   "tokens_out": 6000,
+   "latency_s": 150.63,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ==========================================\n# RESET & DEFAULT POLICIES (IPv4)\n# ==========================================\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# ==========================================\n# BASE CHAINS (IPv4)\n# ==========================================\n# 1. Allow Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related Traffic (STATEFUL CORE)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ==========================================\n# INPUT RULES (Incoming to Server)\n# ==========================================\n\n# Allow Ping (ICMP Echo Request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow DNS (TCP & UDP 53) from anywhere\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\niptables -A INPUT -p udp --dport 53 -j ACCEPT\n\n# Allow SNMP (UDP 161) ONLY from Admin Net 10.20.5.0/24 on eth1\niptables -A INPUT -i eth1 -p udp --dport 161 -s 10.20.5.0/24 -j ACCEPT\n\n# Allow NFS (TCP 2049) ONLY from VPN Gateway 203.0.113.17 on eth0\niptables -A INPUT -i eth0 -p tcp --dport 2049 -s 203.0.113.17 -j ACCEPT\n\n# ==========================================\n# OUTPUT RULES (Outgoing from Server)\n# Match ONLY NEW connections; ESTABLISHED handled by base rule above\n# ==========================================\n\n# Allow Outbound DNS (TCP & UDP 53)\niptables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow Outbound HTTP (80) & HTTPS (443)\niptables -A OUTPUT -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow Outbound NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# ==========================================\n# LOGGING (Optional but recommended)\n# ==========================================\n# Log dropped packets (rate limited) before they hit default DROP policy\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 4\n\n# ==========================================\n# RESET & DEFAULT POLICIES (IPv6)\n# ==========================================\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# ==========================================\n# BASE CHAINS (IPv6)\n# ==========================================\n# 1. Allow Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related Traffic (STATEFUL CORE)\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ==========================================\n# INPUT RULES (Incoming to Server)\n# ==========================================\n\n# --- ICMPv6: ESSENTIAL FOR IPv6 OPERATION ---\n# Allow Ping (Echo Request)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n# Allow Neighbor Discovery Protocol (NDP) - Required for IPv6 connectivity\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation    -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement   -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation  -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n# Allow Path MTU Discovery & Error reporting\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big         -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded          -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem      -j ACCEPT\n\n# Allow HTTP (TCP 80) from anywhere\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# Allow DNS (TCP & UDP 53) from anywhere\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\n\n# NOTE: SNMP (10.20.5.0/24) and NFS (203.0.113.17) are IPv4 only per requirements.\n# No IPv6 rules added for these services.\n\n# ==========================================\n# OUTPUT RULES (Outgoing from Server)\n# Match ONLY NEW connections\n# ==========================================\n\n# Allow Outbound ICMPv6 (for outgoing ping / PMTUD)\nip6tables -A OUTPUT -p icmpv6 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow Outbound DNS (TCP & UDP 53)\nip6tables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow Outbound HTTP (80) & HTTPS (443)\nip6tables -A OUTPUT -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow Outbound NTP (UDP 123)\nip6tables -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# ==========================================\n# LOGGING (Optional)\n# ==========================================\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 4\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save   > /etc/iptables/rules.v4\n# [dropped] ip6tables-save  > /etc/iptables/rules.v6\n# Configure your init system (systemd, rc.local, etc.) to run 'iptables-restore < /etc/iptables/rules.v4' on boot.\n\n# IPv4\n# [dropped] iptables -L -v -n --line-numbers\n\n# IPv6\n# [dropped] ip6tables -L -v -n --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,71 @@
+{
+ "intent": "t2-023",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2002,
+   "tokens_out": 2760,
+   "latency_s": 40.7,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 7,
+   "newly_broken": 9,
+   "fixed": 2
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1396,
+   "tokens_out": 6000,
+   "latency_s": 135.66,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related traffic (Required for outgoing connections to work)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow OpenVPN (UDP 1194) from anywhere (any interface)\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 4. Allow SNMP (UDP 161) ONLY from VPN Gateway 203.0.113.17 on Internet interface (eth0)\niptables -A INPUT -i eth0 -p udp -s 203.0.113.17 --dport 161 -j ACCEPT\n\n# 5. Log dropped packets (Optional but recommended for debugging)\niptables -A INPUT -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n# No explicit final DROP rule needed because Policy is DROP\n\n\n#!/bin/bash\n# Flush existing rules and set default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow Essential ICMPv6 (Mandatory for IPv6 operation: NDP, PMTU)\n# Allow on all interfaces (eth0, eth1) using link-local scope enforcement where appropriate\n# Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) - Replaces ARP (Router/Neighbor Solicitation/Advertisement, Redirect)\n# Restrict to link-local sources (fe80::/10) for security, allow on all interfaces\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type redirect -j ACCEPT\n\n# 4. Allow OpenVPN (UDP 1194) from anywhere (any interface)\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 5. SNMP (UDP 161) - NO IPv6 RULE ADDED\n# Reason: Source restriction provided (203.0.113.17) is IPv4 only.\n\n# 6. Log dropped packets (Optional)\nip6tables -A INPUT -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

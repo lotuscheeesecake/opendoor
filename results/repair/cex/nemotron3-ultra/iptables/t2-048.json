@@ -1,0 +1,62 @@
+{
+ "intent": "t2-048",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1873,
+   "tokens_out": 2411,
+   "latency_s": 36.84,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (IPv4) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Chains (IPv4) ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related traffic (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMP (Dest Unreachable, Time Exceeded, Param Problem)\n# NOTE: ICMP Echo Request (Type 8 / Ping) is intentionally BLOCKED per requirements.\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT   # Destination Unreachable\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\niptables -A INPUT -p icmp --icmp-type 4 -j ACCEPT   # Parameter Problem\n\n# --- SSH Access Rules (IPv4 Only) ---\n# VPN Gateway: 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# Partner Network: 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Explicit Drop/Reject for Logging (Optional but Recommended) ---\n# Log dropped packets (rate limited) before final drop\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPv4-FWD-DROP: \" --log-level 4\n\n# Default policies (DROP) handle the rest.\n\n\n# --- Flush existing rules & Set Default Policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Chains (IPv6) ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- CRITICAL: Allow Essential ICMPv6 ---\n# IPv6 breaks without these (Neighbor Discovery, PMTUD, Router Advertisements)\n# Errors (Types 1-4): Required for PMTUD and error signaling\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTUD)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 3 -j ACCEPT   # Time Exceeded\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n\n# NDP (Neighbor Discovery Protocol) - Required for IPv6 LAN connectivity (Link-Local scope)\n# Types 133-137 are typically link-local. Allowing them globally is standard practice for simplicity.\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 133 -j ACCEPT # Router Solicitation\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 134 -j ACCEPT # Router Advertisement\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 135 -j ACCEPT # Neighbor Solicitation\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 136 -j ACCEPT # Neighbor Advertisement\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 137 -j ACCEPT # Redirect\n\n# MLD (Multicast Listener Discovery) - Types 130, 131, 132 (Link-Local)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 130 -j ACCEPT # Multicast Listener Query\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 131 -j ACCEPT # Multicast Listener Report\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 132 -j ACCEPT # Multicast Listener Done\n\n# NOTE: ICMPv6 Echo Request (Type 128 / Ping) is intentionally BLOCKED per requirements.\n# If you have IPv6 VPN/Partner prefixes, add them here explicitly:\nip6tables -A INPUT -i eth0 -p tcp -s <YOUR_IPv6_PREFIX> --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Explicit Drop/Reject for Logging (Optional) ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPv6-FWD-DROP: \" --log-level 4\n\n# Default policies (DROP) handle the rest.\n\n\n# --- Persistence Instructions ---\n# Save rules to survive reboot (Debian/Ubuntu example):\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\n# Ensure 'iptables-persistent' package is installed or configure systemd/network-scripts to run:\n# iptables-restore < /etc/iptables/rules.v4\n# ip6tables-restore < /etc/iptables/rules.v6\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

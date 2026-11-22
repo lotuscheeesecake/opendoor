@@ -1,0 +1,98 @@
+{
+ "intent": "t2-055",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 934,
+   "tokens_out": 3692,
+   "latency_s": 54.75,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 4,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 344,
+   "newly_broken": 4,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1379,
+   "tokens_out": 5982,
+   "latency_s": 107.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 4
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1872,
+   "tokens_out": 3044,
+   "latency_s": 45.07,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 344,
+  "exposure": 470.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 344,
+  "exposure": 470.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies to DROP\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related traffic for both IPv4 and IPv6\n# This handles return traffic for allowed outbound connections (DNS, HTTPS)\n# and ICMP errors (Destination Unreachable, Time Exceeded, Packet Too Big) for existing flows.\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Essential ICMPv6 for IPv6 Link-Layer Operation (NDP) ---\n# These are required for IPv6 connectivity (replaces ARP, Router Discovery).\n# They are NOT tracked by conntrack, so must be explicitly allowed.\n# Allowed on INPUT (receive RA, NA, NS, Redirect) and OUTPUT (send RS, NS, NA).\n# ICMPv6 Echo Request (ping) is intentionally OMITTED to satisfy \"Block all other incoming traffic\".\n\n# INPUT: Router Advertisement (134), Neighbor Solicitation (135), Neighbor Advertisement (136), Redirect (137)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# OUTPUT: Router Solicitation (133), Neighbor Solicitation (135), Neighbor Advertisement (136)\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\n\n# No IPv4 ICMP rules needed on INPUT.\n# IPv4 Errors (Dest Unreach, Time Exceeded, Param Problem) are handled by RELATED state above.\n# IPv4 Echo Request (Ping) is blocked by default policy.\n\n# --- IPv4 INPUT Rules (Interface eth0) ---\n\n# Allow HTTP on TCP 8080 from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# Allow Samba (TCP 445) only from office 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 445 -j ACCEPT\n\n# Allow Samba (TCP 445) only from partner 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 445 -j ACCEPT\n\n# Allow NFS (TCP 2049) only from VPN gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 2049 -j ACCEPT\n\n# --- IPv6 INPUT Rules (Interface eth0) ---\n\n# Allow HTTP on TCP 8080 from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# No IPv6 rules for Samba (TCP 445) or NFS (TCP 2049) -> implicitly blocked by DROP policy\n\n# --- IPv4 OUTPUT Rules (Interface eth0) ---\n# Only allow NEW outgoing connections to DNS (UDP 53) and HTTPS (TCP 443)\n# Established/Related already allowed globally above\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- IPv6 OUTPUT Rules (Interface eth0) ---\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Persistence (choose the method for your distribution)\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent):\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS/Fedora (iptables-services):\n# iptables-save > /etc/sysconfig/iptables\n# ip6tables-save > /etc/sysconfig/ip6tables\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

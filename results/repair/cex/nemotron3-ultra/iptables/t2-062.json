@@ -1,0 +1,53 @@
+{
+ "intent": "t2-062",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 2109,
+   "tokens_out": 6000,
+   "latency_s": 85.82,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- Flush & Reset ---\niptables -F\niptables -X\niptables -Z\n\n# --- Default Policies ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Chains ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related Traffic (Stateful Firewall)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP (Ping, PMTUD, etc.) - Rate limited\niptables -A INPUT -p icmp -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n\n# --- Service Rules (IPv4) ---\n\n# 1. Redis (TCP 6379) ONLY from Jump Host 192.0.2.200 (Internet facing eth0)\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. SSH (TCP 22) FROM Monitoring 10.20.9.4 AND Admin Net 10.20.5.0/24 (Internal eth1)\niptables -A INPUT -i eth1 -p tcp -s 10.20.9.4 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 3. PostgreSQL (TCP 5432) ONLY from Office LAN 10.20.0.0/16 (Internal eth1)\niptables -A INPUT -i eth1 -p tcp -s 10.20.0.0/16 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging Dropped Packets (Optional but Recommended) ---\niptables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# Default Policy DROP handles the rest.\n\n# --- Flush & Reset ---\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# --- Default Policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Chains ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related Traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# *** CRITICAL: Allow Essential ICMPv6 ***\n# Types: 1 (Destination Unreachable), 2 (Packet Too Big - PMTUD),\n#        3 (Time Exceeded), 4 (Parameter Problem),\n#        130 (Router Solicitation), 131 (Router Advertisement),\n#        132 (Neighbor Solicitation), 133 (Neighbor Advertisement),\n#        141 (Inverse Neighbor Discovery), 142 (Inverse Neighbor Advertisement)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 141 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 142 -j ACCEPT\n\n# Allow MLD (Multicast Listener Discovery) - Types 130, 131, 132, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153\n# Usually covered by allowing all link-local ICMPv6 or specific types above.\n# Explicitly allowing link-local source/dest is safer:\nip6tables -A INPUT -p icmpv6 -s fe80::/10 -d fe80::/10 -j ACCEPT\n\n# --- Service Rules (IPv6) ---\n# PER YOUR REQUIREMENTS: No IPv4 source addresses were mapped to IPv6.\n# Therefore, Redis, SSH, and PostgreSQL are BLOCKED on IPv6 by the Default Policy.\n# If you need them on IPv6, add rules here (e.g., -s fd00:20::/64 for PostgreSQL).\n\n# --- Logging Dropped Packets (Optional) ---\nip6tables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\n# Default Policy DROP handles the rest.\n\n# Check IPv4 Rules\n# [dropped] iptables -nvL --line-numbers\n\n# Check IPv6 Rules\n# [dropped] ip6tables -nvL --line-numbers\n\n# Test Connectivity (from authorized hosts)\n# Redis: nc -zv 198.51.100.10 6379\n# SSH:   ssh user@10.20.0.10  (from 10.20.9.4 or 10.20.5.x)\n# PG:    psql -h 10.20.0.10 -U user dbname (from 10.20.0.0/16)\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Add restore commands to /etc/rc.local or a systemd unit.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

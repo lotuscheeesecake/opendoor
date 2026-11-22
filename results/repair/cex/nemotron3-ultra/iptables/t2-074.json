@@ -1,0 +1,98 @@
+{
+ "intent": "t2-074",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1597,
+   "tokens_out": 1851,
+   "latency_s": 24.46,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 13,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1484,
+   "tokens_out": 3104,
+   "latency_s": 46.79,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 13
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1510,
+   "tokens_out": 2261,
+   "latency_s": 29.68,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 13,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# 1. Flush existing rules and delete custom chains (clean slate)\niptables -F\niptables -X\nip6tables -F\nip6tables -X\n\n# ==========================================\n# IPv4 Rules\n# ==========================================\n\n# 2. Set Default Policies (Default Deny for Input/Forward, Allow Output)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow Established/Related connections (CRITICAL: allows return traffic for your outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- SERVICE RULES (IPv4) ---\n\n# 5. HTTP (TCP 80) from ANYWHERE (Internet eth0 + LAN eth1)\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 6. OpenVPN (UDP 1194) from ANYWHERE\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Redis (TCP 6379) ONLY from Jump Host 192.0.2.200 (Assumed via eth0)\n# Binding to -i eth0 prevents spoofing from internal interface\niptables -A INPUT -i eth0 -p tcp --dport 6379 -s 192.0.2.200 -j ACCEPT\n\n# 8. PostgreSQL (TCP 5432) ONLY from Backup Server 10.20.7.21 (via eth1)\niptables -A INPUT -i eth1 -p tcp --dport 5432 -s 10.20.7.21 -j ACCEPT\n\n# 9. PostgreSQL (TCP 5432) ONLY from Admin Network 10.20.5.0/24 (via eth1)\niptables -A INPUT -i eth1 -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\n\n# 10. (Optional) Log dropped packets for debugging (Rate limited to avoid log flood)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# ==========================================\n# IPv6 Rules\n# ==========================================\n\n# 2. Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4b. Allow REQUIRED ICMPv6 types only\n# Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\n# are required for Path MTU Discovery and error signaling.\n# Neighbor Solicitation (135), Neighbor Advertisement (136), Router Advertisement (134)\n# are required for Neighbor Discovery Protocol (NDP) / Layer 2 reachability.\n# Redirect (137) is recommended.\n# Echo Request (128 / \"ping\") is intentionally NOT allowed (Block all other incoming traffic).\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-solicit -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-neighbor-advert -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-router-advert -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type nd-redirect -j ACCEPT\n\n# --- SERVICE RULES (IPv6) ---\n\n# 5. HTTP (TCP 80) from ANYWHERE (::/0)\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 6. OpenVPN (UDP 1194) from ANYWHERE\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Redis (TCP 6379) -> NO IPv6 RULE\n#    (Source 192.0.2.200 is IPv4 only; no IPv6 source specified)\n\n# 8. PostgreSQL (TCP 5432) -> NO IPv6 RULE\n#    (Sources 10.20.7.21 and 10.20.5.0/24 are IPv4 RFC1918 only;\n#     no IPv6 ULA addresses specified for these hosts)\n\n# 9. (Optional) Logging\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

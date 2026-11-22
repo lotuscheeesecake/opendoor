@@ -1,0 +1,53 @@
+{
+ "intent": "t2-018",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 7,
+   "tokens_in": 2454,
+   "tokens_out": 6000,
+   "latency_s": 111.57,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules\niptables -F\niptables -X\n\n# --- Default Policies ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- User-defined Chain for Logging (Optional) ---\niptables -N LOGGING\niptables -A INPUT -j LOGGING\niptables -A LOGGING -m limit --limit 2/min -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\niptables -A LOGGING -j DROP\n\n# --- Essential Traffic ---\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Established/Related connections (Allow return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMP (Allow essential types: Echo Reply, Dest Unreachable, Time Exceeded, Parameter Problem)\n# Allowing Echo Request (ping) is optional; included here for utility.\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT   # Echo Reply\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT   # Destination Unreachable\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT   # Echo Request (Ping)\n\n# --- Service Rules (eth0 - Internet Facing) ---\n\n# 1. Prometheus Node Exporter (TCP 9100) from Office Public Range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9100 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. RDP (TCP 3389) from Partner Network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Service Rules (eth1 - Internal LAN) ---\n\n# 3. RDP (TCP 3389) from Backup Server 10.20.7.21\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Optional: Allow Internal LAN access to other services (e.g. SSH mgmt) ---\niptables -A INPUT -i eth1 -p tcp -s 10.20.0.0/16 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Final Reject (Explicit, though Policy is DROP) ---\n# Using REJECT with tcp-reset for TCP makes port scans faster/cleaner for legit clients.\niptables -A INPUT -p tcp -j REJECT --reject-with tcp-reset\niptables -A INPUT -j REJECT --reject-with icmp-port-unreachable\n\n#!/bin/bash\n# Flush existing rules\nip6tables -F\nip6tables -X\n\n# --- Default Policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Traffic ---\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMPv6 (MANDATORY for IPv6 operation)\n# Allow all ICMPv6 is safest, but specific types below are the minimum:\n# 1: Destination Unreachable, 2: Packet Too Big (PMTUD), 3: Time Exceeded, 4: Parameter Problem\n# 128: Echo Request, 129: Echo Reply\n# 130-131: MLD (Multicast Listener Discovery)\n# 133-136: NDP (Router/Neighbor Solicitation/Advertisement, Redirect) - CRITICAL\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\n\n# Allow Link-Local traffic (fe80::/10) - Required for NDP/DHCPv6\nip6tables -A INPUT -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -d fe80::/10 -j ACCEPT\n\n# --- Service Rules ---\n# NO rules allowing TCP 9100 or TCP 3389 on IPv6 (Per requirements: no IPv6 sources specified)\n# If you have IPv6 sources (e.g. 2001:db8:office::/64), add them here:\nip6tables -A INPUT -i eth0 -p tcp -s 2001:db8:office::/64 --dport 9100 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Final Reject ---\nip6tables -A INPUT -p tcp -j REJECT --reject-with tcp-reset\nip6tables -A INPUT -j REJECT --reject-with icmp6-port-unreachable\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Add restore commands to /etc/rc.local or a systemd unit.\n\n# Check IPv4 rules with line numbers and interfaces\n# [dropped] iptables -L -v -n --line-numbers\n\n# Check IPv6 rules\n# [dropped] ip6tables -L -v -n --line-numbers\n\n# Test specific connectivity (from allowed sources)\n# nc -zv <server_ip> 9100\n# nc -zv <server_ip> 3389\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

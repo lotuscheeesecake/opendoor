@@ -1,0 +1,80 @@
+{
+ "intent": "t2-059",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1245,
+   "tokens_out": 2309,
+   "latency_s": 34.49,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 243,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 6,
+   "tokens_in": 1740,
+   "tokens_out": 5449,
+   "latency_s": 64.04,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 2
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 247,
+  "exposure": 292.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 246,
+  "exposure": 291.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n\n# ==========================================\n# IPv4 Firewall (iptables)\n# ==========================================\n\n# Flush existing rules and user chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Allow Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related Traffic\niptables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (IPv4) ---\n\n# Allow HTTPS (TCP 443) from anywhere on IPv4 (both eth0 and eth1)\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# Allow Redis (TCP 6379) ONLY from monitoring server 10.20.9.4 on internal interface eth1\niptables -A INPUT -i eth1 -s 10.20.9.4 -p tcp --dport 6379 -j ACCEPT\n\n# No other INPUT rules (ICMP echo-request etc. are implicitly blocked by DEFAULT DROP)\n\n# --- OUTPUT Rules (IPv4) ---\n\n# DNS (UDP 53, TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# HTTP (TCP 80) and HTTPS (TCP 443)\niptables -A OUTPUT -p tcp -m multiport --dports 80,443 -j ACCEPT\n\n# NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# No other OUTPUT rules (ICMP etc. implicitly blocked by DEFAULT DROP)\n\n\n# ==========================================\n# IPv6 Firewall (ip6tables)\n# ==========================================\n\n# Flush existing rules and user chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related Traffic\nip6tables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (IPv6) ---\n\n# REQUIREMENT: HTTPS NOT allowed over IPv6 (Default DROP handles this).\n# REQUIREMENT: Redis NOT allowed over IPv6 (Default DROP handles this).\n\n# MANDATORY: ICMPv6 for Neighbor Discovery, PMTUD, and basic error handling.\n# Explicitly allow only required types. Echo Request (128) is NOT allowed (blocked by default).\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT  # Type 1\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT           # Type 2 (PMTUD)\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT            # Type 3\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT        # Type 4\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT      # Type 133 (NDP)\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT     # Type 134 (NDP)\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT   # Type 135 (NDP)\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT  # Type 136 (NDP)\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT                 # Type 137\n\n# --- OUTPUT Rules (IPv6) ---\n\n# Requirement: Outgoing limited to DNS, HTTP/S, NTP\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp -m multiport --dports 80,443 -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# MANDATORY: ICMPv6 Outbound for Neighbor Discovery operation (RS, NS, NA)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT     # Type 133\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT  # Type 135\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT # Type 136\n\n# ==========================================\n# Persistence (Example for Debian/Ubuntu)\n# ==========================================\n# netfilter-persistent save\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

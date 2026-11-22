@@ -1,0 +1,53 @@
+{
+ "intent": "t2-068",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 2402,
+   "tokens_out": 6000,
+   "latency_s": 101.72,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\niptables-restore <<'OPENDOOR_EOF'\ncat << 'EOF' > /tmp/iptables.rules\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n\n# --- Essential Base Rules ---\n# Allow established/related traffic (return traffic for outgoing connections)\n-A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n-A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Loopback\n-A INPUT -i lo -j ACCEPT\n-A OUTPUT -o lo -j ACCEPT\n\n# --- INPUT Rules (Incoming) ---\n\n# Allow Ping (ICMP Echo Request) from anywhere\n-A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow Samba (TCP 445) ONLY from Office LAN (eth1, 10.20.0.0/16)\n-A INPUT -i eth1 -p tcp --dport 445 -s 10.20.0.0/16 -j ACCEPT\n\n# Allow MySQL (TCP 3306) from VPN Gateway (eth0, 203.0.113.17)\n-A INPUT -i eth0 -p tcp --dport 3306 -s 203.0.113.17 -j ACCEPT\n\n# Allow MySQL (TCP 3306) from Monitoring Server (eth1, 10.20.9.4)\n-A INPUT -i eth1 -p tcp --dport 3306 -s 10.20.9.4 -j ACCEPT\n\n# --- OUTPUT Rules (Outgoing) ---\n# Limit NEW outgoing connections to DNS (UDP 53) and HTTPS (TCP 443)\n# Note: Return traffic is handled by ESTABLISHED,RELATED rule above.\n-A OUTPUT -p udp --dport 53 -m state --state NEW -j ACCEPT\n-A OUTPUT -p tcp --dport 443 -m state --state NEW -j ACCEPT\n\nCOMMIT\nEOF\nOPENDOOR_EOF\n\nip6tables-restore <<'OPENDOOR_EOF'\ncat << 'EOF' > /tmp/ip6tables.rules\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n\n# --- Essential Base Rules ---\n-A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n-A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n-A INPUT -i lo -j ACCEPT\n-A OUTPUT -o lo -j ACCEPT\n\n# --- INPUT Rules (Incoming) ---\n\n# Allow Ping (ICMPv6 Echo Request) + Essential ND/RA (Required for IPv6 connectivity)\n-A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\n\n# Allow Samba (TCP 445) ONLY from Office LAN (eth1, fd00:20::/64)\n-A INPUT -i eth1 -p tcp --dport 445 -s fd00:20::/64 -j ACCEPT\n\n# MySQL (TCP 3306): No IPv6 sources specified in requirements (VPN/Monitoring are IPv4 only).\n# If you have IPv6 for these hosts, add rules here similar to IPv4.\n\n# --- OUTPUT Rules (Outgoing) ---\n-A OUTPUT -p udp --dport 53 -m state --state NEW -j ACCEPT\n-A OUTPUT -p tcp --dport 443 -m state --state NEW -j ACCEPT\n\nCOMMIT\nEOF\nOPENDOOR_EOF\n\n# Apply IPv4\niptables-restore < /tmp/iptables.rules\n\n# Apply IPv6\nip6tables-restore < /tmp/ip6tables.rules\n\n# Verify\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n\niptables -P INPUT DROP\n\n# 1. Set Default Policies (DANGEROUS OVER SSH IF ALLOW RULES MISSING)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Flush existing rules (clean slate)\niptables -F\n\n# 3. Base: Stateful & Loopback\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. INPUT: Ping\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 5. INPUT: Samba (TCP 445) from Office LAN (eth1)\niptables -A INPUT -i eth1 -p tcp --dport 445 -s 10.20.0.0/16 -j ACCEPT\n\n# 6. INPUT: MySQL (TCP 3306) from VPN (eth0) & Monitoring (eth1)\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 3306 -s 10.20.9.4 -j ACCEPT\n\n# 7. OUTPUT: DNS (UDP 53) & HTTPS (TCP 443) - NEW connections only\niptables -A OUTPUT -p udp --dport 53 -m state --state NEW -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -m state --state NEW -j ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\nip6tables -F\n\n# Base\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# INPUT: Ping + IPv6 Neighbor Discovery (Critical for IPv6)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\n\n# INPUT: Samba from Office LAN (eth1)\nip6tables -A INPUT -i eth1 -p tcp --dport 445 -s fd00:20::/64 -j ACCEPT\n\n# OUTPUT: DNS & HTTPS\nip6tables -A OUTPUT -p udp --dport 53 -m state --state NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -m state --state NEW -j ACCEPT\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-053",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 7,
+   "tokens_in": 2260,
+   "tokens_out": 1971,
+   "latency_s": 29.53,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 7,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 1158,
+   "tokens_out": 4333,
+   "latency_s": 80.88,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 7
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1656,
+   "tokens_out": 5504,
+   "latency_s": 148.64,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 7,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (IPv4) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv4) ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (Return traffic for OUTGOING connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv4 Fragmentation Needed (PMTUD) from Gateway only\n# Type 3 Code 4. Source restricted to default gateway to satisfy \"Block all other incoming traffic\".\niptables -A INPUT -s 198.51.100.1 -p icmp --icmp-type fragmentation-needed -j ACCEPT\n\n# --- APPLICATION RULES (IPv4) ---\n\n# 1. RDP (TCP 3389) from Office Public Range 203.0.113.0/28 via eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. Elasticsearch (TCP 9200) from Partner Network 192.0.2.0/25 via eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -m conntrack --ctstate NEW -j ACCEPT\n\n# 3. Elasticsearch (TCP 9200) from Backup Server 10.20.7.21 via eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 9200 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging Dropped Packets (Optional but Recommended) ---\niptables -A INPUT -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n# (Implicit DROP via Policy)\n\n\n# --- Flush existing rules & Set Default Policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv6) ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Essential ICMPv6 FROM LINK-LOCAL ONLY (fe80::/10)\n# IPv6 Neighbor Discovery (NDP), Router Discovery, and PMTUD *must* originate from link-local addresses.\n# Restricting to fe80::/10 satisfies \"Block all other incoming traffic\" while keeping the stack operational.\n# Errors (1,2,3,4) for existing connections are handled by ESTABLISHED,RELATED above.\n# These rules permit unsolicited link-local control packets (RA, NA, NS, Redirect, PMTUD from local router).\n\n# Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) & Router Discovery (133-137) - Strictly Link-Local\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# NOTE: Echo Request (128) / Echo Reply (129) are NOT allowed.\n# No IPv6 sources were authorized for Ping in the requirements.\n# All other IPv6 traffic (including Ping from 2001:db8:f123::9 or fd00:20::33) is DROPPED by default policy.\n\n# --- APPLICATION RULES (IPv6) ---\n# No IPv6 sources specified in requirements for ports 3389 or 9200.\n# All incoming IPv6 traffic to these ports (and all others) is DROPPED by default policy.\n\n# --- Logging Dropped Packets (Optional) ---\nip6tables -A INPUT -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\n# --- Persistence Instructions ---\n# Save rules using your distribution's method, e.g.:\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Ensure a systemd unit or rc.local restores them on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

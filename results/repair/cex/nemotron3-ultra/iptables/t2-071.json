@@ -1,0 +1,62 @@
+{
+ "intent": "t2-071",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1492,
+   "tokens_out": 1254,
+   "latency_s": 21.59,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (IPv4) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv4) ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Explicit Service Allowances (IPv4) ---\n\n# 1. MQTT over TLS (TCP 8883) from ANYWHERE\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 2. Elasticsearch (TCP 9200) ONLY from Partner 192.0.2.0/25\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.0/25 -j ACCEPT\n\n# 3. Prometheus Node Exporter (TCP 9100) ONLY from Monitoring 10.20.9.4\niptables -A INPUT -p tcp --dport 9100 -s 10.20.9.4 -j ACCEPT\n\n# --- Logging (IPv4) ---\n# Log dropped packets (rate limited) before the implicit DROP policy hits\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 7\n\n\n# --- Flush existing rules & Set Default Policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv6) ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# CRITICAL: Allow essential ICMPv6 types for IPv6 operation (NDP, PMTUD)\n# Router Advertisement (required for default gateway / SLAAC)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\n# Neighbour Solicitation (ARP equivalent, required for link-layer resolution)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -j ACCEPT\n# Neighbour Advertisement (ARP reply equivalent)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -j ACCEPT\n# Packet Too Big (required for Path MTU Discovery)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\n# NOTE: Echo Request (ping) is intentionally NOT allowed to satisfy \"Block all other incoming traffic\".\n\n# --- Explicit Service Allowances (IPv6) ---\n\n# 1. MQTT over TLS (TCP 8883) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 2. Elasticsearch (TCP 9200) -> NO RULE\n#    Partner network 192.0.2.0/25 is IPv4 only. No IPv6 access granted.\n\n# 3. Prometheus Node Exporter (TCP 9100) -> NO RULE\n#    Monitoring server 10.20.9.4 is IPv4 only. No IPv6 access granted.\n\n# --- Logging (IPv6) ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 7\n\n\n# --- Persistence Instructions ---\n# Run the following commands to save rules permanently (Debian/Ubuntu example):\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Ensure 'iptables-persistent' package is installed or configure a systemd unit to run iptables-restore on boot.\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

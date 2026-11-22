@@ -1,0 +1,62 @@
+{
+ "intent": "t2-070",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1805,
+   "tokens_out": 2758,
+   "latency_s": 55.99,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (IPv4) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (IPv4) ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related Connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Service Rules (IPv4) ---\n\n# 1. HTTP (TCP 8080) - Allow from ANYWHERE\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 2. Grafana (TCP 3000) - Allow ONLY from Jump Host 192.0.2.200\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT\n\n# 3. MongoDB (TCP 27017) - Allow ONLY from VPN 203.0.113.17 AND Jump Host 192.0.2.200\niptables -A INPUT -p tcp --dport 27017 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -p tcp --dport 27017 -s 192.0.2.200 -j ACCEPT\n\n# 4. Elasticsearch (TCP 9200) - Allow ONLY from Office 203.0.113.0/28 AND Jump Host 192.0.2.200\niptables -A INPUT -p tcp --dport 9200 -s 203.0.113.0/28 -j ACCEPT\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.200 -j ACCEPT\n\n# --- Logging & Final Drop (IPv4) ---\n# Log dropped packets (rate limited to avoid log flood)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 7\n\n# Explicit final drop (redundant due to policy, but good for clarity)\niptables -A INPUT -j DROP\n\n\n# --- Flush existing rules & Set Default Policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (IPv6) ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Essential ICMPv6 (Required for IPv6 operation: NDP, PMTUD, Error reporting)\n# Block Echo Request (128) / Echo Reply (129) implicitly by not listing them.\n# Type 1: Destination Unreachable\n# Type 2: Packet Too Big (PMTUD - Critical)\n# Type 3: Time Exceeded\n# Type 4: Parameter Problem\n# Type 133: Router Solicitation (NDP)\n# Type 134: Router Advertisement (NDP)\n# Type 135: Neighbor Solicitation (NDP)\n# Type 136: Neighbor Advertisement (NDP)\n# Type 137: Redirect (NDP)\n# Type 141: Inverse Neighbor Discovery Solicitation (RFC 3122, rare but safe)\n# Type 142: Inverse Neighbor Discovery Advertisement (RFC 3122, rare but safe)\n# Type 148, 149: Multicast Listener Discovery (MLDv2) - Optional, but good for local link multicast\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 4 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 136 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 137 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 141 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 142 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 148 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 149 -j ACCEPT\n\n# --- Service Rules (IPv6) ---\n\n# 1. HTTP (TCP 8080) - Allow from ANYWHERE (IPv6)\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# Ports 3000, 27017, 9200: NO IPv6 rules added (Blocked by Default Policy)\n# Sources for these services were defined only as IPv4 addresses in requirements.\n\n# --- Logging & Final Drop (IPv6) ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 7\nip6tables -A INPUT -j DROP\n\n\n# --- Persistence Instructions (Manual steps for admin) ---\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# (Or use your distribution's persistence mechanism: netfilter-persistent, iptables-services, etc.)\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

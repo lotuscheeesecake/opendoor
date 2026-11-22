@@ -1,0 +1,62 @@
+{
+ "intent": "t2-050",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 2126,
+   "tokens_out": 2827,
+   "latency_s": 37.43,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 5,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 10.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 13.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n\n# ============================================================\n# IPv4 Firewall Configuration\n# ============================================================\n\n# Safety: Set default policy to ACCEPT first to avoid lockout during flush\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# Flush existing rules, delete user chains, zero counters\niptables -F\niptables -X\niptables -Z\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (return traffic for outgoing)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# NOTE: No ICMP rules added. Requirement: \"Block all other incoming traffic\".\n# IPv4 ICMP (including echo-request/ping) is implicitly blocked by DEFAULT POLICY.\n\n# --- Service Rules (IPv4 Only on eth0) ---\n\n# 1. HTTPS (TCP 443) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 2. SIP (UDP 5060) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# 3. Redis (TCP 6379) ONLY from Partner 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp --dport 6379 -s 192.0.2.0/25 -j ACCEPT\n\n# 4. Grafana (TCP 3000) ONLY from Jump Host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT\n\n# 5. PostgreSQL (TCP 5432) ONLY from Office 203.0.113.0/28 AND VPN GW 203.0.113.17\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.17 -j ACCEPT\n\n# --- Optional: Logging for dropped packets (Rate limited) ---\niptables -A INPUT -i eth0 -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# ============================================================\n# IPv6 Firewall Configuration\n# ============================================================\n\n# Safety: Set default policy to ACCEPT first\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Flush existing rules, delete user chains, zero counters\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- CRITICAL: Allow Essential ICMPv6 ---\n# IPv6 requires specific ICMPv6 types for Neighbor Discovery, PMTU, etc.\n# We explicitly ALLOW only the essential control types.\n# We do NOT allow echo-request (ping) or echo-reply per \"Block all other incoming traffic\".\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\n\n# --- NO SERVICE PORTS OPENED ON IPv6 (Per Requirements) ---\n# HTTPS (443), SIP (5060), Redis (6379), Grafana (3000), Postgres (5432) are implicitly BLOCKED by DEFAULT POLICY.\n# SSH (22) is implicitly BLOCKED by DEFAULT POLICY.\n\n# --- Optional: Logging for dropped packets (Rate limited) ---\nip6tables -A INPUT -i eth0 -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\n# ============================================================\n# Persistence Instructions (Manual Step)\n# ============================================================\n# Debian/Ubuntu: apt install iptables-persistent && netfilter-persistent save\n# RHEL/CentOS/Fedora: iptables-save > /etc/sysconfig/iptables && ip6tables-save > /etc/sysconfig/ip6tables\n# Alpine: lbu commit -d (if using LBU) or save to /etc/iptables/rules.v4 etc.\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

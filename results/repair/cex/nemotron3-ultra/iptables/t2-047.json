@@ -1,0 +1,62 @@
+{
+ "intent": "t2-047",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 1930,
+   "tokens_out": 3099,
+   "latency_s": 42.32,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- IPv4 Rules ---\n\n# Flush existing rules & Set Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Base Connectivity\n# Allow Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related traffic (crucial for stateful firewall)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (Incoming to Server) ---\n# Allow PostgreSQL (TCP 5432) ONLY from Jump Host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow MySQL (TCP 3306) ONLY from Office Range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3306 -m conntrack --ctstate NEW -j ACCEPT\n\n# No other incoming traffic allowed (Default Policy DROP handles the rest)\n# ICMP Echo Request (Ping) explicitly NOT allowed per requirements.\n\n# --- OUTPUT Rules (Outgoing from Server) ---\n# Allow DNS (UDP 53) - New connections only (Established handled above)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow HTTPS (TCP 443) - New connections only\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# No other outgoing traffic allowed (Default Policy DROP handles the rest)\n# NTP (UDP 123) explicitly NOT allowed per requirements.\n\n# --- Logging (Optional but recommended) ---\n# Log dropped packets (rate limited to avoid log flood)\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\n\n\n# --- IPv6 Rules ---\n\n# Flush existing rules & Set Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Base Connectivity\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- CRITICAL: IPv6 ICMPv6 (Neighbor Discovery, PMTU, MLD) ---\n# Allow only required ICMPv6 types for IPv6 operation.\n# Block Echo Request (128) to satisfy \"Block all other incoming traffic\".\n# Types allowed:\n# 1  Destination Unreachable\n# 2  Packet Too Big (PMTUD)\n# 3  Time Exceeded\n# 4  Parameter Problem\n# 134 Router Advertisement\n# 135 Neighbor Solicitation\n# 136 Neighbor Advertisement\n# 137 Redirect\n# (MLDv2 Listener Report 143 is OUTPUT only)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1  -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2  -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3  -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4  -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 137 -j ACCEPT\n\n# Allow all ICMPv6 OUTPUT (Neighbor Solicitation, Router Solicitation, MLD Reports, Echo Requests)\nip6tables -A OUTPUT -p icmpv6 -j ACCEPT\n\n# --- INPUT Rules (Incoming) ---\n# No IPv6 sources specified for PostgreSQL/MySQL in requirements.\n# Default DROP policy handles blocking them on IPv6.\n\n# --- OUTPUT Rules (Outgoing) ---\n# Allow DNS (UDP 53)\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow HTTPS (TCP 443)\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging ---\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

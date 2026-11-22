@@ -1,0 +1,98 @@
+{
+ "intent": "t2-063",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1450,
+   "tokens_out": 1716,
+   "latency_s": 28.59,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1303,
+   "tokens_out": 4355,
+   "latency_s": 78.98,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1703,
+   "tokens_out": 2701,
+   "latency_s": 46.34,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (IPv4) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv4) ---\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related connections (Critical for outgoing traffic replies)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMP (IPv4) - No explicit allow.\n#    Outbound ICMP replies handled by ESTABLISHED,RELATED.\n#    Inbound ICMP (ping, etc.) blocked per \"Block all other incoming traffic\".\n\n# --- Service Rules (IPv4) ---\n# 4. SSH (TCP 22) from Anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 5. HTTP (TCP 80) from Anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 6. NFS (TCP 2049) ONLY from Jump Host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 2049 -j ACCEPT\n\n# 7. MySQL (TCP 3306) ONLY from Office 203.0.113.0/28\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 3306 -j ACCEPT\n\n# 8. Prometheus Node Exporter (TCP 9100) ONLY from Partner 192.0.2.0/25\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 9100 -j ACCEPT\n\n# --- Logging & Final Drop (IPv4) ---\n# Log dropped packets (rate limited to avoid log flood)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# Default Policy (DROP) handles the rest implicitly.\n\n\n# --- Flush existing rules & Set Default Policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv6) ---\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow Essential ICMPv6 ONLY (Required for IPv6 operation: NDP, PMTUD, Errors)\n#    Types allowed:\n#    1   (Destination Unreachable) - Error reporting\n#    2   (Packet Too Big)          - PMTUD (Critical)\n#    3   (Time Exceeded)           - Error reporting\n#    4   (Parameter Problem)       - Error reporting\n#    133 (Router Solicitation)     - NDP\n#    134 (Router Advertisement)    - NDP\n#    135 (Neighbor Solicitation)   - NDP (Replaces ARP)\n#    136 (Neighbor Advertisement)  - NDP (Replaces ARP)\n#    137 (Redirect)                - NDP\n#\n#    Types explicitly BLOCKED (handled by default DROP):\n#    128 (Echo Request)  - Ping\n#    129 (Echo Reply)    - Ping reply (outbound ping replies allowed via ESTABLISHED)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 137 -j ACCEPT\n\n# --- Service Rules (IPv6) ---\n# 4. SSH (TCP 22) from Anywhere\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 5. HTTP (TCP 80) from Anywhere\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# (No rules for NFS, MySQL, Prometheus on IPv6 per requirements - source ranges are IPv4 only)\n\n# --- Logging & Final Drop (IPv6) ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n# Default Policy (DROP) handles the rest implicitly.\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

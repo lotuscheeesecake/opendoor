@@ -1,0 +1,62 @@
+{
+ "intent": "t2-039",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 2720,
+   "tokens_out": 2526,
+   "latency_s": 38.13,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- IPv4 Rules ---\n\n# Flush existing rules & Set Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# INPUT Chain (Incoming Traffic)\n\n# 1. Loopback & Established/Related (MUST BE FIRST)\niptables -A INPUT -i lo -j ACCEPT\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. OpenVPN (UDP 1194) from ANYWHERE\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 3. RDP (TCP 3389) ONLY from Partner 192.0.2.0/25 (via eth0)\niptables -A INPUT -i eth0 -s 192.0.2.0/25 -p tcp --dport 3389 -j ACCEPT\n\n# 4. SNMP (UDP 161) ONLY from Office LAN 10.20.0.0/16 (via eth1)\niptables -A INPUT -i eth1 -s 10.20.0.0/16 -p udp --dport 161 -j ACCEPT\n\n# 5. Ping (ICMP Echo Request) ONLY from Office LAN 10.20.0.0/16 (via eth1)\niptables -A INPUT -i eth1 -s 10.20.0.0/16 -p icmp --icmp-type echo-request -j ACCEPT\n\n# (Optional) Log dropped packets for debugging\niptables -A INPUT -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n# OUTPUT Chain (Outgoing Traffic)\n\n# 1. Loopback & Established/Related (MUST BE FIRST)\niptables -A OUTPUT -o lo -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. DNS (UDP 53 & TCP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 3. HTTP (TCP 80) & HTTPS (TCP 443)\niptables -A OUTPUT -p tcp -m multiport --dports 80,443 -j ACCEPT\n\n# 4. NTP (UDP 123)\niptables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# (Optional) Log dropped outgoing packets\niptables -A OUTPUT -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 4\n\n\n# --- IPv6 Rules ---\n\n# Flush existing rules & Set Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# INPUT Chain (Incoming Traffic)\n\n# 1. Loopback & Established/Related\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. OpenVPN (UDP 1194) from ANYWHERE\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 3. ESSENTIAL ICMPv6 (Neighbor Discovery, Path MTU, Router Discovery)\n# These are required for IPv6 operation. Restricted to link-local where appropriate,\n# but generally accepted from anywhere on the link for NDP.\n# Types: 1(Dest Unreach), 2(Pkt Too Big), 3(Time Exceeded), 4(Param Problem)\n#        133(Router Solicit), 134(Router Advert), 135(Neighbor Solicit), 136(Neighbor Advert), 137(Redirect)\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# 4. Ping (ICMPv6 Echo Request) ONLY from Office LAN fd00:20::/64 (via eth1)\n# Explicitly allow Echo Request (type 128) only from the specified ULA prefix on the internal interface.\nip6tables -A INPUT -i eth1 -s fd00:20::/64 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# (Optional) Log dropped packets\nip6tables -A INPUT -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\n\n# OUTPUT Chain (Outgoing Traffic)\n\n# 1. Loopback & Established/Related\nip6tables -A OUTPUT -o lo -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Essential ICMPv6 Out (Path MTU Discovery, NDP, etc.)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\n\n# 3. DNS (UDP 53 & TCP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 4. HTTP (TCP 80) & HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp -m multiport --dports 80,443 -j ACCEPT\n\n# 5. NTP (UDP 123)\nip6tables -A OUTPUT -p udp --dport 123 -j ACCEPT\n\n# (Optional) Log dropped outgoing packets\nip6tables -A OUTPUT -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 4\n\n# --- Persistence Hint ---\n# Save rules using your distribution's method, e.g.:\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

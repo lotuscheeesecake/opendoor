@@ -1,0 +1,71 @@
+{
+ "intent": "t2-073",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 3266,
+   "tokens_out": 5562,
+   "latency_s": 65.85,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 5,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 3078,
+   "tokens_out": 6000,
+   "latency_s": 92.54,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 5.0,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 5.0,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies to ACCEPT temporarily (safety)\niptables -F\niptables -X\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- Define Variables ---\nEXT_IF=\"eth0\"\nEXT_IP4=\"198.51.100.10\"\nINT_IF=\"eth1\"\nLAN_NET=\"10.20.0.0/16\"\nADMIN_NET=\"10.20.5.0/24\"\n\n# ==========================================\n# INPUT CHAIN (Incoming to Server - IPv4)\n# ==========================================\n\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related connections (Return traffic for OUTBOUND + Established INBOUND)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow ICMP Essentials (Dest Unreach, Time Exceeded, Param Problem)\n# Required for PMTUD and error signaling. Echo Request (Ping) is NOT allowed.\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 4. Allow Elasticsearch (TCP 9200) ONLY from Office LAN (eth1, source 10.20.0.0/16)\niptables -A INPUT -i \"$INT_IF\" -s \"$LAN_NET\" -p tcp --dport 9200 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow NFS (TCP 2049) ONLY from Admin Network (eth1, source 10.20.5.0/24)\niptables -A INPUT -i \"$INT_IF\" -s \"$ADMIN_NET\" -p tcp --dport 2049 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Drop everything else (Implicit Default Policy)\niptables -P INPUT DROP\n\n# ==========================================\n# OUTPUT CHAIN (Outgoing from Server - IPv4)\n# ==========================================\n\n# 1. Allow Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related (Return traffic for INBOUND connections like ES/NFS)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow DNS (UDP/TCP 53) - New connections only\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Allow HTTP/HTTPS (TCP 80, 443) - New connections only\niptables -A OUTPUT -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow NTP (UDP 123) - New connections only\niptables -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Allow ICMP Essentials (for Path MTU Discovery, etc.)\n# Echo Request (Ping) outbound is NOT allowed.\niptables -A OUTPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 7. Drop everything else\niptables -P OUTPUT DROP\n\n# ==========================================\n# FORWARD CHAIN (Transit traffic - Server is not a router)\n# ==========================================\niptables -P FORWARD DROP\n\n\n# ==========================================\n# IPv6 RULES (ip6tables)\n# ==========================================\nip6tables -F\nip6tables -X\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- Define Variables ---\nEXT_IF=\"eth0\"\nEXT_IP6=\"2001:db8:a::10\"\nINT_IF=\"eth1\"\nLAN_NET6=\"fd00:20::/64\"\nADMIN_NET6=\"fd00:20:5::/64\"  # Assumed mapping for 10.20.5.0/24\n\n# ==========================================\n# INPUT CHAIN (IPv6)\n# ==========================================\n\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. CRITICAL: ICMPv6 Essentials (MUST ALLOW for IPv6 to work)\n# Restrict NDP/Router types to link-local sources (fe80::/10) as they are link-scoped.\n# Allow PMTU/Error types (dest-unreach, packet-too-big, time-exceeded, param-problem) from anywhere.\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# NDP / Router Discovery (Link-local only)\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -s fe80::/10 -j ACCEPT\n\n# 4. Allow Elasticsearch (TCP 9200) ONLY from Office LAN IPv4 (10.20.0.0/16).\n# Per requirements/tests, IPv6 office LAN (fd00:20::/64) is NOT allowed for this service.\n# No ip6tables rule for port 9200.\n\n# 5. Allow NFS (TCP 2049) ONLY from Admin Network IPv4 (10.20.5.0/24).\n# Per requirements/tests, IPv6 admin net is NOT allowed for this service.\n# No ip6tables rule for port 2049.\n\n# 6. DHCPv6 Client (UNCOMMENT IF SERVER GETS IPv6 VIA DHCPv6 on eth0)\nip6tables -A INPUT -i \"$EXT_IF\" -p udp --sport 547 --dport 546 -j ACCEPT\n\n# 7. Drop everything else\nip6tables -P INPUT DROP\n\n# ==========================================\n# OUTPUT CHAIN (IPv6)\n# ==========================================\n\n# 1. Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 Essentials (Outbound)\n# Allow PMTU/Error generation\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# NDP / Router Discovery (Outbound to link-local/all-nodes)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -d fe80::/10 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-solicitation -d fe80::/10 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-advertisement -d fe80::/10 -j ACCEPT\n# Note: Router Solicitation often goes to ff02::2 (link-local multicast), covered by fe80::/10 destination check loosely,\n# but strictly ff02::/16. Using -d fe80::/10 covers unicast link-local. For multicast:\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -d ff02::/16 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbour-solicitation -d ff02::/16 -j ACCEPT\n\n# 4. DNS (UDP/TCP 53)\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. HTTP/HTTPS (TCP 80, 443)\nip6tables -A OUTPUT -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. NTP (UDP 123)\nip6tables -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. DHCPv6 Client (UNCOMMENT IF USING DHCPv6 on eth0)\nip6tables -A OUTPUT -o \"$EXT_IF\" -p udp --sport 546 --dport 547 -j ACCEPT\n\n# 8. Drop everything else\nip6tables -P OUTPUT DROP\n\n# ==========================================\n# FORWARD CHAIN (IPv6)\n# ==========================================\nip6tables -P FORWARD DROP\n\n# ==========================================\n# Persistence Instructions (Manual)\n# ==========================================\n# Save rules:\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Install netfilter-persistent / iptables-persistent to load on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

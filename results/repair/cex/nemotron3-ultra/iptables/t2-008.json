@@ -1,0 +1,71 @@
+{
+ "intent": "t2-008",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1937,
+   "tokens_out": 1696,
+   "latency_s": 21.98,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1550,
+   "tokens_out": 6000,
+   "latency_s": 130.05,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- 1. Reset & Set Default Policies (DENY ALL) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- 2. Essential Infrastructure & State Handling ---\n# Loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections (CRITICAL: allows return traffic for outgoing DNS/HTTPS and incoming Minecraft/MySQL/Postgres)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 3. INCOMING SERVICE RULES (INPUT Chain) ---\n\n# Minecraft (TCP 25565) - Allow from ANYWHERE (IPv4)\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# MySQL (TCP 3306) - Allow ONLY from Partner Network 192.0.2.0/25\niptables -A INPUT -p tcp --dport 3306 -s 192.0.2.0/25 -j ACCEPT\n\n# PostgreSQL (TCP 5432) - Allow ONLY from VPN Gateway 203.0.113.17\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.17 -j ACCEPT\n\n# --- 4. OUTGOING TRAFFIC RULES (OUTPUT Chain) ---\n# Policy is DROP. Only allow DNS (UDP/TCP 53) and HTTPS (TCP 443) NEW connections.\n# Return traffic is handled by the ESTABLISHED,RELATED rule above.\n\n# DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# DNS (TCP 53) - Used for large responses/zone transfers\niptables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. Optional: Logging for Debugging (Packets hitting default DROP) ---\niptables -A INPUT  -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\n\n# ============================================================\n# IPv6 RULES (ip6tables)\n# ============================================================\n\n# --- 1. Reset & Set Default Policies (DENY ALL) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- 2. Essential Infrastructure & State Handling ---\n# Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 3. INCOMING SERVICE RULES (INPUT Chain) ---\n\n# Minecraft (TCP 25565) - Allow from ANYWHERE (IPv6)\nip6tables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# (No MySQL/Postgres rules needed for IPv6 per your requirements)\n\n# --- 4. OUTGOING TRAFFIC RULES (OUTPUT Chain) ---\n\n# DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# DNS (TCP 53)\nip6tables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. Optional: Logging ---\nip6tables -A INPUT  -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

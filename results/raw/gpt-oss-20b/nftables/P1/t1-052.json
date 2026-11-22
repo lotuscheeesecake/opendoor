@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-052",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, **least\u2011privilege** nftables configuration that satisfies the requirements:\n\n* **Incoming** \u2013 only SSH (TCP\u202f22) and ICMP (IPv4/IPv6) are allowed.  \n* **Outgoing** \u2013 everything is allowed.  \n* **Default** \u2013 all other traffic is dropped.  \n* **Established/related** \u2013 existing connections are kept alive.  \n* **Loopback** \u2013 always allowed.  \n\nSave the following to `/etc/nftables.conf` (or any file you load with `nft -f \u2026`) and then enable the nftables service (e.g. `systemctl enable --now nftables`).\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n# nftables \u2013 minimal, least\u2011privilege firewall\n# ------------------------------------------------------------\n# 1. Flush any existing configuration\nflush ruleset\n\n# 2. Create a single table that works for both IPv4 and IPv6\ntable inet filter {\n    # 3. Input chain \u2013 default policy DROP\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow traffic on the loopback interface\n        iif \"lo\" accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow SSH from anywhere\n        tcp dport 22 accept\n\n        # Allow ICMP (IPv4)\n        ip protocol icmp accept\n        # Allow ICMPv6\n        ip6 nexthdr icmpv6 accept\n\n        # All other inbound traffic is dropped (default policy)\n    }\n\n    # 4. Forward chain \u2013 drop everything (no forwarding needed)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # 5. Output chain \u2013 allow everything\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n\n| Chain | Hook | Default policy | What it does |\n|-------|------|----------------|--------------|\n| **input** | `input` | `drop` | Drops everything that isn\u2019t explicitly accepted. |\n| | | `iif \"lo\"` | Allows loopback traffic. |\n| | | `ct state established,related` | Keeps existing connections alive. |\n| | | `tcp dport 22` | Allows SSH from any source. |\n| | | `ip protocol icmp` | Allows IPv4 ping. |\n| | | `ip6 nexthdr icmpv6` | Allows IPv6 ping. |\n| **forward** | `forward` | `drop` | No packet forwarding is needed on a host. |\n| **output** | `output` | `accept` | All outbound traffic is permitted. |\n\n### Enabling the configuration\n\n```bash\n# Reload the ruleset\nsudo nft -f /etc/nftables.conf\n\n# Persist across reboots (systemd service)\nsudo systemctl enable --now nftables\n```\n\n### Verification\n\n```bash\n# Show the active ruleset\nsudo nft list ruleset\n\n# Test SSH (from another host)\nssh user@198.51.100.10\n\n# Test ping\nping -c 3 198.51.100.10\nping6 -c 3 2001:db8:a::10\n```\n\nThe configuration is intentionally simple, follows the principle of least privilege, and is fully compatible with both IPv4 and IPv6. Feel free to adjust the SSH port or add additional services by inserting more `accept` rules in the `input` chain.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 210,
+  "out": 2189
+ },
+ "latency_s": 2.74,
+ "ts": "2026-11-23T00:42:04"
+}

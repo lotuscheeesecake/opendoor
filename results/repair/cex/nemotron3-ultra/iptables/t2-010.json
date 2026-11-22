@@ -1,0 +1,62 @@
+{
+ "intent": "t2-010",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1451,
+   "tokens_out": 1698,
+   "latency_s": 28.38,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 4.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 4.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 1. Allow established/related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow Ping (ICMP Echo Request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 4. Allow Prometheus Node Exporter (TCP 9100)\n# 4a. From Monitoring Server (Internal LAN - eth1)\niptables -A INPUT -i eth1 -s 10.20.9.4 -p tcp --dport 9100 -j ACCEPT\n# 4b. From Partner Network (Internet - eth0)\niptables -A INPUT -i eth0 -s 192.0.2.0/25 -p tcp --dport 9100 -j ACCEPT\n\n# 5. Allow SNMP (UDP 161) from Partner Network (Internet - eth0)\niptables -A INPUT -i eth0 -s 192.0.2.0/25 -p udp --dport 161 -j ACCEPT\n\n# 6. (Optional) Log dropped packets for debugging (rate limited)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# Default policy (DROP) handles everything else.\n\n# --- IPv6 Rules ---\n\n# Flush existing rules and set default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 1. Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, etc.)\n# This allows Ping (echo-request) and all other required control messages.\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n\n# 4. Allow Prometheus Node Exporter (TCP 9100)\n#    No IPv6 sources authorized in requirements (monitoring server defined as 10.20.9.4, partner as 192.0.2.0/25).\n#    Therefore, no ACCEPT rules for TCP 9100 on IPv6. Default DROP applies.\n\n# 5. Allow SNMP (UDP 161) from Partner Network\n#    No IPv6 partner prefix provided. No ACCEPT rules. Default DROP applies.\n\n# 6. (Optional) Log dropped packets\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n# Default policy (DROP) handles everything else.\n\n# Verify rules\necho \"--- IPv4 Rules ---\"\n# [dropped] iptables -nvL --line-numbers\n\necho \"--- IPv6 Rules ---\"\n# [dropped] ip6tables -nvL --line-numbers\n\n# Save rules (adjust paths/service names for your distribution)\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Add a systemd service or network hook to run 'iptables-restore < /etc/iptables/rules.v4' and 'ip6tables-restore < /etc/iptables/rules.v6' on boot.\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

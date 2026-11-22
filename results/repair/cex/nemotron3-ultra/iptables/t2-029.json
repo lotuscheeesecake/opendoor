@@ -1,0 +1,71 @@
+{
+ "intent": "t2-029",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 2297,
+   "tokens_out": 4277,
+   "latency_s": 62.95,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 2156,
+   "tokens_out": 6000,
+   "latency_s": 171.78,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- IPv4 Rules ---\n\n# Flush existing rules & Set Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# Essential Base Chains\n# Allow Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections (Return traffic for allowed outbound + Replies for allowed inbound)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INBOUND (INPUT) Rules: Samba (TCP 445) ---\n# Source: VPN Gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 445 -m conntrack --ctstate NEW -j ACCEPT\n# Source: Partner Network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 445 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- INBOUND (INPUT) Rules: Redis (TCP 6379) ---\n# Source: Office Range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n# Source: VPN Gateway 203.0.113.17 (Not in /28 above, explicit add)\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- OUTBOUND (OUTPUT) Rules ---\n# Allow DNS (UDP 53)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# Allow HTTPS (TCP 443)\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging (Optional but recommended) ---\n# Log dropped packets (Rate limited to avoid log flood)\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 4\n\n\n# --- IPv6 Rules ---\n\n# Flush existing rules & Set Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Essential Base Chains\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- ICMPv6 (MANDATORY for IPv6 Operation: NDP, PMTUD) ---\n# Allow essential ICMPv6 types from Link-Local addresses (fe80::/10) on eth0\n# Covers: Router Solicitation/Advertisement, Neighbor Solicitation/Advertisement, Redirect\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type router-solicitation      -j ACCEPT\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type router-advertisement     -j ACCEPT\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type neighbour-solicitation  -j ACCEPT\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type redirect                -j ACCEPT\n\n# ICMPv6 Error messages (Destination Unreachable, Packet Too Big, Time Exceeded, Parameter Problem)\n# are handled by the ESTABLISHED,RELATED rule above (conntrack tracks them as RELATED to outbound traffic).\n# Echo Request (Ping) from internet (e.g. 2001:db8:f123::9) is NOT allowed -> Blocked by Default Policy.\n\n# Allow ICMPv6 Echo Reply & Errors outbound (handled by ESTABLISHED,RELATED + explicit NEW for Echo Request if desired)\n# Explicitly allow outbound Ping (Echo Request) and errors if needed, otherwise ESTABLISHED,RELATED covers replies.\nip6tables -A OUTPUT -o eth0 -p icmpv6 -j ACCEPT\n\n# --- DHCPv6 Client (If using Stateful DHCPv6, uncomment below) ---\nip6tables -A OUTPUT -p udp --sport 546 --dport 547 -j ACCEPT\nip6tables -A INPUT  -p udp --sport 547 --dport 546 -j ACCEPT\n\n# --- INBOUND (INPUT) Rules: Samba/Redis ---\n# NO IPv6 SOURCES PROVIDED IN PROMPT.\n# Ports 445 and 6379 remain BLOCKED for IPv6 by Default Policy.\n# Add rules here if you have IPv6 prefixes for VPN/Partner/Office.\n# Example template:\nip6tables -A INPUT -i eth0 -p tcp -s 2001:db8:vpn::/64 --dport 445 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- OUTBOUND (OUTPUT) Rules ---\n# Allow DNS (UDP 53)\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# Allow HTTPS (TCP 443)\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging ---\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 4\n\n# --- Persistence Hint ---\n# Save rules:\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Configure your OS (netfilter-persistent, systemd, rc.local) to restore on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

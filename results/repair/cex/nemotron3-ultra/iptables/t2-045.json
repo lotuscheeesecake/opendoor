@@ -1,0 +1,89 @@
+{
+ "intent": "t2-045",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1006,
+   "tokens_out": 2843,
+   "latency_s": 60.99,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 376,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 2204,
+   "tokens_out": 2366,
+   "latency_s": 35.88,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 8,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 8,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 4,
+   "tokens_in": 2101,
+   "tokens_out": 6000,
+   "latency_s": 184.74,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 378,
+  "exposure": 529.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 379,
+  "exposure": 528.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 8,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 8,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nset -e\n\n# Flush existing rules\niptables -F\niptables -X\niptables -t nat -F\niptables -t nat -X\niptables -t mangle -F\niptables -t mangle -X\n\nip6tables -F\nip6tables -X\nip6tables -t mangle -F\nip6tables -t mangle -X\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- Helper variables ---\nIFACE=\"eth0\"\nIPV4_ADDR=\"198.51.100.10\"\nIPV6_ADDR=\"2001:db8:a::10\"\n\nVPN_GW_V4=\"203.0.113.17\"\nJUMP_HOST_V4=\"192.0.2.200\"\n\n# --- IPv4 Rules ---\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related traffic\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Inbound Services (INPUT) ---\n\n# SMTP (TCP 25) from anywhere\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP on 8080 (TCP 8080) from anywhere\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# Samba (TCP 445) only from VPN GW and Jump Host\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 445 -s \"$VPN_GW_V4\" -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 445 -s \"$JUMP_HOST_V4\" -m conntrack --ctstate NEW -j ACCEPT\n\n# PostgreSQL (TCP 5432) only from Jump Host\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 5432 -s \"$JUMP_HOST_V4\" -m conntrack --ctstate NEW -j ACCEPT\n\n# RDP (TCP 3389) only from VPN GW\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 3389 -s \"$VPN_GW_V4\" -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Outbound Restrictions (OUTPUT) ---\n\n# DNS (UDP 53, TCP 53)\niptables -A OUTPUT -o \"$IFACE\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -o \"$IFACE\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\niptables -A OUTPUT -o \"$IFACE\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- IPv6 Rules ---\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Inbound Services (INPUT) IPv6 ---\n# Only services allowed \"from anywhere\" are exposed on IPv6.\n# Samba, PostgreSQL, RDP have no IPv6 source allowances defined.\n\n# SMTP (TCP 25) from anywhere\nip6tables -A INPUT -i \"$IFACE\" -d \"$IPV6_ADDR\" -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP on 8080 (TCP 8080) from anywhere\nip6tables -A INPUT -i \"$IFACE\" -d \"$IPV6_ADDR\" -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Outbound Restrictions (OUTPUT) IPv6 ---\n\n# DNS (UDP 53, TCP 53)\nip6tables -A OUTPUT -o \"$IFACE\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\nip6tables -A OUTPUT -o \"$IFACE\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Persistence ---\n# Install persistence package if missing (Debian/Ubuntu)\nif command -v apt-get &> /dev/null; then\n# [dropped]     apt-get update && apt-get install -y iptables-persistent netfilter-persistent\nfi\n\n# Save rules\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\n# Or use the service wrapper\n# [dropped] netfilter-persistent save\n\necho \"Firewall rules applied and saved.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

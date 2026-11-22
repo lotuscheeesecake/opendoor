@@ -1,0 +1,62 @@
+{
+ "intent": "t2-032",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1354,
+   "tokens_out": 3348,
+   "latency_s": 64.33,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & chains (IPv4) ---\niptables -F\niptables -X\n\n# --- Set Default Policies (IPv4) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (IPv4) ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (responses to outgoing traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# NOTE: No blanket ICMP allow. IPv4 ICMP (including Echo Request) is blocked by default policy.\n# PMTUD (Type 3 Code 4) is blocked; this breaks IPv4 PMTUD but satisfies \"Block all other incoming traffic\".\n\n# --- Service Rules (IPv4 Only) ---\n\n# 1. WireGuard (UDP 51820) - Allow from ANYWHERE (0.0.0.0/0 implied)\niptables -A INPUT -p udp --dport 51820 -j ACCEPT\n\n# 2. NFS (TCP 2049) - VPN Gateway (203.0.113.17)\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 2049 -j ACCEPT\n\n# 3. NFS (TCP 2049) - Partner Network (192.0.2.0/25)\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 2049 -j ACCEPT\n\n# 4. Prometheus Node Exporter (TCP 9100) - Office Range (203.0.113.0/28)\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9100 -j ACCEPT\n\n# 5. Elasticsearch (TCP 9200) - Partner Network (192.0.2.0/25)\niptables -A INPUT -p tcp -s 192.0.2.0/25 --dport 9200 -j ACCEPT\n\n# --- End of IPv4 Rules ---\n# All other IPv4 traffic is dropped by the default INPUT policy.\n\n\n# --- Flush existing rules & chains (IPv6) ---\nip6tables -F\nip6tables -X\n\n# --- Set Default Policies (IPv6) ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (IPv6) ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Essential ICMPv6 (Neighbor Discovery, PMTUD, Error reporting)\n# IPv6 requires these for basic connectivity (Layer 2 resolution, routing, MTU).\n# Echo Request (ping, type 128) is NOT included here, so it will be dropped.\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# --- Service Rules (IPv6) ---\n# NONE.\n# WireGuard, NFS, Prometheus, Elasticsearch are explicitly IPv4 only per requirements.\n\n# --- End of IPv6 Rules ---\n# All other IPv6 traffic (including ICMPv6 Echo Request) is dropped by the default INPUT policy.\n\n\n# Verification commands (run manually):\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n\n# Persistence (Debian/Ubuntu example):\n# apt-get update && apt-get install -y iptables-persistent\n# (Select Yes to save current rules)\n# Or manually:\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

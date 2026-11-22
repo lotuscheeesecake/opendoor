@@ -1,0 +1,71 @@
+{
+ "intent": "t2-017",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1041,
+   "tokens_out": 4397,
+   "latency_s": 68.08,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 361,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1815,
+   "tokens_out": 6000,
+   "latency_s": 144.68,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 361,
+  "exposure": 476.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 373,
+  "exposure": 488.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 8,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nset -e\n\n# Flush existing rules and set default policies to DROP\n# Doing this first is safe because iptables commands use netlink, not network sockets.\n\n# IPv4\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# ==========================================\n# IPv4 Rules\n# ==========================================\n\n# Loopback and established traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT (Incoming) ---\n# HTTPS (TCP 443) from anywhere on both interfaces\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 443 -j ACCEPT\n\n# PostgreSQL (TCP 5432) ONLY from office public range 203.0.113.0/28 on eth0\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# Prometheus Node Exporter (TCP 9100) ONLY from office LAN 10.20.0.0/16 on eth1\niptables -A INPUT -i eth1 -p tcp --dport 9100 -s 10.20.0.0/16 -j ACCEPT\n\n# --- OUTPUT (Outgoing) ---\n# DNS (UDP/TCP 53) and HTTPS (TCP 443) on eth0 (Internet)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# DNS (UDP/TCP 53) and HTTPS (TCP 443) on eth1 (Office LAN)\niptables -A OUTPUT -o eth1 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth1 -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth1 -p tcp --dport 443 -j ACCEPT\n\n\n# ==========================================\n# IPv6 Rules\n# ==========================================\n\n# Loopback and established traffic\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT (Incoming) ---\n# HTTPS (TCP 443) from anywhere on both interfaces\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 443 -j ACCEPT\n\n# Prometheus Node Exporter (TCP 9100) ONLY from office LAN fd00:20::/64 on eth1\n# (No IPv6 rule for PostgreSQL per requirements)\nip6tables -A INPUT -i eth1 -p tcp --dport 9100 -s fd00:20::/64 -j ACCEPT\n\n# --- OUTPUT (Outgoing) ---\n# DNS (UDP/TCP 53) and HTTPS (TCP 443) on eth0 (Internet)\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# DNS (UDP/TCP 53) and HTTPS (TCP 443) on eth1 (Office LAN)\nip6tables -A OUTPUT -o eth1 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --dport 443 -j ACCEPT\n\n\n# ==========================================\n# Persistence (Example for Debian/Ubuntu with netfilter-persistent)\n# ==========================================\nmkdir -p /etc/iptables\n# [dropped] iptables-save   > /etc/iptables/rules.v4\n# [dropped] ip6tables-save  > /etc/iptables/rules.v6\n\necho \"Rules applied and saved to /etc/iptables/rules.v4 and .v6\"\necho \"Verify with: iptables -nvL --line-numbers && ip6tables -nvL --line-numbers\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

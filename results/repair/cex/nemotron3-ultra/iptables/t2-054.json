@@ -1,0 +1,62 @@
+{
+ "intent": "t2-054",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 2485,
+   "tokens_out": 4225,
+   "latency_s": 120.58,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies to ACCEPT temporarily (safety)\niptables -F\niptables -X\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- INPUT CHAIN ---\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related connections (CRITICAL - must be first real rule)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Allow Minecraft (TCP 25565) from anywhere (IPv4 ONLY)\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# 5. Allow SSH (TCP 22) ONLY from Jump Host (192.0.2.200) and Office (203.0.113.0/28)\niptables -A INPUT -p tcp --dport 22 -s 192.0.2.200 -j ACCEPT\niptables -A INPUT -p tcp --dport 22 -s 203.0.113.0/28 -j ACCEPT\n\n# 6. Allow SNMP (UDP 161) ONLY from Office (203.0.113.0/28)\niptables -A INPUT -p udp --dport 161 -s 203.0.113.0/28 -j ACCEPT\n\n# 7. Set Default INPUT Policy to DROP (Blocks everything else, including all ICMPv4)\niptables -P INPUT DROP\n\n# --- FORWARD CHAIN ---\n# Block forwarding (this is a server, not a router)\niptables -P FORWARD DROP\n\n# --- OUTPUT CHAIN ---\n# 1. Allow Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related connections\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow DNS (UDP 53 and TCP 53) to anywhere\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) to anywhere\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 5. Set Default OUTPUT Policy to DROP (Blocks all other outgoing, including ICMPv4)\niptables -P OUTPUT DROP\n\necho \"IPv4 Rules Applied.\"\n\n#!/bin/bash\n# Flush existing rules and set default policies to ACCEPT temporarily\nip6tables -F\nip6tables -X\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- INPUT CHAIN ---\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. MANDATORY ICMPv6 TYPES (Required for IPv6 operation: NDP, PMTUD, Error reporting)\n# Neighbor Discovery Protocol (NDP) - Replaces ARP\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT   # Type 134\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT  # Type 135\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT # Type 136\n# Path MTU Discovery & Error Reporting (Required for established flows via RELATED, but explicit allow ensures delivery if conntrack fails)\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT         # Type 2\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT # Type 1\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT          # Type 3\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT      # Type 4\n# NOTE: echo-request (128/Ping) and echo-reply (129) are INTENTIONALLY OMITTED to satisfy \"Block all other incoming traffic\"\n\n# 4. Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 5. Minecraft (25565), SSH (22), SNMP (161) - NOT ALLOWED (Default DROP handles this)\n\n# 6. Set Default INPUT Policy to DROP\nip6tables -P INPUT DROP\n\n# --- FORWARD CHAIN ---\nip6tables -P FORWARD DROP\n\n# --- OUTPUT CHAIN ---\n# 1. Allow Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. MANDATORY ICMPv6 OUTPUT (Required for NDP operation: RS, NS, NA)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT    # Type 133\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT  # Type 135\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT # Type 136\n# NOTE: echo-request (128/Ping), destination-unreachable, time-exceeded, parameter-problem are INTENTIONALLY OMITTED to satisfy \"block all other outgoing traffic\"\n\n# 4. Allow DNS (UDP 53 and TCP 53) to anywhere\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n\n# 5. Allow HTTPS (TCP 443) to anywhere\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 6. Set Default OUTPUT Policy to DROP\nip6tables -P OUTPUT DROP\n\necho \"IPv6 Rules Applied.\"\n\n# Verification commands (optional)\n# [dropped] iptables -L -v -n --line-numbers\n# iptables-save\n# [dropped] ip6tables -L -v -n --line-numbers\n# ip6tables-save\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

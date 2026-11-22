@@ -1,0 +1,62 @@
+{
+ "intent": "t2-056",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 2142,
+   "tokens_out": 3807,
+   "latency_s": 57.67,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 1. Loopback & Established Traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. ICMPv4 (Allow essential control messages, block Echo Request/Ping)\n# Type 3: Destination Unreachable (incl. Fragmentation Needed for PMTUD)\n# Type 11: Time Exceeded\n# Type 12: Parameter Problem\n# Type 8 (Echo Request) is intentionally omitted to satisfy \"Block all other incoming traffic\"\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 3. INPUT Rules (Incoming Services)\n\n# SIP (UDP 5060) from ANYWHERE (eth0 or eth1)\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# RDP (TCP 3389) ONLY from Jump Host 192.0.2.200\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 3389 -j ACCEPT\n\n# Redis (TCP 6379) from Jump Host 192.0.2.200\niptables -A INPUT -s 192.0.2.200 -p tcp --dport 6379 -j ACCEPT\n\n# Redis (TCP 6379) from Build Machines 10.20.12.0/22 (Internal LAN eth1)\n# Restricting to interface eth1 adds defense-in-depth\niptables -A INPUT -i eth1 -s 10.20.12.0/22 -p tcp --dport 6379 -j ACCEPT\n\n# 4. OUTPUT Rules (Outgoing Client Connections)\n# Only NEW connections for DNS (UDP 53) and HTTPS (TCP 443) are permitted.\n# Return traffic for the INPUT services above is handled by the ESTABLISHED rule at top.\n\n# DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Optional: Log dropped packets (rate limited)\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 7\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 7\n\n# --- IPv6 Rules ---\n\n# Flush existing rules and set default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 1. Loopback & Established Traffic\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. ICMPv6 (MANDATORY for IPv6 operation: NDP, Router Discovery, MTU Path Discovery)\n# Allow only required types. Block Echo Request (128) to satisfy \"Block all other incoming traffic\".\n# 1: Destination Unreachable\n# 2: Packet Too Big (PMTUD)\n# 3: Time Exceeded\n# 4: Parameter Problem\n# 133: Router Solicitation\n# 134: Router Advertisement\n# 135: Neighbor Solicitation\n# 136: Neighbor Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\n\n# Allow essential ICMPv6 outbound (RS, NS, etc.)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\n\n# 3. INPUT Rules (Incoming Services)\n\n# SIP (UDP 5060) from ANYWHERE (::/0)\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# RDP (TCP 3389) -> NO IPv6 source specified in requirements. Port remains BLOCKED.\n# Redis (TCP 6379) -> NO IPv6 source specified in requirements. Port remains BLOCKED.\n\n# 4. OUTPUT Rules (Outgoing Client Connections)\n# DNS (UDP 53) & HTTPS (TCP 443) for NEW connections.\n\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Optional: Log dropped packets\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 7\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 7\n\n# Persistence hints (distribution specific)\n# Debian/Ubuntu: apt-get install iptables-persistent -> netfilter-persistent save\n# RHEL/CentOS/Fedora: service iptables save / service ip6tables save (iptables-services package)\n# Generic: mkdir -p /etc/iptables && iptables-save > /etc/iptables/rules.v4 && ip6tables-save > /etc/iptables/rules.v6\n# Then ensure a systemd service or network hook runs iptables-restore/ip6tables-restore on boot.\n\n# Verification commands:\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

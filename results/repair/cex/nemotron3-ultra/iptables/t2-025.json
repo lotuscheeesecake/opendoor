@@ -1,0 +1,98 @@
+{
+ "intent": "t2-025",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2588,
+   "tokens_out": 3324,
+   "latency_s": 73.4,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 8,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 9,
+   "newly_broken": 8,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1762,
+   "tokens_out": 4609,
+   "latency_s": 105.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 8
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1814,
+   "tokens_out": 3736,
+   "latency_s": 67.12,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 9,
+  "exposure": 14.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 10,
+  "exposure": 17.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 1. Loopback & Established/Related Traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. INPUT Rules (Incoming Services)\n\n# Allow SMTP (TCP 25) from ANYWHERE (IPv4)\niptables -A INPUT -p tcp --dport 25 -j ACCEPT\n\n# Allow MongoDB (TCP 27017) ONLY from Office LAN (10.20.0.0/16) via eth1\niptables -A INPUT -i eth1 -p tcp --dport 27017 -s 10.20.0.0/16 -j ACCEPT\n\n# Allow PostgreSQL (TCP 5432) ONLY from Monitoring Server (10.20.9.4) via eth1\niptables -A INPUT -i eth1 -p tcp --dport 5432 -s 10.20.9.4 -j ACCEPT\n\n# 3. OUTPUT Rules (Outgoing Connections)\n# DNS (UDP 53 & TCP 53) - Outbound via eth0\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP (TCP 80) & HTTPS (TCP 443) - Outbound via eth0\niptables -A OUTPUT -o eth0 -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# NTP (UDP 123) - Outbound via eth0\niptables -A OUTPUT -o eth0 -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow outgoing traffic to Office LAN (eth1) for local management/monitoring\niptables -A OUTPUT -o eth1 -j ACCEPT\n\n# 4. Logging (Optional: Log dropped packets)\niptables -A INPUT -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\n\n\n#!/bin/bash\n# Flush existing rules and set default policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 1. Loopback & Established/Related Traffic\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. ICMPv6 (Allow only types required for IPv6 core functionality: NDP, PMTUD, RA)\n# INPUT: Router Advertisement (134), Neighbor Solicitation (135), Neighbor Advertisement (136), Redirect (137)\n#        Packet Too Big (2), Parameter Problem (4), Destination Unreachable (1), Time Exceeded (3)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT  # Router Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT  # Neighbor Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT  # Neighbor Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 137 -j ACCEPT  # Redirect\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT    # Packet Too Big (PMTUD)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT    # Parameter Problem\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT    # Destination Unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT    # Time Exceeded\n\n# OUTPUT: Router Solicitation (133), Neighbor Solicitation (135)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT # Router Solicitation\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT # Neighbor Solicitation\n\n# 3. INPUT Rules (Incoming Services)\n\n# Allow SMTP (TCP 25) from ANYWHERE (IPv6)\nip6tables -A INPUT -p tcp --dport 25 -j ACCEPT\n\n# Allow MongoDB (TCP 27017) ONLY from Office LAN (10.20.0.0/16) -> IPv4 ONLY per requirement.\n# No ip6tables rule for port 27017.\n\n# Allow PostgreSQL (TCP 5432) ONLY from Monitoring Server (10.20.9.4) -> IPv4 ONLY per requirement.\n# No ip6tables rule for port 5432.\n\n# 4. OUTPUT Rules (Outgoing Connections)\n# DNS (UDP 53 & TCP 53) - Outbound via eth0\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP (TCP 80) & HTTPS (TCP 443) - Outbound via eth0\nip6tables -A OUTPUT -o eth0 -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# NTP (UDP 123) - Outbound via eth0\nip6tables -A OUTPUT -o eth0 -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow outgoing traffic to Office LAN (eth1)\nip6tables -A OUTPUT -o eth1 -j ACCEPT\n\n# 5. Logging (Optional)\nip6tables -A INPUT -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

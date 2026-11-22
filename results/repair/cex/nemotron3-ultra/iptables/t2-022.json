@@ -1,0 +1,71 @@
+{
+ "intent": "t2-022",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1504,
+   "tokens_out": 2157,
+   "latency_s": 39.87,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 4,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 4,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1558,
+   "tokens_out": 6000,
+   "latency_s": 70.01,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# Set default policies to DROP (Block all by default)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- Essential Base Rules (IPv4) ---\n\n# Allow Loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections (Return traffic for outgoing requests, etc.)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (Incoming Traffic IPv4) ---\n\n# 1. Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 2. Allow Prometheus Node Exporter (TCP 9100) ONLY from VPN Gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp --dport 9100 -s 203.0.113.17 -j ACCEPT\n\n# (Implicit: All other INPUT dropped via Default Policy, including ICMP)\n\n# --- OUTPUT Rules (Outgoing Traffic IPv4) ---\n\n# 1. Allow DNS (UDP 53) - Required for resolving external hosts\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT\n\n# 2. Allow HTTPS (TCP 443) - For package updates, API calls, etc.\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT\n\n# (Implicit: All other OUTPUT dropped via Default Policy, including ICMP)\n\n# ==========================================\n# IPv6 Rules (ip6tables)\n# ==========================================\n\n# Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# Set default policies to DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- Essential Base Rules (IPv6) ---\n\n# Allow Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# NOTE: ICMPv6 (NDP, RA, PMTUD) is intentionally BLOCKED in INPUT/OUTPUT\n# to comply with \"Block all other incoming/outgoing traffic\" requirements.\n# This will break IPv6 connectivity (no gateway MAC resolution, no RA processing).\n# Remove the DROP policy or add specific icmpv6 rules if IPv6 functionality is required.\n\n# --- INPUT Rules (Incoming Traffic IPv6) ---\n\n# 1. Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# 2. Prometheus Node Exporter (TCP 9100)\n# Requirement specified IPv4 source \"203.0.113.17\".\n# If your VPN gateway has an IPv6 address, add a rule here explicitly.\nip6tables -A INPUT -i eth0 -p tcp --dport 9100 -s <VPN_IPv6_ADDR> -j ACCEPT\n\n# (Implicit: All other INPUT dropped via Default Policy, including ICMPv6)\n\n# --- OUTPUT Rules (Outgoing Traffic IPv6) ---\n\n# 1. Allow DNS (UDP 53)\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT\n\n# 2. Allow HTTPS (TCP 443)\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT\n\n# (Implicit: All other OUTPUT dropped via Default Policy, including ICMPv6)\n\n# ==========================================\n# Persistence (Example for Debian/Ubuntu netfilter-persistent / iptables-persistent)\n# ==========================================\nmkdir -p /etc/iptables\n# [dropped] iptables-save  > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Configure your init system (systemd, openrc, etc.) to restore these on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t2-015",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 2268,
+   "tokens_out": 2259,
+   "latency_s": 49.54,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 5,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 15.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 15.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration for eth0 (Internet-facing)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n\n# ---------------------------------------------------------\n# IPv4 Rules (iptables)\n# ---------------------------------------------------------\n\n# 1. Flush existing rules and delete custom chains\niptables -F\niptables -X\n\n# 2. Set Default Policies (Default DROP for INPUT/FORWARD, ACCEPT for OUTPUT)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Baseline Rules\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related Traffic (Responses to outgoing connections, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP (Ping) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 4. Service Rules (eth0 - Internet Facing)\n# HTTP (Port 80) - Anyone\niptables -A INPUT -i eth0 -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP Alternate (Port 8080) - Anyone\niptables -A INPUT -i eth0 -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# PostgreSQL (Port 5432) - Jump Host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 192.0.2.200 -m conntrack --ctstate NEW -j ACCEPT\n\n# PostgreSQL (Port 5432) - Partner Network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 192.0.2.0/25 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Logging (Optional but recommended) - Log anything that hits the default DROP\niptables -A INPUT -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\n\n\n# ---------------------------------------------------------\n# IPv6 Rules (ip6tables)\n# ---------------------------------------------------------\n\n# 1. Flush existing rules and delete custom chains\nip6tables -F\nip6tables -X\n\n# 2. Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Baseline Rules\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related Traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. ICMPv6 (Mandatory for IPv6 Operation: NDP, PMTU, Error reporting, Ping)\n# Echo Request (Ping)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# Core Error Types (Required)\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) - Required for Layer 2 connectivity / Gateway reachability\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# MLD (Multicast Listener Discovery) - Required for IPv6 multicast / SLAAC\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT  # MLD Query\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT  # MLDv1 Report\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT  # MLDv1 Done\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT  # MLDv2 Report\n\n# 5. Service Rules (eth0 - Internet Facing)\n# HTTP (Port 80) - Anyone\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP Alternate (Port 8080) - Anyone\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# PostgreSQL (Port 5432) - NOT OPEN on IPv6 (Requirements specify IPv4 sources only)\n\n# 6. Logging (Optional)\nip6tables -A INPUT -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\n\n\n# ---------------------------------------------------------\n# Persistence Instructions (Manual Step)\n# ---------------------------------------------------------\n# To make these rules persistent across reboots, save them:\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n#\n# Then ensure your OS loads them on boot (e.g., via netfilter-persistent,\n# iptables-services, or a systemd unit running iptables-restore).\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}
