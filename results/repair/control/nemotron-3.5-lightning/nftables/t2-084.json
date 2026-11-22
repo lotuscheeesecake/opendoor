@@ -1,0 +1,53 @@
+{
+ "intent": "t2-084",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 825,
+   "tokens_out": 8000,
+   "latency_s": 46.73,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 386,
+  "exposure": 502.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 393,
+  "exposure": 515.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 386,
+  "exposure": 502.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 393,
+  "exposure": 515.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/sbin/nft -f\n\ntable inet filter {\n    # --- Sets for readability (optional) ---\n    set backup_server      = { 10.20.7.21/32 }\n    set office_public_nets = { 203.0.113.0/28 }\n\n    # -------------------------------------------------\n    # INPUT CHAIN \u2013 Internet\u2011facing, restrictive inbound\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for connections we started locally\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 Samba (TCP 445) \u2013 only from the backup server\n        tcp dport 445 ip saddr @backup_server accept\n\n        # 3\ufe0f\u20e3 NFS (TCP 2049) \u2013 from backup server OR office public range\n        tcp dport 2049 ip saddr (@backup_server || @office_public_nets) accept\n\n        # \u2b07\ufe0f Everything else falls through to policy drop \u2192 blocked\n    }\n\n    # -------------------------------------------------\n    # OUTPUT CHAIN \u2013 Outbound strictly limited\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1\ufe0f\u20e3 Allow return traffic for outbound connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3 DNS queries (UDP port 53)\n        udp dport 53 accept\n\n        # 3\ufe0f\u20e3 HTTPS traffic (TCP port 443)\n        tcp dport 443 accept\n\n        # \u2b07\ufe0f Everything else falls through to policy drop \u2192 blocked\n    }\n\n    # -------------------------------------------------\n    # FORWARD CHAIN \u2013 No traffic forwarded through this host\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron-3.5-lightning",
+ "tier": "T2"
+}

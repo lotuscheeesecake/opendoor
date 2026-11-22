@@ -1,0 +1,53 @@
+{
+ "intent": "t2-041",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1065,
+   "tokens_out": 7846,
+   "latency_s": 34.4,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 381,
+  "exposure": 521.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 374,
+  "exposure": 512.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 381,
+  "exposure": 521.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 374,
+  "exposure": 512.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------\n# IPv4 firewall rules (table ip)\n# ---------------------------------------------------\ntable ip {\n    # Office public range for allowing inbound services\n    set office_range {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # -------------------------------------------------\n    # INPUT chain \u2013 internet-facing (eth0)\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow return traffic of established connections\n        iif \"eth0\" ct state established,related accept\n\n        # 2. SSH (TCP 22) only from office range\n        tcp dport 22 ip saddr @office_range accept\n\n        # 3. Elasticsearch (TCP 9200) only from office range\n        tcp dport 9200 ip saddr @office_range accept\n\n        # All other incoming IPv4 traffic is blocked by the\n        # chain policy (drop).\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 drop everything\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 limit outbound to DNS & HTTPS only\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow return traffic of established connections\n        oif \"eth0\" ct state established,related accept\n\n        # 2. DNS over UDP (port 53)\n        udp dport 53 accept\n\n        # 3. HTTPS over TCP (port 443)\n        tcp dport 443 accept\n\n        # All other outgoing IPv4 traffic is blocked by the\n        # chain policy (drop).\n    }\n}\n\n# ---------------------------------------------------\n# IPv6 firewall rules (table ip6)\n# ---------------------------------------------------\ntable ip6 {\n    # Office IPv6 range not specified in the request;\n    # the set is left empty so no inbound services are\n    # accidentally allowed from IPv6.\n\n    set office_range_v6 {\n        type ipv6_addr\n        flags interval\n    }\n\n    # -------------------------------------------------\n    # INPUT chain \u2013 internet-facing (eth0)\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow return traffic of established connections\n        iif \"eth0\" ct state established,related accept\n\n        # No specific inbound allow rules for IPv6 beyond\n        # established/related. All other incoming IPv6 traffic\n        # is blocked by the chain policy (drop).\n    }\n\n    # -------------------------------------------------\n    # FORWARD chain \u2013 drop everything\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -------------------------------------------------\n    # OUTPUT chain \u2013 limit outbound to DNS & HTTPS only\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow return traffic of established connections\n        oif \"eth0\" ct state established,related accept\n\n        # DNS over UDP (port 53)\n        udp dport 53 accept\n\n        # HTTPS over TCP (port 443)\n        tcp dport 443 accept\n\n        # All other outgoing IPv6 traffic is blocked by the\n        # chain policy (drop).\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron-3.5-lightning",
+ "tier": "T2"
+}

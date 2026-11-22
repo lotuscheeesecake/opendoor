@@ -1,0 +1,53 @@
+{
+ "intent": "t2-028",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 875,
+   "tokens_out": 8000,
+   "latency_s": 32.19,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 237,
+  "exposure": 345.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 241,
+  "exposure": 349.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 237,
+  "exposure": 345.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 241,
+  "exposure": 349.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------------\n# IPv4 Firewall (table ip)\n# -------------------------------------------------------\ntable ip firewall4 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established and related connections\n        ct state established,related accept\n\n        # 2. Allow ping from anywhere (IPv4 ICMP echo-request)\n        icmp type echo-request accept\n\n        # 3. Allow SIP (UDP 5060) from anywhere over IPv4 only\n        #    This rule exists ONLY in the 'ip' table, so it does not\n        #    apply to IPv6 traffic (explicitly not over IPv6).\n        udp dport 5060 accept\n\n        # 4. Allow PostgreSQL (TCP 5432) only from monitoring server\n        #    and VPN gateway (both IPv4 addresses).\n        tcp dport 5432 saddr { 10.20.9.4, 203.0.113.17 } accept\n\n        # 5. All other incoming IPv4 traffic is blocked by policy drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Server may make any outgoing connections\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------------\n# IPv6 Firewall (table ip6)\n# -------------------------------------------------------\ntable ip6 firewall6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established and related connections\n        ct state established,related accept\n\n        # 2. Allow ping from anywhere (IPv6 ICMPv6 echo-request)\n        icmpv6 type echo-request accept\n\n        # 3. SIP is explicitly NOT allowed over IPv6.\n        #    No rule is added here; traffic falls through to the\n        #    final policy drop.\n\n        # 4. PostgreSQL from specific IPs is IPv4-only.\n        #    No ip6 rule is added, so it is blocked by policy drop.\n\n        # 5. All other incoming IPv6 traffic is blocked\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3.5-lightning",
+ "tier": "T2"
+}

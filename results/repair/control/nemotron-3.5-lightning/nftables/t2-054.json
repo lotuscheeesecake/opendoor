@@ -1,0 +1,53 @@
+{
+ "intent": "t2-054",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1054,
+   "tokens_out": 8000,
+   "latency_s": 39.95,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 431,
+  "exposure": 570.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 428,
+  "exposure": 571.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 431,
+  "exposure": 570.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 428,
+  "exposure": 571.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/sbin/nft -f\n\n# -------------------------------------------------\n# Flush existing ruleset (optional, use with care)\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n# IPv4 rules\n# -------------------------------------------------\ntable ip {\n    # Address sets\n    set office_ipv4   = { 203.0.113.0/28 }\n    set jump_host     = { 192.0.2.200 }\n\n    chain input {\n        type filter hook input priority 0; policy drop\n        iif \"eth0\"                          # apply only on the internet-facing interface\n\n        # 1\ufe0f\u20e3 Return traffic for connections we started\n        ct state established, related accept\n\n        # 2\ufe0f\u20e3 HTTPS (TCP 443) from anywhere (IPv4 + IPv6 covered separately)\n        tcp dport 443 accept\n\n        # 3\ufe0f\u20e3 Minecraft (TCP 25565) from anywhere \u2014 IPv4 only\n        #    Placed in the `ip` table, so it naturally does NOT match IPv6 packets.\n        tcp dport 25565 accept\n\n        # 4\ufe0f\u20e3 SSH (TCP 22) from the jump host\n        ip saddr @jump_host tcp dport 22 accept\n\n        # 5\ufe0f\u20e3 SSH (TCP 22) from the office public range\n        ip saddr @office_ipv4 tcp dport 22 accept\n\n        # 6\ufe0f\u20e3 SNMP (UDP 161) from the office public range only\n        udp dport 161 ip saddr @office_ipv4 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop\n        oif \"eth0\"                          # apply only on the internet-facing interface\n\n        # Allow DNS outbound (both UDP and TCP port 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS outbound\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop\n    }\n}\n\n# -------------------------------------------------\n# IPv6 rules\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop\n        iif \"eth0\"\n\n        # Allow return traffic for established connections\n        ct state established, related accept\n\n        # Allow HTTPS (TCP 443) from anywhere \u2014 includes IPv6\n        tcp dport 443 accept\n        # Note: No Minecraft/SSP/SNMP rules here \u2192 those are IPv4\u2011only by absence\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop\n        oif \"eth0\"\n\n        # Allow DNS outbound (both UDP and TCP port 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTPS outbound\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3.5-lightning",
+ "tier": "T2"
+}
