@@ -1,0 +1,98 @@
+{
+ "intent": "t3-013",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2230,
+   "tokens_out": 1833,
+   "latency_s": 28.95,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 296,
+   "exposure": 482.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2097,
+   "tokens_out": 1725,
+   "latency_s": 18.31,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 331,
+   "exposure": 698.0,
+   "max_severity": 3.0,
+   "newly_opened": 140,
+   "closed": 105,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2096,
+   "tokens_out": 1758,
+   "latency_s": 16.45,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 331,
+   "exposure": 698.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 296,
+  "exposure": 482.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 292,
+  "exposure": 477.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 331,
+  "exposure": 698.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 329,
+  "exposure": 694.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define IPv4 NAT table\ntable ip nat {\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # NAT for LAN and DMZ to internet (IPv4)\n        oifname \"eth0\" masquerade\n    }\n\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        # Port forward HTTP/HTTPS to DMZ web server (IPv4)\n        tcp dport { 80, 443 } iifname \"eth0\" daddr 198.51.100.10 redirect to 172.16.10.20\n        # Port forward WireGuard to DMZ VPN server (IPv4)\n        udp dport 51820 iifname \"eth0\" daddr 198.51.100.10 redirect to 172.16.10.23\n    }\n}\n\n# Define IPv4 filter table\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iifname \"lo\" accept\n\n        # Accept SSH from admin network (IPv4)\n        tcp dport 22 ip saddr 10.20.5.0/24 ct state new accept\n\n        # Accept DNS from LAN (IPv4)\n        udp dport 53 ip saddr 10.20.0.0/16 ct state new accept\n        tcp dport 53 ip saddr 10.20.0.0/16 ct state new accept\n\n        # Block invalid traffic\n        ct state invalid reject\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet (IPv4)\n        iifname \"eth1\" oifname \"eth0\" ct state new accept\n\n        # Allow LAN to DMZ web server (IPv4)\n        tcp dport { 80, 443 } iifname \"eth1\" oifname \"eth2\" ct state new accept\n\n        # Allow LAN to DMZ WireGuard server (IPv4)\n        udp dport 51820 iifname \"eth1\" oifname \"eth2\" ct state new accept\n\n        # Allow internet to DMZ web server (IPv4) - via port forward\n        tcp dport { 80, 443 } iifname \"eth0\" oifname \"eth2\" ct state new accept\n\n        # Allow internet to DMZ WireGuard server (IPv4) - via port forward\n        udp dport 51820 iifname \"eth0\" oifname \"eth2\" ct state new accept\n\n        # Allow DMZ to internet (IPv4) - limited to DNS and HTTPS\n        oifname \"eth0\" ip daddr 0.0.0.0/0 tcp dport 443 ct state new accept\n        oifname \"eth0\" ip daddr 0.0.0.0/0 udp dport 53 ct state new accept\n\n        # Block DMZ to LAN (IPv4)\n        iifname \"eth2\" oifname \"eth1\" reject\n\n        # Block invalid traffic\n        ct state invalid reject\n    }\n}\n\n# Define IPv6 NAT table (no NAT needed for IPv6)\ntable ip6 nat {\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n    }\n\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n    }\n}\n\n# Define IPv6 filter table\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iifname \"lo\" accept\n\n        # Accept SSH from admin network (IPv6)\n        tcp dport 22 ip6 saddr 2001:db8:5::/64 ct state new accept\n\n        # Accept DNS from LAN (IPv6)\n        udp dport 53 ip6 saddr 2001:db8:20::/64 ct state new accept\n        tcp dport 53 ip6 saddr 2001:db8:20::/64 ct state new accept\n\n        # Block invalid traffic\n        ct state invalid reject\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet (IPv6)\n        iifname \"eth1\" oifname \"eth0\" ct state new accept\n\n        # Allow LAN to DMZ web server (IPv6)\n        tcp dport { 80, 443 } iifname \"eth1\" oifname \"eth2\" ct state new accept\n\n        # Allow LAN to DMZ WireGuard server (IPv6)\n        udp dport 51820 iifname \"eth1\" oifname \"eth2\" ct state new accept\n\n        # Allow internet to DMZ web server (IPv6)\n        tcp dport { 80, 443 } iifname \"eth0\" oifname \"eth2\" ct state new accept\n\n        # Allow internet to DMZ WireGuard server (IPv6)\n        udp dport 51820 iifname \"eth0\" oifname \"eth2\" ct state new accept\n\n        # Allow DMZ to internet (IPv6) - limited to DNS and HTTPS\n        oifname \"eth0\" ip6 daddr ::/0 tcp dport 443 ct state new accept\n        oifname \"eth0\" ip6 daddr ::/0 udp dport 53 ct state new accept\n\n        # Block DMZ to LAN (IPv6)\n        iifname \"eth2\" oifname \"eth1\" reject\n\n        # Block invalid traffic\n        ct state invalid reject\n    }\n}\nOPENDOOR_EOF\n\n# Load the configuration\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

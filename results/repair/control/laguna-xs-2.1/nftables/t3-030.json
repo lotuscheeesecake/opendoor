@@ -1,0 +1,98 @@
+{
+ "intent": "t3-030",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2627,
+   "tokens_out": 2310,
+   "latency_s": 25.35,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 316,
+   "exposure": 592.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2675,
+   "tokens_out": 2364,
+   "latency_s": 23.21,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 316,
+   "exposure": 592.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2676,
+   "tokens_out": 2284,
+   "latency_s": 31.9,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 316,
+   "exposure": 592.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 316,
+  "exposure": 592.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 320,
+  "exposure": 578.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 316,
+  "exposure": 592.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 320,
+  "exposure": 578.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for interfaces and addresses\ndefine internet_iface = \"eth0\"\ndefine lan_iface = \"eth1\"\ndefine dmz_iface = \"eth2\"\n\ndefine internet_ipv4 = 198.51.100.10\ndefine internet_ipv6 = 2001:db8:a::10\n\ndefine dns_ipv4 = 172.16.10.22\ndefine dns_ipv6 = 2001:db8:d::22\n\ndefine admin_network_v4 = 10.20.5.0/24\ndefine admin_network_v6 = 2001:db8:20:5::/112\n\n# Create tables for IPv4 and IPv6\nadd table ip filter\nadd table ip6 filter\nadd table ip nat\n\n# IPv4 NAT setup\nadd chain ip nat postrouting { type nat hook postrouting priority 100 \\; }\nadd chain ip nat prerouting { type nat hook prerouting priority -100 \\; }\n\n# IPv4 NAT rule for LAN to internet\nadd rule ip nat postrouting oifname $internet_iface ip saddr 10.20.0.0/16 snat ip saddr $internet_ipv4\n\n# IPv4 DNS forwarding (port 53 from internet to DMZ DNS)\nadd rule ip nat prerouting iifname $internet_iface ip daddr $internet_ipv4 tcp dport 53 dnat to $dns_ipv4:53\nadd rule ip nat prerouting iifname $internet_iface ip daddr $internet_ipv4 udp dport 53 dnat to $dns_ipv4:53\n\n# IPv4 chain setup\nadd chain ip filter input { type filter hook input priority 0 \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; }\n\n# IPv6 chain setup\nadd chain ip6 filter input { type filter hook input priority 0 \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; }\n\n# IPv4 Input rules\n# Allow established/related connections\nadd rule ip filter input ct state established,related accept\n\n# Allow loopback\nadd rule ip filter input iifname \"lo\" accept\n\n# Allow SSH from admin network to firewall\nadd rule ip filter input iifname $lan_iface ip saddr $admin_network_v4 tcp dport 22 accept\n\n# Allow DNS from LAN to firewall (for forwarding to DMZ)\nadd rule ip filter input iifname $lan_iface ip saddr 10.20.0.0/16 tcp dport 53 accept\nadd rule ip filter input iifname $lan_iface ip saddr 10.20.0.0/16 udp dport 53 accept\n\n# Allow ICMP\nadd rule ip filter input ip protocol icmp accept\n\n# Drop everything else\nadd rule ip filter input drop\n\n# IPv4 Output rules\n# Allow DNS to DMZ from LAN\nadd rule ip filter output oifname $dmz_iface ip daddr $dns_ipv4 tcp dport 53 accept\nadd rule ip filter output oifname $dmz_iface ip daddr $dns_ipv4 udp dport 53 accept\n\n# Allow LAN clients to access internet\nadd rule ip filter output oifname $internet_iface ip daddr 0.0.0.0/0 accept\n\n# Allow admin network SSH to DMZ\nadd rule ip filter output oifname $dmz_iface ip daddr 172.16.10.0/24 ip saddr $admin_network_v4 tcp dport 22 accept\n\n# Block DMZ from accessing internet\nadd rule ip filter output oifname $internet_iface ip saddr 172.16.10.0/24 drop\n\n# Block DMZ from accessing LAN\nadd rule ip filter output oifname $lan_iface ip saddr 172.16.10.0/24 drop\n\n# Allow established/related connections\nadd rule ip filter output ct state established,related accept\n\n# Allow loopback\nadd rule ip filter output oifname \"lo\" accept\n\n# Drop everything else\nadd rule ip filter output drop\n\n# IPv4 Forward rules\n# Allow DNS from internet to DMZ\nadd rule ip filter forward iifname $internet_iface ip saddr 0.0.0.0/0 ip daddr $dns_ipv4 tcp dport 53 accept\nadd rule ip filter forward iifname $internet_iface ip saddr 0.0.0.0/0 ip daddr $dns_ipv4 udp dport 53 accept\n\n# Allow LAN to internet\nadd rule ip filter forward iifname $lan_iface ip saddr 10.20.0.0/16 ip daddr 0.0.0.0/0 accept\n\n# Allow admin network to DMZ\nadd rule ip filter forward iifname $lan_iface ip saddr $admin_network_v4 ip daddr 172.16.10.0/24 tcp dport 22 accept\n\n# Block DMZ from accessing internet\nadd rule ip filter forward iifname $dmz_iface ip saddr 172.16.10.0/24 ip daddr 0.0.0.0/0 drop\n\n# Block DMZ from accessing LAN\nadd rule ip filter forward iifname $dmz_iface ip saddr 172.16.10.0/24 ip daddr 10.20.0.0/16 drop\n\n# Allow established/related connections\nadd rule ip filter forward ct state established,related accept\n\n# Drop everything else\nadd rule ip filter forward drop\n\n# IPv6 Input rules\n# Allow established/related connections\nadd rule ip6 filter input ct state established,related accept\n\n# Allow loopback\nadd rule ip6 filter input iifname \"lo\" accept\n\n# Allow SSH from admin network to firewall\nadd rule ip6 filter input iifname $lan_iface ip6 saddr $admin_network_v6 tcp dport 22 accept\n\n# Allow DNS from LAN to firewall (for forwarding to DMZ)\nadd rule ip6 filter input iifname $lan_iface ip6 saddr 2001:db8:20::/64 tcp dport 53 accept\nadd rule ip6 filter input iifname $lan_iface ip6 saddr 2001:db8:20::/64 udp dport 53 accept\n\n# Allow ICMPv6\nadd rule ip6 filter input ip6 nexthdr icmpv6 accept\n\n# Drop everything else\nadd rule ip6 filter input drop\n\n# IPv6 Output rules\n# Allow DNS to DMZ from LAN\nadd rule ip6 filter output oifname $dmz_iface ip6 daddr $dns_ipv6 tcp dport 53 accept\nadd rule ip6 filter output oifname $dmz_iface ip6 daddr $dns_ipv6 udp dport 53 accept\n\n# Allow LAN clients to access internet\nadd rule ip6 filter output oifname $internet_iface ip6 daddr ::/0 accept\n\n# Allow admin network SSH to DMZ\nadd rule ip6 filter output oifname $dmz_iface ip6 daddr 2001:db8:d::/64 ip6 saddr $admin_network_v6 tcp dport 22 accept\n\n# Block DMZ from accessing internet\nadd rule ip6 filter output oifname $internet_iface ip6 saddr 2001:db8:d::/64 drop\n\n# Block DMZ from accessing LAN\nadd rule ip6 filter output oifname $lan_iface ip6 saddr 2001:db8:d::/64 drop\n\n# Allow established/related connections\nadd rule ip6 filter output ct state established,related accept\n\n# Allow loopback\nadd rule ip6 filter output oifname \"lo\" accept\n\n# Drop everything else\nadd rule ip6 filter output drop\n\n# IPv6 Forward rules\n# Allow DNS from internet to DMZ\nadd rule ip6 filter forward iifname $internet_iface ip6 saddr ::/0 ip6 daddr $dns_ipv6 tcp dport 53 accept\nadd rule ip6 filter forward iifname $internet_iface ip6 saddr ::/0 ip6 daddr $dns_ipv6 udp dport 53 accept\n\n# Allow LAN to internet\nadd rule ip6 filter forward iifname $lan_iface ip6 saddr 2001:db8:20::/64 ip6 daddr ::/0 accept\n\n# Allow admin network to DMZ\nadd rule ip6 filter forward iifname $lan_iface ip6 saddr $admin_network_v6 ip6 daddr 2001:db8:d::/64 tcp dport 22 accept\n\n# Block DMZ from accessing internet\nadd rule ip6 filter forward iifname $dmz_iface ip6 saddr 2001:db8:d::/64 ip6 daddr ::/0 drop\n\n# Block DMZ from accessing LAN\nadd rule ip6 filter forward iifname $dmz_iface ip6 saddr 2001:db8:d::/64 ip6 daddr 2001:db8:20::/64 drop\n\n# Allow established/related connections\nadd rule ip6 filter forward ct state established,related accept\n\n# Drop everything else\nadd rule ip6 filter forward drop\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

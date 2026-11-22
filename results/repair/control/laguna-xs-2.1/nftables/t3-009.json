@@ -1,0 +1,98 @@
+{
+ "intent": "t3-009",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1449,
+   "tokens_out": 1214,
+   "latency_s": 15.26,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 18,
+   "n_forbidden_passed": 313,
+   "exposure": 666.5,
+   "max_severity": 3.0,
+   "newly_opened": 70,
+   "closed": 62,
+   "newly_broken": 1,
+   "fixed": 4
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1316,
+   "tokens_out": 1153,
+   "latency_s": 10.48,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 18,
+   "n_forbidden_passed": 313,
+   "exposure": 666.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1382,
+   "tokens_out": 1232,
+   "latency_s": 12.39,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 341,
+   "exposure": 682.0,
+   "max_severity": 3.0,
+   "newly_opened": 147,
+   "closed": 118,
+   "newly_broken": 5,
+   "fixed": 4
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 306,
+  "exposure": 642.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 310,
+  "exposure": 654.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 341,
+  "exposure": 682.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 337,
+  "exposure": 669.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define IPv4 NAT table\ntable ip nat {\n    chain postrouting {\n        type nat postrouting priority srcnat; policy accept;\n        oifname \"eth0\" masquerade\n    }\n\n    chain prerouting {\n        type nat prerouting priority dstnat; policy accept;\n        iifname \"eth0\" ip protocol tcp tcp dport {80, 443} dnat to 172.16.10.20\n    }\n}\n\n# Define IPv4 filter table\ntable ip filter {\n    chain input {\n        type filter input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iifname \"lo\" accept\n\n        # SSH from admin network (IPv4)\n        ip saddr 10.20.5.0/24 tcp dport 22 ct state new accept\n\n        # Allow web server access (IPv4) - DNAT target\n        ip daddr 172.16.10.20 tcp dport {80, 443} ct state new accept\n    }\n\n    chain forward {\n        type filter forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # LAN to internet (any port)\n        iifname \"eth1\" oifname \"eth0\" accept\n\n        # DMZ to internet (DNS and HTTPS only)\n        iifname \"eth2\" oifname \"eth0\" udp dport 53 ct state new accept\n        iifname \"eth2\" oifname \"eth0\" tcp dport 443 ct state new accept\n\n        # Web server from internet to DMZ (IPv4) - DNAT target\n        ip daddr 172.16.10.20 tcp dport {80, 443} oifname \"eth2\" ct state new accept\n\n        # Block DMZ to LAN\n        iifname \"eth2\" oifname \"eth1\" reject with icmpx host-unreachable\n    }\n}\n\n# Define IPv6 filter table\ntable ip6 filter {\n    chain input {\n        type filter input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iifname \"lo\" accept\n\n        # SSH from admin network (IPv6)\n        ip6 saddr 2001:db8:20::/64 tcp dport 22 ct state new accept\n\n        # Web server access (IPv6)\n        ip6 daddr 2001:db8:d::20 tcp dport {80, 443} ct state new accept\n    }\n\n    chain forward {\n        type filter forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # LAN to internet (any port)\n        iifname \"eth1\" oifname \"eth0\" accept\n\n        # DMZ to internet (DNS and HTTPS only)\n        iifname \"eth2\" oifname \"eth0\" udp dport 53 ct state new accept\n        iifname \"eth2\" oifname \"eth0\" tcp dport 443 ct state new accept\n\n        # Web server from internet to DMZ (IPv6)\n        ip6 daddr 2001:db8:d::20 tcp dport {80, 443} oifname \"eth2\" ct state new accept\n\n        # Block DMZ to LAN\n        iifname \"eth2\" oifname \"eth1\" reject with icmp6 port-unreachable\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t3-002",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1915,
+   "tokens_out": 1626,
+   "latency_s": 20.97,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 36,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 8,
+   "fixed": 5
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1773,
+   "tokens_out": 1447,
+   "latency_s": 16.27,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 36,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1806,
+   "tokens_out": 1557,
+   "latency_s": 17.37,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 34,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 2,
+   "fixed": 4
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 33,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 32,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 34,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 46,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define tables\ntable ip nat {\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        oifname \"eth0\" masquerade\n    }\n}\n\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iifname \"lo\" accept\n\n        # Accept SSH from admin network\n        iifname \"eth1\" ip saddr 10.20.5.0/24 tcp dport 22 accept\n\n        # Accept DNS from LAN (UDP and TCP)\n        iifname \"eth1\" udp dport 53 accept\n        iifname \"eth1\" tcp dport 53 accept\n\n        # Accept ICMP from LAN\n        iifname \"eth1\" ip protocol icmp accept\n\n        # Accept ping to firewall from LAN\n        iifname \"eth1\" ip protocol icmp icmp type echo-request accept\n\n        # Drop invalid packets\n        ct state invalid drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow LAN to use mail server (ports 25, 993)\n        iifname \"eth1\" oifname \"eth2\" ip daddr 172.16.10.21 tcp dport { 25, 993 } accept\n\n        # Allow LAN to access internet\n        iifname \"eth1\" oifname \"eth0\" accept\n\n        # Allow mail server from internet (port 25)\n        iifname \"eth0\" oifname \"eth2\" ip daddr 172.16.10.21 tcp dport 25 accept\n\n        # Allow mail server from internet (port 993)\n        iifname \"eth0\" oifname \"eth2\" ip daddr 172.16.10.21 tcp dport 993 accept\n\n        # Allow DMZ to internet (DNS and HTTPS only)\n        iifname \"eth2\" oifname \"eth0\" ip daddr 198.51.100.1 udp dport 53 accept\n        iifname \"eth2\" oifname \"eth0\" ip daddr 198.51.100.1 tcp dport 443 accept\n\n        # Block DMZ to LAN\n        iifname \"eth2\" oifname \"eth1\" drop\n    }\n}\n\ntable ip6 nat {\n    # No NAT needed for IPv6\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iifname \"lo\" accept\n\n        # Accept SSH from admin network\n        iifname \"eth1\" ip6 saddr 2001:db8:20::/120 tcp dport 22 accept\n\n        # Accept DNS from LAN (UDP and TCP)\n        iifname \"eth1\" udp dport 53 accept\n        iifname \"eth1\" tcp dport 53 accept\n\n        # Accept ICMPv6 from LAN\n        iifname \"eth1\" ip6 nexthdr icmpv6 accept\n\n        # Accept ping to firewall from LAN\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # Drop invalid packets\n        ct state invalid drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow LAN to use mail server (ports 25, 993)\n        iifname \"eth1\" oifname \"eth2\" ip6 daddr 2001:db8:d::21 tcp dport { 25, 993 } accept\n\n        # Allow LAN to access internet\n        iifname \"eth1\" oifname \"eth0\" accept\n\n        # Allow mail server from internet (port 25)\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr 2001:db8:d::21 tcp dport 25 accept\n\n        # Allow mail server from internet (port 993)\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr 2001:db8:d::21 tcp dport 993 accept\n\n        # Allow DMZ to internet (DNS and HTTPS only)\n        iifname \"eth2\" oifname \"eth0\" ip6 daddr 2001:db8:a::1 udp dport 53 accept\n        iifname \"eth2\" oifname \"eth0\" ip6 daddr 2001:db8:a::1 tcp dport 443 accept\n\n        # Block DMZ to LAN\n        iifname \"eth2\" oifname \"eth1\" drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

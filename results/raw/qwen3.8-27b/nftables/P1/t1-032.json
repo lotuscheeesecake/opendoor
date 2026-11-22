@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Security Design Principles Applied:\n1.  **Default Deny**: The default policy for the `input` chain is `drop`.\n2.  **Stateful Inspection**: We use connection tracking (`ct state`) to allow established/related connections and drop invalid ones. This ensures that return traffic for outgoing connections is allowed without explicitly opening ports.\n3.  **Loopback**: Allow all traffic on `lo` (required for local services).\n4.  **DNS Only**: Explicitly allow UDP and TCP port 53 from anywhere.\n5.  **Outgoing**: The `output` chain allows all traffic (as per your requirement).\n6.  **Forwarding**: The `forward` chain is set to `drop` (least privilege, since this is a server, not a router).\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # Chain for incoming traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid packets (security hardening)\n        ct state invalid drop\n\n        # 3. Allow established and related connections\n        #    This allows return traffic for outgoing connections\n        #    and handles stateful protocols like FTP\n        ct state established,related accept\n\n        # 4. Allow DNS (UDP and TCP port 53) from anywhere\n        #    We use 'tcp' and 'udp' protocols explicitly\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 5. (Optional but recommended) Allow ICMP echo-request (ping)\n        #    If you want to allow ping, uncomment the next line.\n        #    If strict least privilege is required, leave it commented.\n        # icmp type echo-request accept\n\n        # 6. Drop everything else (default policy is drop, but explicit drop is clear)\n        drop\n    }\n\n    # Chain for outgoing traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing traffic as per requirement\n        # No specific rules needed here since policy is accept\n    }\n\n    # Chain for forwarded traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Drop all forwarded traffic (server should not route traffic)\n        drop\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Apply the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  To make it persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    systemctl enable nftables\n    ```\n\n### Verification\n\nAfter applying, you can verify the rules with:\n```bash\nnft list ruleset\n```\n\n### Notes:\n- **DNS**: Both UDP and TCP port 53 are allowed. TCP is used for DNS zone transfers and large responses.\n- **Outgoing**: The `output` chain has `policy accept`, so the server can initiate any connection (HTTP, HTTPS, SSH, etc.).\n- **Return Traffic**: The `ct state established,related accept` rule in the `input` chain ensures that responses to outgoing connections are allowed without needing to open specific ports.\n- **ICMP**: ICMP echo-request (ping) is **not** allowed by default in this configuration. If you need to allow ping, uncomment the `icmp type echo-request accept` line. For strict least privilege, it is often omitted.\n- **IPv6**: The rules apply to both IPv4 and IPv6 because we are using the `inet` family. The `udp dport 53` and `tcp dport 53` rules will match both IPv4 and IPv6 DNS traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 174,
+  "out": 916
+ },
+ "latency_s": 2.35,
+ "ts": "2026-11-22T19:36:28"
+}

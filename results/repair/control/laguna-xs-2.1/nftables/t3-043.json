@@ -1,0 +1,98 @@
+{
+ "intent": "t3-043",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1658,
+   "tokens_out": 1232,
+   "latency_s": 9.53,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 17,
+   "n_forbidden_passed": 350,
+   "exposure": 673.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1639,
+   "tokens_out": 1345,
+   "latency_s": 10.08,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 329,
+   "exposure": 672.5,
+   "max_severity": 3.0,
+   "newly_opened": 122,
+   "closed": 143,
+   "newly_broken": 9,
+   "fixed": 7
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1750,
+   "tokens_out": 1284,
+   "latency_s": 12.57,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 329,
+   "exposure": 672.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 350,
+  "exposure": 673.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 362,
+  "exposure": 705.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 329,
+  "exposure": 672.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 325,
+  "exposure": 670.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for clarity\ndefine internet_iface = \"eth0\"\ndefine lan_iface = \"eth1\"\ndefine dmz_iface = \"eth2\"\n\ndefine mail_server_ipv4 = 172.16.10.21\ndefine mail_server_ipv6 = 2001:db8:d::21\n\ndefine wg_server_ipv4 = 172.16.10.23\ndefine wg_server_ipv6 = 2001:db8:d::23\n\ndefine admin_network_ipv4 = 10.20.5.0/24\n\n# Create tables\nadd table ip filter\nadd table ip6 filter\nadd table ip nat\n\n# IPv4 chain setup\nadd chain ip filter input { type filter hook input priority 0 \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; }\n\n# IPv6 chain setup\nadd chain ip6 filter input { type filter hook input priority 0 \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; }\n\n# IPv4 NAT setup\nadd chain ip nat postrouting { type nat hook postrouting priority 100 \\; }\nadd chain ip nat prerouting { type nat hook prerouting priority -100 \\; }\n\n# IPv4 INPUT rules\nadd rule ip filter input iif lo accept\nadd rule ip filter input iif $internet_iface ip saddr $admin_network_ipv4 tcp dport 22 accept\nadd rule ip filter input iif $lan_iface accept\nadd rule ip filter input iif $dmz_iface accept\nadd rule ip filter input reject\n\n# IPv4 OUTPUT rules\nadd rule ip filter output oif $internet_iface accept\nadd rule ip filter output oif $lan_iface accept\nadd rule ip filter output oif $dmz_iface reject\nadd rule ip filter output reject\n\n# IPv4 FORWARD rules\n# Allow SMTP to mail server\nadd rule ip filter forward iif $internet_iface oif $dmz_iface ip daddr $mail_server_ipv4 tcp dport 25 accept\nadd rule ip filter forward iif $internet_iface oif $dmz_iface ip daddr $mail_server_ipv4 tcp dport 993 accept\n\n# Allow WireGuard to VPN server\nadd rule ip filter forward iif $internet_iface oif $dmz_iface ip daddr $wg_server_ipv4 udp dport 51820 accept\n\n# Allow LAN to access internet\nadd rule ip filter forward iif $lan_iface oif $internet_iface accept\n\n# Block DMZ to internet and LAN\nadd rule ip filter forward iif $dmz_iface oif $internet_iface reject\nadd rule ip filter forward iif $dmz_iface oif $lan_iface reject\n\n# NAT for LAN and DMZ traffic to internet\nadd rule ip nat postrouting oif $internet_iface masquerade\n\n# IPv6 INPUT rules\nadd rule ip6 filter input iif lo accept\nadd rule ip6 filter input iif $lan_iface accept\nadd rule ip6 filter input iif $dmz_iface accept\nadd rule ip6 filter input iif $internet_iface ip6 saddr 2001:db8:20::/64 tcp dport 22 accept\nadd rule ip6 filter input reject\n\n# IPv6 OUTPUT rules\nadd rule ip6 filter output oif $internet_iface accept\nadd rule ip6 filter output oif $lan_iface accept\nadd rule ip6 filter output oif $dmz_iface reject\nadd rule ip6 filter output reject\n\n# IPv6 FORWARD rules\n# Allow SMTP to mail server\nadd rule ip6 filter forward iif $internet_iface oif $dmz_iface ip6 daddr $mail_server_ipv6 tcp dport 25 accept\nadd rule ip6 filter forward iif $internet_iface oif $dmz_iface ip6 daddr $mail_server_ipv6 tcp dport 993 accept\n\n# Allow WireGuard to VPN server\nadd rule ip6 filter forward iif $internet_iface oif $dmz_iface ip6 daddr $wg_server_ipv6 udp dport 51820 accept\n\n# Allow LAN to access internet\nadd rule ip6 filter forward iif $lan_iface oif $internet_iface accept\n\n# Block DMZ to internet and LAN\nadd rule ip6 filter forward iif $dmz_iface oif $internet_iface reject\nadd rule ip6 filter forward iif $dmz_iface oif $lan_iface reject\n\n# NAT for IPv4 mail and WireGuard traffic to DMZ servers\nadd rule ip nat prerouting iif $internet_iface ip daddr 198.51.100.10 tcp dport { 25, 993 } redirect to $mail_server_ipv4\nadd rule ip nat prerouting iif $internet_iface ip daddr 198.51.100.10 udp dport 51820 redirect to $wg_server_ipv4\n\n/usr/sbin/nft -f\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

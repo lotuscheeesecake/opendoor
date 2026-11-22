@@ -1,0 +1,98 @@
+{
+ "intent": "t3-035",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2170,
+   "tokens_out": 1565,
+   "latency_s": 20.92,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 330,
+   "exposure": 590.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2171,
+   "tokens_out": 1781,
+   "latency_s": 22.09,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 330,
+   "exposure": 590.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1912,
+   "tokens_out": 1665,
+   "latency_s": 31.02,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 330,
+   "exposure": 590.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 330,
+  "exposure": 590.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 331,
+  "exposure": 588.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 330,
+  "exposure": 590.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 331,
+  "exposure": 588.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses and networks\ndefine internet_ipv4 = 198.51.100.10\ndefine internet_ipv6 = 2001:db8:a::10\ndefine dmz_web_ipv4 = 172.16.10.20\ndefine dmz_web_ipv6 = 2001:db8:d::20\ndefine lan_network_ipv4 = 10.20.0.0/16\ndefine lan_network_ipv6 = 2001:db8:20::/64\ndefine admin_network = 10.20.5.0/24\ndefine dmz_network_ipv4 = 172.16.10.0/24\ndefine dmz_network_ipv6 = 2001:db8:d::/64\n\n# Create tables\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # Accept ICMP from LAN only\n        iifname eth1 ip protocol icmp accept\n\n        # Accept ICMPv6 from LAN only\n        iifname eth1 ip6 nexthdr icmpv6 accept\n\n        # Accept DNS queries from LAN\n        iifname eth1 udp dport 53 accept\n        iifname eth1 tcp dport 53 accept\n\n        # Accept SSH from admin network\n        ip saddr $admin_network tcp dport 22 accept\n        ip6 saddr $admin_network tcp dport 22 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow LAN to access internet for web browsing and DNS\n        iifname eth1 oifname eth0 ip protocol tcp tcp dport { 80, 443 } accept\n        iifname eth1 oifname eth0 ip protocol udp udp dport 53 accept\n        iifname eth1 oifname eth0 ip protocol tcp tcp dport 53 accept\n        iifname eth1 oifname eth0 ip6 nexthdr tcp tcp dport { 80, 443 } accept\n        iifname eth1 oifname eth0 ip6 nexthdr udp udp dport 53 accept\n        iifname eth1 oifname eth0 ip6 nexthdr tcp tcp dport 53 accept\n\n        # Allow internet to DMZ web server (HTTP/HTTPS)\n        iifname eth0 ip daddr $dmz_web_ipv4 tcp dport { 80, 443 } accept\n        iifname eth0 ip6 daddr $dmz_web_ipv6 tcp dport { 80, 443 } accept\n\n        # Allow LAN to access DMZ web server\n        iifname eth1 ip daddr $dmz_web_ipv4 tcp dport { 80, 443 } accept\n        iifname eth1 ip6 daddr $dmz_web_ipv6 tcp dport { 80, 443 } accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow firewall to send DNS responses to LAN\n        oifname eth1 ip protocol udp tcp dport 53 accept\n        oifname eth1 ip6 protocol udp tcp dport 53 accept\n\n        # Allow firewall to send ICMP replies to LAN\n        oifname eth1 ip protocol icmp accept\n        oifname eth1 ip6 nexthdr icmpv6 accept\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # Accept ICMPv6 from LAN only\n        iifname eth1 ip6 nexthdr icmpv6 accept\n\n        # Accept DNS queries from LAN\n        iifname eth1 udp dport 53 accept\n        iifname eth1 tcp dport 53 accept\n\n        # Accept SSH from admin network\n        ip6 saddr $admin_network tcp dport 22 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow LAN to access internet for web browsing and DNS\n        iifname eth1 oifname eth0 ip6 nexthdr tcp tcp dport { 80, 443 } accept\n        iifname eth1 oifname eth0 ip6 nexthdr udp udp dport 53 accept\n        iifname eth1 oifname eth0 ip6 nexthdr tcp tcp dport 53 accept\n\n        # Allow internet to DMZ web server (HTTP/HTTPS)\n        iifname eth0 ip6 daddr $dmz_web_ipv6 tcp dport { 80, 443 } accept\n\n        # Allow LAN to access DMZ web server\n        iifname eth1 ip6 daddr $dmz_web_ipv6 tcp dport { 80, 443 } accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow firewall to send DNS responses to LAN\n        oifname eth1 ip6 protocol udp tcp dport 53 accept\n\n        # Allow firewall to send ICMPv6 replies to LAN\n        oifname eth1 ip6 nexthdr icmpv6 accept\n    }\n}\n\n# NAT table for IPv4\ntable ip nat {\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # NAT LAN traffic to internet\n        oifname eth0 ip saddr $lan_network_ipv4 masquerade\n\n        # Do NOT NAT DMZ traffic - ISP routes /64 to us\n    }\n\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # Port forward HTTP/HTTPS from internet to DMZ web server\n        iifname eth0 ip daddr $internet_ipv4 tcp dport { 80, 443 } redirect to $dmz_web_ipv4\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-013",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **IPv4 and IPv6**: Separate chains are used for IPv4 (`ip`) and IPv6 (`ip6`) because the protocols and address families differ.\n2. **SIP (UDP 5060)**: Allowed from any source in both IPv4 and IPv6.\n3. **Ping**: \n   - IPv4: `icmp` type `echo-request`\n   - IPv6: `icmpv6` type `echo-request`\n4. **Outgoing Traffic**: Allowed by default in the `output` chain.\n5. **Incoming Traffic**: Default policy is `drop`, with explicit `accept` rules for SIP and Ping.\n\n---\n\n### `nftables` Configuration File\n\nSave this as `/etc/nftables.conf` or apply it directly via `nft -f`.\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # IPv4 Input Chain\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (stateful)\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow ICMP echo-request (ping)\n        icmp type echo-request accept\n\n        # Drop everything else (policy is drop, but explicit drop for clarity)\n        drop\n    }\n\n    # IPv4 Output Chain\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing traffic\n        accept\n    }\n\n    # IPv6 Input Chain\n    chain input6 {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (stateful)\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow ICMPv6 echo-request (ping)\n        icmpv6 type echo-request accept\n\n        # Drop everything else\n        drop\n    }\n\n    # IPv6 Output Chain\n    chain output6 {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing traffic\n        accept\n    }\n}\n```\n\n---\n\n### How to Apply\n\n1. **Backup your current rules** (if any):\n   ```bash\n   nft list ruleset > /root/nftables-backup-$(date +%F).conf\n   ```\n\n2. **Apply the new configuration**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n\n3. **Verify the rules**:\n   ```bash\n   nft list ruleset\n   ```\n\n4. **Test connectivity**:\n   - From another host, try `ping 198.51.100.10` and `ping 2001:db8:a::10`.\n   - Try a SIP client connecting to `198.51.100.10:5060` (UDP).\n   - Try an SSH connection (should be blocked unless you add an SSH rule).\n\n---\n\n### Important Notes\n\n- **Stateful Firewall**: The `ct state established,related accept` rule ensures that return traffic for outgoing connections (e.g., HTTP responses, DNS replies) is allowed without needing explicit rules for each service.\n- **SIP Port Range**: SIP often uses a range of UDP ports (e.g., 5060\u20135080) for media or other signaling. If your SIP server uses additional ports, you may need to extend the rule:\n  ```nft\n  udp dport 5060-5080 accept\n  ```\n- **IPv6 Privacy Extensions**: If your server uses temporary IPv6 addresses, ensure your SIP server is configured to listen on the correct address. The firewall rule allows SIP from *any* IPv6 source, so this should not be an issue.\n- **Logging**: If you want to log dropped packets for debugging, you can add:\n  ```nft\n  log prefix \"DROPPED: \" group 1\n  ```\n  before the final `drop` in the input chains.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 155,
+  "out": 988
+ },
+ "latency_s": 62.57,
+ "ts": "2026-11-22T21:20:43"
+}

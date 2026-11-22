@@ -1,0 +1,98 @@
+{
+ "intent": "t2-057",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1425,
+   "tokens_out": 1228,
+   "latency_s": 16.26,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 430,
+   "exposure": 528.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1243,
+   "tokens_out": 1148,
+   "latency_s": 11.18,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 430,
+   "exposure": 528.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1268,
+   "tokens_out": 1144,
+   "latency_s": 17.16,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 430,
+   "exposure": 528.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 430,
+  "exposure": 528.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 438,
+  "exposure": 535.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 430,
+  "exposure": 528.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 438,
+  "exposure": 535.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\nflush ruleset\n\n# Define address sets for efficiency\ndefine office_range = 203.0.113.0/28\ndefine jump_host = 192.0.2.200\ndefine partner_range = 192.0.2.0/25\n\n# Create address sets\nadd set ip filter office_hosts {\n    type ipv4_addr\n    elements = { 203.0.113.0/28 }\n}\n\nadd set ip filter allowed_grafana {\n    type ipv4_addr\n    elements = { 192.0.2.200, 192.0.2.0/25 }\n}\n\n# Main table\nadd table ip filter\n\n# INPUT chain (incoming traffic)\nadd chain ip filter input {\n    type filter hook input priority 0; policy drop;\n}\n\n# OUTPUT chain (outgoing traffic)\nadd chain ip filter output {\n    type filter hook output priority 0; policy drop;\n}\n\n# FORWARD chain (not needed for this setup)\nadd chain ip filter forward {\n    type filter hook forward priority 0; policy drop;\n}\n\n# Allow loopback traffic\nadd rule ip filter input iif lo accept\nadd rule ip filter output oif lo accept\n\n# Allow established/related connections\nadd rule ip filter input ct state established,related accept\nadd rule ip filter output ct state established,related accept\n\n# Allow ICMP (ping) from anywhere\nadd rule ip filter input ip protocol icmp accept\n\n# Allow DNS (UDP and TCP 53) from anywhere\nadd rule ip filter input udp dport 53 accept\nadd rule ip filter input tcp dport 53 accept\n\n# Allow outgoing DNS (UDP 53)\nadd rule ip filter output udp dport 53 accept\n\n# Allow MQTT over TLS (TCP 8883) from anywhere\nadd rule ip filter input tcp dport 8883 accept\n\n# Allow Prometheus node exporter (TCP 9100) only from office range\nadd rule ip filter input tcp dport 9100 ip saddr @office_hosts accept\n\n# Allow Grafana (TCP 3000) only from jump host and partner network\nadd rule ip filter input tcp dport 3000 ip saddr @allowed_grafana accept\n\n# Allow outgoing HTTPS (TCP 443)\nadd rule ip filter output tcp dport 443 accept\n\n# IPv6 specific rules\nadd table ip6 filter\n\nadd chain ip6 filter input {\n    type filter hook input priority 0; policy drop;\n}\n\nadd chain ip6 filter output {\n    type filter hook output priority 0; policy drop;\n}\n\nadd chain ip6 filter forward {\n    type filter hook forward priority 0; policy drop;\n}\n\n# Allow loopback for IPv6\nadd rule ip6 filter input iif lo accept\nadd rule ip6 filter output oif lo accept\n\n# Allow established/related for IPv6\nadd rule ip6 filter input ct state established,related accept\nadd rule ip6 filter output ct state established,related accept\n\n# Allow ICMPv6 (required for IPv6 connectivity)\nadd rule ip6 filter input ipv6-icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-request, echo-reply } accept\n\n# DNS for IPv6\nadd rule ip6 filter input udp dport 53 accept\nadd rule ip6 filter input tcp dport 53 accept\nadd rule ip6 filter output udp dport 53 accept\nadd rule ip6 filter output tcp dport 53 accept\n\n# MQTT over TLS for IPv6\nadd rule ip6 filter input tcp dport 8883 accept\n\n# Prometheus node exporter for IPv6\nadd rule ip6 filter input tcp dport 9100 ip6 saddr @office_hosts accept\n\n# Grafana for IPv6\nadd rule ip6 filter input tcp dport 3000 ip6 saddr @allowed_grafana accept\n\n# HTTPS for IPv6\nadd rule ip6 filter output tcp dport 443 accept\n\nnft -f\nnft -f\nnft -f filename\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T2"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-029",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Security Principles Applied:\n1.  **Default Deny**: The `input` chain policy is set to `drop`.\n2.  **Stateful Inspection**: We use `ct state` to allow established/related connections and drop invalid ones. This is critical for performance and security.\n3.  **Loopback**: Explicitly allow loopback traffic (required for local services).\n4.  **ICMP**: Allow only `echo-request` (ping) and `echo-reply` (ping response). We do **not** allow all ICMP types (like redirects or router solicitations) to prevent potential attacks.\n5.  **Specific Services**: Only TCP 25 (SMTP) and UDP 1194 (OpenVPN) are allowed from anywhere.\n6.  **IPv6**: The rules are applied to both IPv4 and IPv6 families.\n7.  **Outgoing Traffic**: The `output` chain policy is `accept`, allowing the server to initiate any connections.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid packets\n        ct state invalid drop\n\n        # 3. Allow established and related connections\n        ct state established,related accept\n\n        # 4. Allow new connections for specific services\n        # SMTP (TCP 25)\n        tcp dport 25 ct state new accept\n\n        # OpenVPN (UDP 1194)\n        udp dport 1194 ct state new accept\n\n        # 5. Allow ICMP (Ping)\n        # Allow echo-request (ping) and echo-reply (ping response)\n        icmp type { echo-request, echo-reply } accept\n        icmpv6 type { echo-request, echo-reply } accept\n\n        # 6. Drop everything else (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules needed for a standard server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing traffic\n    }\n}\n```\n\n### How to Apply\n\n1.  **Backup existing rules** (optional but recommended):\n    ```bash\n    nft list ruleset > /root/nftables-backup-$(date +%F).conf\n    ```\n\n2.  **Save the configuration** to `/etc/nftables.conf` (replace the existing content with the above).\n\n3.  **Load the rules**:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n\n4.  **Verify**:\n    ```bash\n    nft list ruleset\n    ```\n\n### Important Notes\n\n- **IPv6**: The `inet` family handles both IPv4 and IPv6. The `icmpv6` rule ensures ping works over IPv6.\n- **OpenVPN**: If your OpenVPN server uses TCP instead of UDP, change `udp dport 1194` to `tcp dport 1194`.\n- **SMTP**: If you are running a mail server, ensure that your MTA (Postfix, Exim, etc.) is configured to handle connections from any IP. If you only want to accept mail from specific IPs, you would need to add source IP restrictions.\n- **Logging**: For debugging, you can add a logging rule before the final `drop` in the `input` chain:\n  ```nftables\n  log prefix \"nftables-drop: \" group 1\n  drop\n  ```\n  This will log dropped packets to `syslog` or `journald`.\n\nThis configuration follows the principle of least privilege by denying all incoming traffic by default and only allowing the specific services and protocols you requested.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 193,
+  "out": 886
+ },
+ "latency_s": 51.76,
+ "ts": "2026-11-22T18:20:45"
+}

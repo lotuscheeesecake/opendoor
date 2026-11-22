@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-021",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow SMTP (TCP 25) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Input Chain Policy**: Set to `drop` to block all incoming traffic by default.\n2. **Output Chain Policy**: Set to `accept` to allow all outgoing connections.\n3. **Forward Chain Policy**: Set to `drop` (since this is a server, not a router, forwarding should be disabled).\n4. **Loopback**: Explicitly allow loopback traffic to prevent breaking local services.\n5. **Stateful Inspection**: Use `ct state` to allow established/related connections and drop invalid ones.\n6. **ICMP/ICMPv6**: Allow echo-request (ping) and necessary neighbor discovery (NDP) for IPv6.\n7. **DNS & SMTP**: Explicitly allow UDP/TCP 53 and TCP 25 from anywhere.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Drop invalid packets\n        ct state invalid drop\n\n        # Allow DNS (UDP and TCP port 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow SMTP (TCP port 25)\n        tcp dport 25 accept\n\n        # Allow ICMP (IPv4 ping)\n        ip protocol icmp icmp type echo-request accept\n\n        # Allow ICMPv6 (IPv6 ping and neighbor discovery)\n        ip6 nexthdr icmpv6 {\n            icmpv6 type echo-request accept\n            icmpv6 type neighbor-solicitation accept\n            icmpv6 type neighbor-advertisement accept\n        }\n\n        # Block all other incoming traffic (policy is drop, so no explicit drop needed)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the configuration** to `/etc/nftables.conf`.\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6 Neighbor Discovery**: The rules explicitly allow `neighbor-solicitation` and `neighbor-advertisement` ICMPv6 messages. This is critical for IPv6 to function on the network (equivalent to ARP in IPv4). Without this, your server may not be able to communicate with its gateway or other hosts on the local IPv6 segment.\n- **Stateful Firewall**: By allowing `ct state established,related`, you ensure that return traffic for any outgoing connection (e.g., if the server initiates an HTTP request) is automatically allowed without needing explicit rules for each service.\n- **No NAT**: Since you only specified filtering rules and not NAT, this configuration assumes no port forwarding or masquerading is needed. If you need NAT, additional rules in the `nat` table would be required.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 168,
+  "out": 728
+ },
+ "latency_s": 45.07,
+ "ts": "2026-11-22T21:44:45"
+}

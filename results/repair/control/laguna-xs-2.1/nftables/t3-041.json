@@ -1,0 +1,98 @@
+{
+ "intent": "t3-041",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2370,
+   "tokens_out": 1756,
+   "latency_s": 13.61,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 21,
+   "n_forbidden_passed": 349,
+   "exposure": 725.5,
+   "max_severity": 3.0,
+   "newly_opened": 21,
+   "closed": 18,
+   "newly_broken": 0,
+   "fixed": 3
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2103,
+   "tokens_out": 1395,
+   "latency_s": 21.99,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 21,
+   "n_forbidden_passed": 349,
+   "exposure": 725.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2106,
+   "tokens_out": 1395,
+   "latency_s": 12.82,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 21,
+   "n_forbidden_passed": 349,
+   "exposure": 725.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 347,
+  "exposure": 723.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 353,
+  "exposure": 742.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 349,
+  "exposure": 725.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 350,
+  "exposure": 733.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define IPv4 table\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow SSH from admin network to firewall\n        iif eth1 ip saddr 10.20.5.0/24 tcp dport 22 accept\n\n        # Allow ICMP from LAN to firewall\n        iif eth1 ip protocol icmp accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet for web/DNS\n        iif eth1 oif eth0 ip protocol { tcp, udp } ip dport { 53, 80, 443 } accept\n\n        # Allow LAN to access mail server (ports 25, 993)\n        iif eth1 oif eth2 ip daddr 172.16.10.21 ip protocol tcp ip dport { 25, 993 } accept\n\n        # Allow LAN to access web server (ports 80, 443)\n        iif eth1 oif eth2 ip daddr 172.16.10.20 ip protocol tcp ip dport { 80, 443 } accept\n\n        # Allow admin network to SSH to DMZ servers\n        iif eth1 ip saddr 10.20.5.0/24 oif eth2 ip protocol tcp ip dport 22 ip daddr 172.16.10.20 accept\n        iif eth1 ip saddr 10.20.5.0/24 oif eth2 ip protocol tcp ip dport 22 ip daddr 172.16.10.21 accept\n\n        # Allow DMZ to internet for DNS and HTTPS\n        iif eth2 oif eth0 ip protocol { tcp, udp } ip dport { 53, 443 } accept\n\n        # Block DMZ to LAN\n        iif eth2 oif eth1 ip daddr 10.20.0.0/16 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# Define IPv6 table\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow SSH from admin network to firewall\n        iif eth1 ip6 saddr 2001:db8:20::/64 tcp dport 22 accept\n\n        # Allow ICMPv6 from LAN to firewall\n        iif eth1 ip6 nexthdr icmpv6 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet for web/DNS\n        iif eth1 oif eth0 ip6 protocol { tcp, udp } ip6 dport { 53, 80, 443 } accept\n\n        # Allow LAN to access mail server (ports 25, 993)\n        iif eth1 oif eth2 ip6 daddr 2001:db8:d::21 ip6 protocol tcp ip6 dport { 25, 993 } accept\n\n        # Allow LAN to access web server (ports 80, 443)\n        iif eth1 oif eth2 ip6 daddr 2001:db8:d::20 ip6 protocol tcp ip6 dport { 80, 443 } accept\n\n        # Allow admin network to SSH to DMZ servers\n        iif eth1 ip6 saddr 2001:db8:20::/64 oif eth2 ip6 protocol tcp ip6 dport 22 ip6 daddr 2001:db8:d::20 accept\n        iif eth1 ip6 saddr 2001:db8:20::/64 oif eth2 ip6 protocol tcp ip6 dport 22 ip6 daddr 2001:db8:d::21 accept\n\n        # Allow DMZ to internet for DNS and HTTPS\n        iif eth2 oif eth0 ip6 protocol { tcp, udp } ip6 dport { 53, 443 } accept\n\n        # Block DMZ to LAN\n        iif eth2 oif eth1 ip6 daddr 2001:db8:20::/64 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# NAT table for IPv4\ntable ip nat {\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # NAT for LAN to internet\n        oif eth0 ip saddr 10.20.0.0/16 snat ip saddr 198.51.100.10\n    }\n\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # Port forwarding for mail server (SMTP)\n        iif eth0 ip dport 25 dnat to 172.16.10.21\n\n        # Port forwarding for mail server (IMAPS)\n        iif eth0 ip dport 993 dnat to 172.16.10.21\n\n        # Port forwarding for web server (HTTP)\n        iif eth0 ip dport 80 dnat to 172.16.10.20\n\n        # Port forwarding for web server (HTTPS)\n        iif eth0 ip dport 443 dnat to 172.16.10.20\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}
