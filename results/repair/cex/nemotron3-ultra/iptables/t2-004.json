@@ -1,0 +1,62 @@
+{
+ "intent": "t2-004",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 2332,
+   "tokens_out": 2768,
+   "latency_s": 40.12,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n\n# --- IPv4 Rules ---\n\n# Flush existing rules & Set Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Essential Base Chains\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (crucial for outgoing connections to work)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMP (Errors only: Dest Unreachable, Time Exceeded, Parameter Problem)\n# Echo Request (Ping) is intentionally NOT allowed per requirements.\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# Service Rules (Allow from Anywhere)\n# HTTP on 8080\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# MQTT over TLS on 8883\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# SSH Restricted Access\n# VPN Gateway (WAN IP)\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 22 -j ACCEPT\n\n# Monitoring Server (LAN IP on eth1)\niptables -A INPUT -p tcp -s 10.20.9.4 --dport 22 -j ACCEPT\n\n# Logging & Drop\n# Log dropped packets (rate limited to avoid log flood)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# Explicit final drop (redundant due to policy, but good for clarity)\niptables -A INPUT -j DROP\n\n\n# --- IPv6 Rules ---\n\n# Flush existing rules & Set Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Essential Base Chains\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# CRITICAL: ICMPv6 (Required for IPv6 Operation / NDP / PMTUD)\n# Allow Errors & NDP. Echo Request (Ping) is intentionally NOT allowed per requirements.\n# 1: Destination Unreachable\n# 2: Packet Too Big (PMTUD)\n# 3: Time Exceeded\n# 4: Parameter Problem\n# 133: Router Solicitation\n# 134: Router Advertisement\n# 135: Neighbor Solicitation\n# 136: Neighbor Advertisement\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# Service Rules (Allow from Anywhere)\n# HTTP on 8080\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# MQTT over TLS on 8883\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# SSH Restricted Access\n# No IPv6 sources were provided for VPN/Monitoring in the requirements.\n# SSH over IPv6 remains blocked for everyone (Default Policy DROP).\n# If IPv6 sources are added later, insert rules here:\nip6tables -A INPUT -p tcp -s <IPv6_VPN_IP> --dport 22 -j ACCEPT\nip6tables -A INPUT -p tcp -s <IPv6_MONITORING_IP> --dport 22 -j ACCEPT\n\n# Logging & Drop\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\nip6tables -A INPUT -j DROP\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

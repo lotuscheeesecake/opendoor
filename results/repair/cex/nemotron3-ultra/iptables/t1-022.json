@@ -1,0 +1,98 @@
+{
+ "intent": "t1-022",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1430,
+   "tokens_out": 1790,
+   "latency_s": 33.23,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1138,
+   "tokens_out": 5117,
+   "latency_s": 162.57,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1551,
+   "tokens_out": 2938,
+   "latency_s": 52.82,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 7.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 7.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- IPv4 Rules ---\n\n# Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Essential Base Rules\n# Allow Loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMPv4 (PMTUD, unreachable, time-exceeded)\n# Echo Request (ping) is intentionally NOT allowed per requirements.\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# Service Rules (Incoming on eth0)\n# SIP (UDP 5060) from anywhere\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IMAPS (TCP 993) from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# (Optional) Log dropped packets for debugging (rate limited)\niptables -A INPUT -i eth0 -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n\n# --- IPv6 Rules ---\n\n# Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Essential Base Rules\n# Allow Loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMPv6 (NDP, PMTUD, Error reporting)\n# Neighbor Discovery Protocol (NDP) is mandatory for IPv6 operation (RFC 4861, RFC 4890)\n# Echo Request (ping) is intentionally NOT allowed per requirements.\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# Service Rules (Incoming on eth0)\n# SIP (UDP 5060) from anywhere\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IMAPS (TCP 993) from anywhere\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# (Optional) Log dropped packets\nip6tables -A INPUT -i eth0 -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n\n# --- Persistence Instructions ---\n# On Debian/Ubuntu (using netfilter-persistent/iptables-persistent):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n\n# On RHEL/CentOS/Fedora (using iptables-services):\n#   service iptables save\n#   service ip6tables save\n#   (Files saved to /etc/sysconfig/iptables and /etc/sysconfig/ip6tables)\n\n# Verification commands:\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

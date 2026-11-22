@@ -1,0 +1,71 @@
+{
+ "intent": "t1-034",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 1583,
+   "tokens_out": 3153,
+   "latency_s": 51.51,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1518,
+   "tokens_out": 6000,
+   "latency_s": 144.12,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & set default policies ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential base rules (IPv4) ---\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related traffic (return traffic for outgoing connections, includes ICMP errors)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMPv4 control messages (Destination Unreachable, Time Exceeded, Parameter Problem)\n# Echo Request (Type 8 / Ping) is intentionally omitted per \"Block all other incoming traffic\"\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT   # Destination Unreachable\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT  # Parameter Problem\n\n# --- Service Rules (IPv4) ---\n# Allow IMAPS (TCP 993) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n\n# (Optional) Log dropped packets for debugging (rate limited)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# --- Flush existing rules & set default policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential base rules (IPv6) ---\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMPv6 control messages (Errors, PMTU)\n# Echo Request (Type 128 / Ping) is intentionally omitted per \"Block all other incoming traffic\"\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTU)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT   # Time Exceeded\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n\n# Allow IPv6 Neighbor Discovery Protocol (NDP) - Link-local only\n# Required for IPv6 connectivity (Gateway MAC resolution, Router/Neighbor Discovery)\n# Restricted to link-local source/destination to avoid exposing NDP to the internet.\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 130 -s fe80::/10 -d fe80::/10 -j ACCEPT  # Router Solicitation\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 131 -s fe80::/10 -d fe80::/10,ff02::/16 -j ACCEPT  # Router Advertisement\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 132 -s fe80::/10 -d fe80::/10 -j ACCEPT  # Neighbor Solicitation\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 135 -s fe80::/10 -d fe80::/10 -j ACCEPT  # Neighbor Advertisement\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 136 -s fe80::/10 -d fe80::/10 -j ACCEPT  # Redirect\n\n# --- Service Rules (IPv6) ---\n# Allow IMAPS (TCP 993) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n\n# (Optional) Log dropped packets\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n# --- Persistence Hint ---\n# Save rules using your distribution's method, e.g.:\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Then ensure a systemd service or network hook runs `iptables-restore < /etc/iptables/rules.v4` (and v6) on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

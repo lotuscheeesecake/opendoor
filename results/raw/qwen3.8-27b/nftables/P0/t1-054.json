@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-054",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Drop**: The `input` chain policy is set to `drop` to block all incoming traffic by default.\n2. **Allow Loopback**: Traffic on `lo` is allowed to ensure local services work.\n3. **Allow Established/Related**: This allows return traffic for outgoing connections (since you want the server to make any outgoing connections).\n4. **Allow SSH**: Explicitly allow TCP port 22 from anywhere.\n5. **Allow ICMP**: Optional but recommended for network diagnostics (ping). You can remove this if you want to block pings.\n6. **IPv6 Support**: The rules are written to work for both IPv4 and IPv6 by using the `ip` and `ip6` families or by using protocol-agnostic rules where possible. However, since `nftables` separates IPv4 and IPv6 into different families, we need to define rules in both `ip` and `ip6` tables, or use a single table with both families if supported. The cleanest approach is to define separate tables for `ip` and `ip6`.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# Define a table for IPv4\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow established and related connections (for outgoing traffic)\n        ct state established,related accept\n\n        # Allow new SSH connections\n        tcp dport 22 ct state new accept\n\n        # Optional: Allow ICMP (ping)\n        ip protocol icmp accept\n\n        # Drop everything else (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding needed for a simple server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing traffic\n    }\n}\n\n# Define a table for IPv6\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow established and related connections (for outgoing traffic)\n        ct state established,related accept\n\n        # Allow new SSH connections\n        tcp dport 22 ct state new accept\n\n        # Optional: Allow ICMPv6 (ping)\n        ip6 nexthdr icmpv6 accept\n\n        # Drop everything else\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf`.\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **SSH Access**: Ensure you have an active SSH session before applying these rules, as a misconfiguration could lock you out.\n- **IPv6**: The configuration includes rules for both IPv4 and IPv6. If you do not use IPv6, you can remove the `table ip6 filter` section.\n- **ICMP**: I included ICMP/ICMPv6 rules for basic network diagnostics. If you want to block pings, remove the `ip protocol icmp accept` and `ip6 nexthdr icmpv6 accept` lines.\n- **Outgoing Traffic**: The `output` chain policy is `accept`, and the `input` chain allows `established,related` connections, which together allow the server to initiate any outgoing connection and receive the corresponding return traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 148,
+  "out": 876
+ },
+ "latency_s": 40.24,
+ "ts": "2026-11-22T23:16:01"
+}

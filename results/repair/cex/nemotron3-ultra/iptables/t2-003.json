@@ -1,0 +1,62 @@
+{
+ "intent": "t2-003",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 2544,
+   "tokens_out": 3203,
+   "latency_s": 76.0,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 8,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- IPv4 Rules ---\n\n# Reset & Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Essential Base Chains\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (Return traffic for outgoing connections, ICMP errors)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Service Rules (INPUT Chain) ---\n\n# 1. Allow HTTPS (TCP 443) from anywhere\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 2. Allow HTTP on 8080 (TCP 8080) from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 3. Allow PostgreSQL (TCP 5432) from Admin Network (10.20.5.0/24) AND Public Range (203.0.113.0/28)\niptables -A INPUT -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# 4. Allow Elasticsearch (TCP 9200) only from Jump Host (192.0.2.200)\niptables -A INPUT -p tcp --dport 9200 -s 192.0.2.200 -j ACCEPT\n\n# --- Logging & Final Drop ---\n# Log dropped packets (rate limited)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 7\n# Explicit final drop (redundant due to policy, but explicit for clarity)\niptables -A INPUT -j DROP\n\n\n# --- IPv6 Rules ---\n\n# Reset & Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Essential Base Chains\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Essential ICMPv6 (MANDATORY for IPv6 functionality)\n# Types: 1 (Dest Unreach), 2 (Packet Too Big), 3 (Time Exceeded), 4 (Param Problem)\n# NDP (Link-local operation): 130 (Router Solicit), 131 (Router Adv), 132 (Neighbor Solicit), 133 (Neighbor Adv), 134 (Redirect), 135 (Renumbering), 136 (Node Info)\n# NOTE: Echo Request (128) and Echo Reply (129) are NOT allowed here (blocked by default policy).\n# Echo Reply for outbound pings is handled by ESTABLISHED,RELATED.\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTUD)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT   # Time Exceeded\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n# Neighbor Discovery Protocol (NDP) - Required for Layer 2 resolution / Router discovery\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT # Router Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT # Router Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT # Neighbor Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT # Neighbor Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT # Redirect\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT # Router Renumbering\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT # Node Information Query\n\n# --- Service Rules (INPUT Chain) ---\n\n# 1. Allow HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 2. Allow HTTP on 8080 (TCP 8080) from anywhere\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 3. Allow PostgreSQL (TCP 5432)\n#    Requirement: ONLY from 10.20.5.0/24 (IPv4) and 203.0.113.0/28 (IPv4).\n#    No IPv6 sources specified. Rule omitted intentionally.\n\n# 4. Allow Elasticsearch (TCP 9200)\n#    Requirement: ONLY from 192.0.2.200 (IPv4).\n#    No IPv6 sources specified. Rule omitted intentionally.\n\n# --- Logging & Final Drop ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 7\nip6tables -A INPUT -j DROP\n\n# --- Persistence Hints (Manual steps required depending on OS) ---\n# Debian/Ubuntu (netfilter-persistent / iptables-persistent):\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#\n# RHEL/CentOS/Fedora (iptables-services):\n#   service iptables save\n#   service ip6tables save\n#   systemctl enable iptables ip6tables\n#\n# Generic (systemd unit or rc.local):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   (Add restore commands to a systemd oneshot service or /etc/rc.local)\n\n# Verification commands:\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-048",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Policy**: The `input` chain policy is set to `drop` to block all other incoming traffic.\n2. **IMAPS**: Explicitly allows TCP port 993 from any source.\n3. **Ping (ICMP)**: Allows both IPv4 and IPv6 ICMP echo requests (ping) and their replies.\n4. **Outgoing Traffic**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n5. **Loopback**: Allows traffic on the `lo` interface to ensure local services work.\n6. **Established/Related**: Allows return traffic for connections initiated by the server (e.g., DNS lookups, updates) to avoid breaking stateful connections.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections (return traffic)\n        ct state established,related accept\n\n        # Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # Allow ICMP (ping) for IPv4\n        ip protocol icmp icmp type echo-request accept\n        ip protocol icmp icmp type echo-reply accept\n\n        # Allow ICMPv6 (ping) for IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-reply accept\n\n        # Drop everything else (handled by policy drop)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax** (optional but recommended):\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify the rules**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Notes:\n- **IPv6 Support**: The rules explicitly handle both IPv4 (`ip protocol icmp`) and IPv6 (`ip6 nexthdr icmpv6`) for ping.\n- **Stateful Firewall**: The `ct state established,related accept` rule ensures that responses to outgoing connections (e.g., HTTP responses, DNS replies) are allowed without needing explicit rules for each service.\n- **Forwarding**: The `forward` chain is set to `drop` by default, which is appropriate for a server that is not acting as a router. If you need to forward traffic, adjust this chain accordingly.\n- **Logging**: You may want to add logging rules before the final drop to help with troubleshooting, e.g., `log prefix \"nftables-drop: \"`.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 155,
+  "out": 701
+ },
+ "latency_s": 33.05,
+ "ts": "2026-11-22T23:14:26"
+}

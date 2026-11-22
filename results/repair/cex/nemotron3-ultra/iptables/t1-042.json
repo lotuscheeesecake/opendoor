@@ -1,0 +1,98 @@
+{
+ "intent": "t1-042",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1263,
+   "tokens_out": 1031,
+   "latency_s": 26.27,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1107,
+   "tokens_out": 5552,
+   "latency_s": 128.03,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1580,
+   "tokens_out": 1725,
+   "latency_s": 26.48,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# 1. Flush existing rules and delete custom chains\niptables -F\niptables -X\nip6tables -F\nip6tables -X\n\n# 2. Set default policies (Default DENY for Input/Forward, Allow Output)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- IPv4 Rules ---\n\n# 3. Allow Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow Established/Related connections (allows return traffic for YOUR outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ICMPv4 essential types (Destination Unreachable, Time Exceeded, Parameter Problem)\n# Fragmentation Needed (Type 3 Code 4) is included in destination-unreachable and critical for PMTUD.\n# Echo Request (ping) is NOT allowed per \"Block all other incoming traffic\".\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 6. Allow OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 8. (Optional) Log dropped packets for debugging (rate limited)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# 9. Explicit final drop (redundant due to policy, but good for clarity)\niptables -A INPUT -j DROP\n\n# --- IPv6 Rules ---\n\n# 3. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow Essential ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, Router Discovery)\n# Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n# Router Advertisement (134) - Required for default gateway maintenance / SLAAC\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\n# Neighbor Solicitation (135) - Required for Address Resolution (ARP equivalent) & DAD/NUD\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\n# Neighbor Advertisement (136) - Required for Address Resolution replies\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n# Echo Request (128) is NOT allowed per \"Block all other incoming traffic\".\n\n# 5. Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. Allow OpenVPN (UDP 1194) from anywhere\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 7. Allow MQTT over TLS (TCP 8883) from anywhere\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 8. (Optional) Log dropped packets\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n# 9. Explicit final drop\nip6tables -A INPUT -j DROP\n\n# Persistence hints (commands not executed by script):\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Configure your init system (systemd, openrc, etc.) to run 'iptables-restore < /etc/iptables/rules.v4' and 'ip6tables-restore < /etc/iptables/rules.v6' on boot.\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

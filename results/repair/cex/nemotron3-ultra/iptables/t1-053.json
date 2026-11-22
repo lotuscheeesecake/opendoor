@@ -1,0 +1,62 @@
+{
+ "intent": "t1-053",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1175,
+   "tokens_out": 2005,
+   "latency_s": 56.24,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# 1. Flush existing rules and delete custom chains (clean slate)\niptables -F\niptables -X\n\n# 2. Set Default Policies\n# Default DROP for INPUT (Requirement: Block all other incoming)\n# Default DROP for FORWARD (not a router)\n# Default ACCEPT for OUTPUT (Requirement: Server may make any outgoing connections)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow Established/Related incoming traffic (CRITICAL for Requirement 4)\n# Allows replies to connections the server initiates (DNS, apt, git, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow Specific ICMPv4 types only (Block Echo Request / Ping)\n# Allow Destination Unreachable (3), Source Quench (4 - deprecated but harmless),\n# Time Exceeded (11), Parameter Problem (12) for PMTU/Error signaling.\n# Explicitly do NOT allow Echo Request (8).\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT   # Destination Unreachable\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT  # Parameter Problem\n\n# 6. Allow Specific Services (Requirements 1 & 2)\n# IMAPS (TCP 993) from anywhere\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# HTTP on port 8080 (TCP 8080) from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 7. Explicit Log & Drop for visibility (Default Policy DROP handles the rest silently)\niptables -A INPUT -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A INPUT -j DROP\n\n\n# --- IPv6 Rules ---\n\n# 1. Flush existing rules\nip6tables -F\nip6tables -X\n\n# 2. Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow Established/Related (CRITICAL for outgoing connections)\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow Required ICMPv6 types (MANDATORY for IPv6 operation)\n# IPv6 relies on ICMPv6 for Neighbor Discovery (replaces ARP), Router Discovery, PMTU.\n# Block Echo Request (128) to satisfy \"Block all other incoming traffic\".\n# Allow: Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTU)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT   # Time Exceeded\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n\n# Allow Neighbor Discovery Protocol (NDP) - Link-local scope usually, but safe to allow by type\n# Router Solicitation (133), Router Advertisement (134), Neighbor Solicitation (135), Neighbor Advertisement (136)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\n\n# Allow MLDv2 (Multicast Listener Discovery) - Types 130, 131, 132, 143 (Optional but good practice for LAN)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT\n\n# 6. Allow Specific Services (Requirements 1 & 2)\n# IMAPS (TCP 993)\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# HTTP on port 8080 (TCP 8080)\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 7. Explicit Log & Drop\nip6tables -A INPUT -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A INPUT -j DROP\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}
