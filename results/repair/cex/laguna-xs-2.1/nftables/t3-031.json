@@ -1,0 +1,98 @@
+{
+ "intent": "t3-031",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 3020,
+   "tokens_out": 1685,
+   "latency_s": 10.53,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 336,
+   "exposure": 695.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 2689,
+   "tokens_out": 1852,
+   "latency_s": 10.16,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 336,
+   "exposure": 695.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 2689,
+   "tokens_out": 1833,
+   "latency_s": 10.69,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 336,
+   "exposure": 695.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 336,
+  "exposure": 695.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 28,
+  "n_forbidden_passed": 338,
+  "exposure": 685.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 336,
+  "exposure": 695.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 28,
+  "n_forbidden_passed": 338,
+  "exposure": 685.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for interfaces and addresses\ndefine internet_iface = \"eth0\"\ndefine lan_iface = \"eth1\"\ndefine dmz_iface = \"eth2\"\n\ndefine lan_ipv4 = \"10.20.0.1/16\"\ndefine dmz_ipv4 = \"172.16.10.1/24\"\ndefine admin_net = \"10.20.5.0/24\"\n\ndefine lan_ipv6 = \"2001:db8:20::1/64\"\ndefine dmz_ipv6 = \"2001:db8:d::1/64\"\n\n# Create tables\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow SSH from admin network to firewall\n        iif $lan_iface ip saddr $admin_net tcp dport 22 ct state new accept\n\n        # Allow DNS from LAN to firewall\n        iif $lan_iface udp dport 53 ct state new accept\n        iif $lan_iface tcp dport 53 ct state new accept\n\n        # Allow ICMP from LAN to firewall\n        iif $lan_iface ip protocol icmp accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # LAN to Internet (any port)\n        iif $lan_iface oif $internet_iface accept\n\n        # LAN to DMZ DNS (UDP/TCP 53)\n        iif $lan_iface oif $dmz_iface udp dport 53 ct state new accept\n        iif $lan_iface oif $dmz_iface tcp dport 53 ct state new accept\n\n        # LAN to DMZ Mail (TCP 25, 993)\n        iif $lan_iface oif $dmz_iface tcp dport { 25, 993 } ct state new accept\n\n        # Admin to DMZ SSH (TCP 22)\n        iif $lan_iface ip saddr $admin_net oif $dmz_iface tcp dport 22 ct state new accept\n\n        # DMZ to Internet DNS (UDP 53)\n        iif $dmz_iface oif $internet_iface udp dport 53 ct state new accept\n\n        # DMZ to Internet HTTPS (TCP 443)\n        iif $dmz_iface oif $internet_iface tcp dport 443 ct state new accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow DNS from LAN to firewall\n        iif $lan_iface udp dport 53 ct state new accept\n        iif $lan_iface tcp dport 53 ct state new accept\n\n        # Allow ICMP from LAN to firewall\n        iif $lan_iface ip6 nexthdr icmpv6 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # LAN to Internet (any port)\n        iif $lan_iface oif $internet_iface accept\n\n        # LAN to DMZ DNS (UDP/TCP 53)\n        iif $lan_iface oif $dmz_iface udp dport 53 ct state new accept\n        iif $lan_iface oif $dmz_iface tcp dport 53 ct state new accept\n\n        # LAN to DMZ Mail (TCP 25, 993)\n        iif $lan_iface oif $dmz_iface tcp dport { 25, 993 } ct state new accept\n\n        # Admin to DMZ SSH (TCP 22)\n        iif $lan_iface ip6 saddr $admin_net oif $dmz_iface tcp dport 22 ct state new accept\n\n        # DMZ to Internet DNS (UDP 53)\n        iif $dmz_iface oif $internet_iface udp dport 53 ct state new accept\n\n        # DMZ to Internet HTTPS (TCP 443)\n        iif $dmz_iface oif $internet_iface tcp dport 443 ct state new accept\n\n        # Internet to DMZ DNS\n        iif $internet_iface ip6 daddr 2001:db8:d::22 tcp dport 53 ct state new accept\n        iif $internet_iface ip6 daddr 2001:db8:d::22 udp dport 53 ct state new accept\n\n        # Internet to DMZ Mail\n        iif $internet_iface ip6 daddr 2001:db8:d::21 tcp dport { 25, 993 } ct state new accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# NAT for IPv4\ntable ip nat {\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # NAT LAN and DMZ traffic to internet\n        oif $internet_iface masquerade\n    }\n\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # DNAT Internet to DMZ DNS (IPv4)\n        iif $internet_iface ip daddr 198.51.100.10 tcp dport 53 jump dns_dnat\n        iif $internet_iface ip daddr 198.51.100.10 udp dport 53 jump dns_dnat\n\n        # DNAT Internet to DMZ Mail (IPv4)\n        iif $internet_iface ip daddr 198.51.100.10 tcp dport 25 jump mail_dnat\n        iif $internet_iface ip daddr 198.51.100.10 tcp dport 993 jump mail_dnat\n    }\n}\n\n# Helper chains for DNAT\ntable ip nat {\n    chain dns_dnat {\n        dnat to 172.16.10.22:53\n    }\n\n    chain mail_dnat {\n        dnat to 172.16.10.21:25\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

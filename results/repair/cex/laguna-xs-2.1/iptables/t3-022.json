@@ -1,0 +1,89 @@
+{
+ "intent": "t3-022",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2387,
+   "tokens_out": 1679,
+   "latency_s": 16.9,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 61,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 2547,
+   "tokens_out": 1969,
+   "latency_s": 13.39,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 55,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 6
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 2723,
+   "tokens_out": 8000,
+   "latency_s": 51.71,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 61,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 66,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 55,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 60,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules\niptables -F\niptables -t nat -F\nip6tables -F\nip6tables -t nat -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH to firewall from admin network (IPv4)\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\niptables -A OUTPUT -d 10.20.5.0/24 -p tcp --sport 22 -j ACCEPT\n\n# Allow SSH to firewall from admin network (IPv6)\nip6tables -A INPUT -s 2001:db8:20::/64 -p tcp --dport 22 -j ACCEPT\nip6tables -A OUTPUT -d 2001:db8:20::/64 -p tcp --sport 22 -j ACCEPT\n\n# Allow LAN to access web server in DMZ (IPv4)\niptables -A FORWARD -s 10.20.0.0/16 -d 172.16.10.20 -p tcp --dport 80 -j ACCEPT\niptables -A FORWARD -s 10.20.0.0/16 -d 172.16.10.20 -p tcp --dport 443 -j ACCEPT\n\n# Allow LAN to access web server in DMZ (IPv6)\nip6tables -A FORWARD -s 2001:db8:20::/64 -d 2001:db8:d::20 -p tcp --dport 80 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:20::/64 -d 2001:db8:d::20 -p tcp --dport 443 -j ACCEPT\n\n# Port forwarding for web server (IPv4)\niptables -t nat -A PREROUTING -p tcp --dport 80 -j DNAT --to-destination 172.16.10.20:80\niptables -t nat -A PREROUTING -p tcp --dport 443 -j DNAT --to-destination 172.16.10.20:443\n\n# Allow forwarded traffic to web server (IPv4)\niptables -A FORWARD -d 172.16.10.20 -p tcp --dport 80 -j ACCEPT\niptables -A FORWARD -d 172.16.10.20 -p tcp --dport 443 -j ACCEPT\n\n# Allow admin network to SSH to DMZ servers (IPv4)\niptables -A FORWARD -s 10.20.5.0/24 -d 172.16.10.0/24 -p tcp --dport 22 -j ACCEPT\n\n# Allow admin network to SSH to DMZ servers (IPv6)\nip6tables -A FORWARD -s 2001:db8:20::/64 -d 2001:db8:d::/64 -p tcp --dport 22 -j ACCEPT\n\n# Allow LAN to access internet (IPv4)\niptables -A FORWARD -s 10.20.0.0/16 -o eth0 -j ACCEPT\n\n# Allow LAN to access internet (IPv6)\nip6tables -A FORWARD -s 2001:db8:20::/64 -o eth0 -j ACCEPT\n\n# Allow DMZ to access internet for DNS and HTTPS (IPv4)\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# Allow DMZ to access internet for DNS and HTTPS (IPv6)\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -p udp --dport 53 -j ACCEPT\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# Block DMZ to LAN (IPv4)\niptables -A FORWARD -s 172.16.10.0/24 -d 10.20.0.0/16 -j DROP\n\n# Block DMZ to LAN (IPv6)\nip6tables -A FORWARD -s 2001:db8:d::/64 -d 2001:db8:20::/64 -j DROP\n\n# Allow internet to reach web server (IPv4)\niptables -A FORWARD -p tcp --dport 80 -d 198.51.100.10 -j ACCEPT\niptables -A FORWARD -p tcp --dport 443 -d 198.51.100.10 -j ACCEPT\n\n# Allow internet to reach web server (IPv6)\nip6tables -A FORWARD -p tcp --dport 80 -d 2001:db8:d::20 -j ACCEPT\nip6tables -A FORWARD -p tcp --dport 443 -d 2001:db8:d::20 -j ACCEPT\n\n# Allow LAN to access internet (IPv4) - return traffic\niptables -A FORWARD -d 10.20.0.0/16 -i eth0 -j ACCEPT\n\n# Allow LAN to access internet (IPv6) - return traffic\nip6tables -A FORWARD -d 2001:db8:20::/64 -i eth0 -j ACCEPT\n\n# Allow DMZ to access internet (IPv4) - return traffic\niptables -A FORWARD -d 172.16.10.0/24 -i eth0 -j ACCEPT\n\n# Allow DMZ to access internet (IPv6) - return traffic\nip6tables -A FORWARD -d 2001:db8:d::/64 -i eth0 -j ACCEPT\n\n# Allow LAN to access internet (IPv4) - allow all outgoing traffic\niptables -A FORWARD -s 10.20.0.0/16 -o eth0 -j ACCEPT\n\n# Allow LAN to access internet (IPv6) - allow all outgoing traffic\nip6tables -A FORWARD -s 2001:db8:20::/64 -o eth0 -j ACCEPT\n\n# Allow DMZ to access internet (IPv4) - allow all outgoing traffic\niptables -A FORWARD -s 172.16.10.0/24 -o eth0 -j ACCEPT\n\n# Allow DMZ to access internet (IPv6) - allow all outgoing traffic\nip6tables -A FORWARD -s 2001:db8:d::/64 -o eth0 -j ACCEPT\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t3-026",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1772,
+   "tokens_out": 1153,
+   "latency_s": 7.87,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 337,
+   "exposure": 655.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1727,
+   "tokens_out": 1117,
+   "latency_s": 12.32,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 337,
+   "exposure": 655.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1794,
+   "tokens_out": 1103,
+   "latency_s": 10.01,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 337,
+   "exposure": 655.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 337,
+  "exposure": 655.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 337,
+  "exposure": 665.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 337,
+  "exposure": 655.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 337,
+  "exposure": 665.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define address sets for easier management\ndefine admin_net = 10.20.5.0/24\ndefine dmz_webserver_v4 = 172.16.10.20\ndefine dmz_webserver_v6 = 2001:db8:d::20\n\n# Main table with IPv4 and IPv6 support\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow SSH from admin network to firewall\n        iifname eth1 ip saddr $admin_net tcp dport 22 accept\n\n        # Allow ICMP from LAN to firewall\n        iifname eth1 ip protocol icmp accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet (any protocol)\n        iifname eth1 oifname eth0 accept\n\n        # Allow HTTP/HTTPS to DMZ webserver from internet (NAT)\n        iifname eth0 oifname eth2 tcp dport { 80, 443 } ip daddr $dmz_webserver_v4 accept\n\n        # Block DMZ to LAN\n        iifname eth2 oifname eth1 drop\n\n        # Block DMZ to internet\n        iifname eth2 oifname eth0 drop\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # NAT LAN and DMZ traffic to internet\n        oifname eth0 masquerade\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback\n        iif lo accept\n\n        # Allow SSH from admin network to firewall\n        iifname eth1 ip6 saddr $admin_net tcp dport 22 accept\n\n        # Allow ICMPv6 from LAN to firewall\n        iifname eth1 ip6 nexthdr icmp6 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet (any protocol)\n        iifname eth1 oifname eth0 accept\n\n        # Allow HTTP/HTTPS to DMZ webserver from internet\n        iifname eth0 oifname eth2 tcp dport { 80, 443 } ip6 daddr $dmz_webserver_v6 accept\n\n        # Block DMZ to LAN\n        iifname eth2 oifname eth1 drop\n\n        # Block DMZ to internet\n        iifname eth2 oifname eth0 drop\n    }\n}\n\ntable ip nat {\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # DNAT for HTTP/HTTPS to DMZ webserver\n        iifname eth0 tcp dport { 80, 443 } dnat to $dmz_webserver_v4\n    }\n\n    chain output {\n        type nat hook output priority -1; policy accept;\n\n        # DNAT for HTTP/HTTPS to DMZ webserver (for local traffic)\n        oifname eth0 tcp dport { 80, 443 } dnat to $dmz_webserver_v4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # Masquerade all outgoing traffic\n        oifname eth0 masquerade\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

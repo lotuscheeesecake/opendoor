@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-037",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Security Considerations Applied:\n1.  **Default Drop**: All incoming traffic is dropped by default.\n2.  **Stateful Inspection**: Only `established` and `related` connections are allowed back in, which is critical for any outgoing connection to work (e.g., if you initiate an HTTP request, the response must be allowed).\n3.  **Loopback**: Traffic on `lo` is allowed (required for local services).\n4.  **SIP Only**: Only UDP port 5060 is explicitly allowed from any source.\n5.  **IPv6 Support**: Rules are applied to both IPv4 and IPv6.\n6.  **No Unnecessary Services**: No SSH, HTTP, or other ports are open.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create a table for our firewall rules\ntable inet filter {\n\n    # Chain for incoming traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow loopback traffic (required for local services)\n        iifname \"lo\" accept\n\n        # 2. Allow established and related connections\n        #    This is CRITICAL: it allows responses to outgoing connections\n        #    and keeps stateful inspection working.\n        ct state established,related accept\n\n        # 3. Drop invalid packets (security best practice)\n        ct state invalid drop\n\n        # 4. Allow SIP (UDP 5060) from anywhere\n        #    Note: SIP can also use TCP, but the requirement specifies UDP 5060.\n        udp dport 5060 accept\n\n        # 5. Drop all other incoming traffic (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    # Chain for outgoing traffic\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing traffic as per requirement\n        # No restrictions needed here per the prompt\n    }\n\n    # Chain for forwarded traffic (if this server is a router)\n    # Since this is a server, not a router, we drop all forwarded traffic.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Apply the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  To make it persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    systemctl enable nftables\n    ```\n\n### Verification\n\nAfter applying, you can verify the rules with:\n```bash\nnft list ruleset\n```\n\nYou should see the `input` chain with `policy drop` and the specific `udp dport 5060 accept` rule.\n\n### Important Notes\n\n- **SIP Security**: Allowing SIP from *anywhere* is a significant security risk. SIP is often targeted by bots and scanners. If possible, restrict the source IP range to known clients or use a SIP proxy with authentication. If you must allow it from anywhere, ensure your SIP application has strong authentication and rate-limiting.\n- **UDP vs TCP**: The requirement specifies UDP 5060. If your SIP server also uses TCP 5060, you would need to add `tcp dport 5060 accept`.\n- **Outgoing Traffic**: The `output` chain has `policy accept`, which allows all outgoing connections. The `input` chain\u2019s `ct state established,related accept` rule ensures that responses to these outgoing connections are allowed back in. This is the standard and secure way to handle stateful firewalls.\n- **IPv6**: The `inet` family handles both IPv4 and IPv6, so the rules apply to both `eth0`\u2019s IPv4 and IPv6 addresses automatically.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 174,
+  "out": 914
+ },
+ "latency_s": 1.94,
+ "ts": "2026-11-22T10:25:51"
+}

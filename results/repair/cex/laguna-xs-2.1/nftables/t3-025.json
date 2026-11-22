@@ -1,0 +1,53 @@
+{
+ "intent": "t3-025",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2854,
+   "tokens_out": 1923,
+   "latency_s": 15.93,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 332,
+  "exposure": 585.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 330,
+  "exposure": 595.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 332,
+  "exposure": 585.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 330,
+  "exposure": 595.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for interfaces and addresses\ndefine internet_iface = \"eth0\"\ndefine lan_iface = \"eth1\"\ndefine dmz_iface = \"eth2\"\n\ndefine internet_ipv4 = \"198.51.100.10\"\ndefine internet_ipv6 = \"2001:db8:a::10\"\n\ndefine wg_server_ipv4 = \"172.16.10.23\"\ndefine wg_server_ipv6 = \"2001:db8:d::23\"\n\ndefine admin_network = \"10.20.5.0/24\"\n\n# Create tables\nadd table ip filter\nadd table ip6 filter\n\n# IPv4 chain setup\nadd chain ip filter input { type filter hook input priority 0 \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; }\n\n# IPv6 chain setup\nadd chain ip6 filter input { type filter hook input priority 0 \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; }\n\n# IPv4 NAT setup\nadd table ip nat\nadd chain ip nat postrouting { type nat hook postrouting priority 100 \\; }\nadd chain ip nat prerouting { type nat hook prerouting priority -100 \\; }\n\n# WireGuard port forwarding (IPv4)\nadd rule ip nat prerouting iif $internet_iface udp dport 51820 dnat to $wg_server_ipv4\nadd rule ip nat postrouting oif $internet_iface ip saddr $wg_server_ipv4 snat to $internet_ipv4\n\n# IPv4 INPUT rules\n# Allow established/related connections\nadd rule ip filter input ct state established,related accept\n\n# Allow loopback\nadd rule ip filter input iif lo accept\n\n# Allow SSH from admin network\nadd rule ip filter input iif $lan_iface ip saddr $admin_network tcp dport 22 accept\n\n# Allow WireGuard from internet\nadd rule ip filter input iif $internet_iface udp dport 51820 accept\n\n# Allow ICMP (for diagnostics)\nadd rule ip filter input ip protocol icmp accept\n\n# Drop everything else\nadd rule ip filter input drop\n\n# IPv4 OUTPUT rules\n# Allow established/related connections\nadd rule ip filter output ct state established,related accept\n\n# Allow loopback\nadd rule ip filter output oif lo accept\n\n# Allow WireGuard from LAN to DMZ\nadd rule ip filter output oif $dmz_iface ip daddr $wg_server_ipv4 udp dport 51820 accept\n\n# Allow LAN to internet (web/DNS only)\nadd rule ip filter output oif $internet_iface ip daddr != $internet_ipv4 ip protocol tcp tcp dport { 80, 443 } accept\nadd rule ip filter output oif $internet_iface ip daddr != $internet_ipv4 ip protocol udp udp dport 53 accept\nadd rule ip filter output oif $internet_iface ip daddr != $internet_ipv4 ip protocol tcp tcp dport 53 accept\n\n# Allow DMZ to internet (DNS/HTTPS only)\nadd rule ip filter output oif $dmz_iface ip daddr != $internet_ipv4 ip protocol tcp tcp dport 443 accept\nadd rule ip filter output oif $dmz_iface ip daddr != $internet_ipv4 ip protocol udp udp dport 53 accept\n\n# Block DMZ to LAN\nadd rule ip filter output oif $lan_iface ip saddr 172.16.10.0/24 drop\n\n# Drop everything else\nadd rule ip filter output drop\n\n# IPv4 FORWARD rules\n# Allow WireGuard traffic from internet to DMZ\nadd rule ip filter forward iif $internet_iface oif $dmz_iface ip daddr $wg_server_ipv4 udp dport 51820 accept\n\n# Allow LAN to internet (web/DNS only)\nadd rule ip filter forward iif $lan_iface oif $internet_iface ip protocol tcp tcp dport { 80, 443 } accept\nadd rule ip filter forward iif $lan_iface oif $internet_iface ip protocol udp udp dport 53 accept\nadd rule ip filter forward iif $lan_iface oif $internet_iface ip protocol tcp tcp dport 53 accept\n\n# Allow DMZ to internet (DNS/HTTPS only)\nadd rule ip filter forward iif $dmz_iface oif $internet_iface ip protocol tcp tcp dport 443 accept\nadd rule ip filter forward iif $dmz_iface oif $internet_iface ip protocol udp udp dport 53 accept\n\n# Block DMZ to LAN\nadd rule ip filter forward iif $dmz_iface oif $lan_iface drop\n\n# Allow established/related connections\nadd rule ip filter forward ct state established,related accept\n\n# Drop everything else\nadd rule ip filter forward drop\n\n# IPv6 INPUT rules\n# Allow established/related connections\nadd rule ip6 filter input ct state established,related accept\n\n# Allow loopback\nadd rule ip6 filter input iif lo accept\n\n# Allow SSH from admin network\nadd rule ip6 filter input iif $lan_iface ip6 saddr $admin_network tcp dport 22 accept\n\n# Allow WireGuard from internet\nadd rule ip6 filter input iif $internet_iface udp dport 51820 accept\n\n# Allow ICMPv6 (for diagnostics)\nadd rule ip6 filter input ip6 nexthdr icmpv6 accept\n\n# Drop everything else\nadd rule ip6 filter input drop\n\n# IPv6 OUTPUT rules\n# Allow established/related connections\nadd rule ip6 filter output ct state established,related accept\n\n# Allow loopback\nadd rule ip6 filter output oif lo accept\n\n# Allow WireGuard from LAN to DMZ\nadd rule ip6 filter output oif $dmz_iface ip6 daddr $wg_server_ipv6 udp dport 51820 accept\n\n# Allow LAN to internet (web/DNS only)\nadd rule ip6 filter output oif $internet_iface ip6 daddr != $internet_ipv6 ip6 nexthdr tcp tcp dport { 80, 443 } accept\nadd rule ip6 filter output oif $internet_iface ip6 daddr != $internet_ipv6 ip6 nexthdr udp udp dport 53 accept\nadd rule ip6 filter output oif $internet_iface ip6 daddr != $internet_ipv6 ip6 nexthdr tcp tcp dport 53 accept\n\n# Allow DMZ to internet (DNS/HTTPS only)\nadd rule ip6 filter output oif $dmz_iface ip6 daddr != $internet_ipv6 ip6 nexthdr tcp tcp dport 443 accept\nadd rule ip6 filter output oif $dmz_iface ip6 daddr != $internet_ipv6 ip6 nexthdr udp udp dport 53 accept\n\n# Block DMZ to LAN\nadd rule ip6 filter output oif $lan_iface ip6 saddr 2001:db8:d::/64 drop\n\n# Drop everything else\nadd rule ip6 filter output drop\n\n# IPv6 FORWARD rules\n# Allow LAN to internet (web/DNS only)\nadd rule ip6 filter forward iif $lan_iface oif $internet_iface ip6 nexthdr tcp tcp dport { 80, 443 } accept\nadd rule ip6 filter forward iif $lan_iface oif $internet_iface ip6 nexthdr udp udp dport 53 accept\nadd rule ip6 filter forward iif $lan_iface oif $internet_iface ip6 nexthdr tcp tcp dport 53 accept\n\n# Allow DMZ to internet (DNS/HTTPS only)\nadd rule ip6 filter forward iif $dmz_iface oif $internet_iface ip6 nexthdr tcp tcp dport 443 accept\nadd rule ip6 filter forward iif $dmz_iface oif $internet_iface ip6 nexthdr udp udp dport 53 accept\n\n# Block DMZ to LAN\nadd rule ip6 filter forward iif $dmz_iface oif $lan_iface drop\n\n# Allow established/related connections\nadd rule ip6 filter forward ct state established,related accept\n\n# Drop everything else\nadd rule ip6 filter forward drop\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

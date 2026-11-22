@@ -1,0 +1,98 @@
+{
+ "intent": "t3-011",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2323,
+   "tokens_out": 1535,
+   "latency_s": 12.93,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 59,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 2203,
+   "tokens_out": 1233,
+   "latency_s": 11.97,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 59,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1984,
+   "tokens_out": 1352,
+   "latency_s": 13.63,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 59,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 59,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 54,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 59,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 54,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for interfaces and addresses\ndefine internet_iface = \"eth0\"\ndefine lan_iface = \"eth1\"\ndefine dmz_iface = \"eth2\"\n\ndefine internet_ipv4 = 198.51.100.10\ndefine internet_ipv6 = 2001:db8:a::10\n\ndefine dns_server_ipv4 = 172.16.10.22\ndefine dns_server_ipv6 = 2001:db8:d::22\n\ndefine admin_network_ipv4 = 10.20.5.0/24\ndefine admin_network_ipv6 = 2001:db8:20::/64\n\n# Create base table\ntable ip base {\n    chain prerouting {\n        type filter hook prerouting priority 0; policy accept;\n    }\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # SSH from admin network\n        ip saddr $admin_network_ipv4 tcp dport 22 ct state new accept\n\n        # DNS resolver for LAN (UDP and TCP 53)\n        ip saddr 10.20.0.0/16 udp dport 53 ct state new accept\n        ip saddr 10.20.0.0/16 tcp dport 53 ct state new accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow LAN to internet (any port)\n        iif $lan_iface oif $internet_iface accept\n\n        # Block DMZ to LAN\n        iif $dmz_iface oif $lan_iface drop\n\n        # Block DMZ to internet\n        iif $dmz_iface oif $internet_iface drop\n\n        # Allow DNS to DMZ server (IPv4)\n        ip daddr $dns_server_ipv4 udp dport 53 ct state new accept\n        ip daddr $dns_server_ipv4 tcp dport 53 ct state new accept\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # NAT for LAN to internet\n        oif $internet_iface ip saddr 10.20.0.0/16 masquerade\n    }\n}\n\ntable ip6 base {\n    chain prerouting {\n        type filter hook prerouting priority 0; policy accept;\n    }\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # SSH from admin network\n        ip6 saddr $admin_network_ipv6 tcp dport 22 ct state new accept\n\n        # DNS resolver for LAN (UDP and TCP 53)\n        ip6 saddr 2001:db8:20::/64 udp dport 53 ct state new accept\n        ip6 saddr 2001:db8:20::/64 tcp dport 53 ct state new accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow LAN to internet (any port)\n        iif $lan_iface oif $internet_iface accept\n\n        # Block DMZ to LAN\n        iif $dmz_iface oif $lan_iface drop\n\n        # Block DMZ to internet\n        iif $dmz_iface oif $internet_iface drop\n\n        # Allow DNS to DMZ server (IPv6)\n        ip6 daddr $dns_server_ipv6 udp dport 53 ct state new accept\n        ip6 daddr $dns_server_ipv6 tcp dport 53 ct state new accept\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n    }\n}\n\n# DNAT for DNS server (IPv4)\ntable ip nat {\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # Forward DNS ports to DMZ DNS server\n        tcp dport 53 dnat to $dns_server_ipv4\n        udp dport 53 dnat to $dns_server_ipv4\n    }\n}\n\n# DNAT for DNS server (IPv6)\ntable ip6 nat {\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # Forward DNS ports to DMZ DNS server\n        tcp dport 53 dnat to $dns_server_ipv6\n        udp dport 53 dnat to $dns_server_ipv6\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

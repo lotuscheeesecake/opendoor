@@ -1,0 +1,98 @@
+{
+ "intent": "t3-037",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2296,
+   "tokens_out": 1649,
+   "latency_s": 12.38,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 18,
+   "n_forbidden_passed": 334,
+   "exposure": 605.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 2277,
+   "tokens_out": 1306,
+   "latency_s": 9.64,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 33,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 316,
+   "newly_broken": 19,
+   "fixed": 8
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 2315,
+   "tokens_out": 1543,
+   "latency_s": 26.04,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 33,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 334,
+  "exposure": 605.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 331,
+  "exposure": 591.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 33,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 35,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define NAT table for IPv4\ntable ip nat {\n    chain prerouting {\n        type nat hook prerouting priority -100; policy accept;\n\n        # DNAT for web server in DMZ (IPv4) - HTTP/HTTPS from internet\n        ip daddr 198.51.100.10 tcp dport {80, 443} dnat to 172.16.10.20\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # SNAT for web server access from internet (IPv4)\n        oif eth0 ip saddr 172.16.10.20 snat to 198.51.100.10\n    }\n\n    chain output {\n        type nat hook output priority -100; policy accept;\n    }\n}\n\n# Define filter table for IPv4\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # SSH from admin network (IPv4)\n        iif eth1 ip saddr 10.20.5.0/24 tcp dport 22 accept\n\n        # DNS resolver for LAN (IPv4)\n        iif eth1 udp dport 53 accept\n        iif eth1 tcp dport 53 accept\n\n        # ICMP from LAN only (IPv4)\n        iif eth1 ip protocol icmp accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Web server in DMZ (IPv4) - HTTP/HTTPS from internet (after DNAT)\n        iif eth0 ip daddr 172.16.10.20 tcp dport {80, 443} accept\n\n        # Web server in DMZ (IPv4) - HTTP/HTTPS from LAN\n        iif eth1 ip daddr 172.16.10.20 tcp dport {80, 443} accept\n\n        # LAN to internet (IPv4) - web browsing and DNS\n        iif eth1 oif eth0 ip daddr != 10.20.0.0/16 tcp dport {80, 443} accept\n        iif eth1 oif eth0 ip daddr != 10.20.0.0/16 udp dport 53 accept\n\n        # DMZ to internet (IPv4) - HTTPS and DNS\n        iif eth2 oif eth0 ip daddr != 172.16.10.0/24 tcp dport 443 accept\n        iif eth2 oif eth0 ip daddr != 172.16.10.0/24 udp dport 53 accept\n\n        # Block DMZ to LAN (IPv4)\n        iif eth2 oif eth1 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# Define filter table for IPv6\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # SSH from admin network (IPv6)\n        iif eth1 ip6 saddr 2001:db8:20::/64 tcp dport 22 accept\n\n        # DNS resolver for LAN (IPv6)\n        iif eth1 udp dport 53 accept\n        iif eth1 tcp dport 53 accept\n\n        # ICMP from LAN only (IPv6)\n        iif eth1 ip6 nexthdr icmpv6 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Web server in DMZ (IPv6) - HTTP/HTTPS from internet\n        iif eth0 ip6 daddr 2001:db8:d::20 tcp dport {80, 443} accept\n\n        # Web server in DMZ (IPv6) - HTTP/HTTPS from LAN\n        iif eth1 ip6 daddr 2001:db8:d::20 tcp dport {80, 443} accept\n\n        # LAN to internet (IPv6) - web browsing and DNS\n        iif eth1 oif eth0 ip6 daddr != 2001:db8:20::/64 tcp dport {80, 443} accept\n        iif eth1 oif eth0 ip6 daddr != 2001:db8:20::/64 udp dport 53 accept\n\n        # DMZ to internet (IPv6) - HTTPS and DNS\n        iif eth2 oif eth0 ip6 daddr != 2001:db8:d::/64 tcp dport 443 accept\n        iif eth2 oif eth0 ip6 daddr != 2001:db8:d::/64 udp dport 53 accept\n\n        # Block DMZ to LAN (IPv6)\n        iif eth2 oif eth1 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

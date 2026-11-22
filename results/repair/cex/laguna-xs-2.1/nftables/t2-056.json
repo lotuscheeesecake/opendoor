@@ -1,0 +1,53 @@
+{
+ "intent": "t2-056",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1589,
+   "tokens_out": 784,
+   "latency_s": 8.2,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 508,
+  "exposure": 643.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 513,
+  "exposure": 646.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 508,
+  "exposure": 643.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 513,
+  "exposure": 646.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\nflush ruleset\n\n# Define address sets for efficiency\ndefine jump_host_ipv4 = 192.0.2.200\ndefine jump_host_ipv6 = 2001:db8:2::200\n\n# Create sets for jump hosts and build machines\nadd set ip filter jump_hosts_ipv4 {\n    type ipv4_addr\n    elements = { 192.0.2.200 }\n}\n\nadd set ip6 filter jump_hosts_ipv6 {\n    type ipv6_addr\n    elements = { 2001:db8:2::200 }\n}\n\nadd set ip filter build_machines_ipv4 {\n    type ipv4_addr\n    elements = { 10.20.12.0/22 }\n}\n\nadd set ip6 filter build_machines_ipv6 {\n    type ipv6_addr\n    elements = { fd00:20:c::/64 }\n}\n\n# Create main table and chains\nadd table ip filter\nadd table ip6 filter\n\n# IPv4 chains\nadd chain ip filter input { type filter hook input priority 0 \\; }\nadd chain ip filter output { type filter hook output priority 0 \\; }\nadd chain ip filter forward { type filter hook forward priority 0 \\; }\n\n# IPv6 chains\nadd chain ip6 filter input { type filter hook input priority 0 \\; }\nadd chain ip6 filter output { type filter hook output priority 0 \\; }\nadd chain ip6 filter forward { type filter hook forward priority 0 \\; }\n\n# Accept established/related connections\nadd rule ip filter input ct state established,related accept\nadd rule ip6 filter input ct state established,related accept\n\n# Allow loopback\nadd rule ip filter input iif lo accept\nadd rule ip6 filter input iif lo accept\n\n# Allow SIP (UDP 5060) from anywhere\nadd rule ip filter input udp dport 5060 accept\nadd rule ip6 filter input udp dport 5060 accept\n\n# Allow RDP (TCP 3389) only from jump host\nadd rule ip filter input tcp dport 3389 ip saddr @jump_hosts_ipv4 accept\nadd rule ip6 filter input tcp dport 3389 ip6 saddr @jump_hosts_ipv6 accept\n\n# Allow Redis (TCP 6379) from jump host and build machines\nadd rule ip filter input tcp dport 6379 ip saddr {@jump_hosts_ipv4, @build_machines_ipv4} accept\nadd rule ip6 filter input tcp dport 6379 ip6 saddr {@jump_hosts_ipv6, @build_machines_ipv6} accept\n\n# Block all other incoming traffic\nadd rule ip filter input reject with icmp type port-unreachable\nadd rule ip6 filter input reject with icmp6 type port-unreachable\n\n# Allow DNS (UDP 53) and HTTPS (TCP 443) outgoing\nadd rule ip filter output udp dport 53 accept\nadd rule ip filter output tcp dport 443 accept\nadd rule ip6 filter output udp dport 53 accept\nadd rule ip6 filter output tcp dport 443 accept\n\n# Block all other outgoing traffic\nadd rule ip filter output reject with icmp type port-unreachable\nadd rule ip6 filter output reject with icmp6 type port-unreachable\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T2"
+}

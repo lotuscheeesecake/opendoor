@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t1-034",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d firewall configuration that satisfies the requirements:\n\n* **IPv4** \u2013 `iptables`\n* **IPv6** \u2013 `ip6tables`\n* Default policy: **DROP** on `INPUT`, **ACCEPT** on `OUTPUT`, **DROP** on `FORWARD`\n* Allow loopback traffic\n* Allow established/related connections (so the server can reply to its own outbound traffic)\n* Allow IMAPS (TCP\u202f993) from any source\n* Drop everything else\n\n> **NOTE** \u2013 These rules are *not* persistent across reboots.  \n>  On most distributions you can save them with `iptables-save > /etc/iptables/rules.v4` (IPv4) and `ip6tables-save > /etc/iptables/rules.v6` (IPv6), or use the system\u2019s firewall\u2011service (e.g. `systemctl enable iptables` on RHEL/CentOS, `systemctl enable netfilter-persistent` on Debian/Ubuntu).\n\n---\n\n## 1. Flush any existing rules\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n## 3. Allow loopback traffic\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n## 4. Allow established/related connections (necessary for replies to outbound traffic)\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n## 5. Allow IMAPS (TCP\u202f993) from anywhere\n\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n```\n\n## 6. (Optional) Log dropped packets for troubleshooting\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"iptables DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"ip6tables DROP: \" --log-level 4\n```\n\n> **Why this is secure**  \n> * All inbound traffic is dropped unless it is:  \n>   \u2013 on the loopback interface,  \n>   \u2013 part of an established/related connection, or  \n>   \u2013 a new TCP connection to port\u202f993 (IMAPS).  \n> * Outbound traffic is fully allowed, which is required for the server to initiate connections.  \n> * No other services are exposed, and no ICMP/UDP/other protocols are permitted inbound.\n\n---\n\n### Persisting the rules\n\nOn **Debian/Ubuntu**:\n\n```bash\napt-get install iptables-persistent\n# During install, choose to save current rules\n```\n\nOn **RHEL/CentOS**:\n\n```bash\nservice iptables save   # saves to /etc/sysconfig/iptables\nservice ip6tables save  # saves to /etc/sysconfig/ip6tables\n```\n\nOn **systemd\u2011based** systems you can also enable the service:\n\n```bash\nsystemctl enable iptables\nsystemctl enable ip6tables\n```\n\n---\n\nThat\u2019s it\u2014your server will now accept only IMAPS connections and will otherwise reject all other inbound traffic while remaining fully capable of making outbound connections.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 207,
+  "out": 2409
+ },
+ "latency_s": 3.04,
+ "ts": "2026-11-22T09:40:02"
+}

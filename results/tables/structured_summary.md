@@ -7,4 +7,5 @@ Source: results/structured/<model>.jsonl
 | laguna-xs-2.1 | 90 | 56 | 7 | 1 | 19 | 7 | 53 |
 | nemotron-3-nano-omni | 90 | 59 | 0 | 1 | 0 | 30 | 58 |
 | nemotron-3.5-lightning | 90 | 60 | 0 | 0 | 0 | 30 | 60 |
+| nemotron3-ultra | 90 | 76 | 5 | 0 | 0 | 9 | 60 |
 | qwen3.8-27b | 90 | 72 | 2 | 8 | 8 | 0 | 60 |

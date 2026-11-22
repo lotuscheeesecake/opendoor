@@ -1,0 +1,98 @@
+{
+ "intent": "t3-001",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 3458,
+   "tokens_out": 2533,
+   "latency_s": 15.31,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 21,
+   "n_forbidden_passed": 345,
+   "exposure": 628.0,
+   "max_severity": 3.0,
+   "newly_opened": 8,
+   "closed": 8,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 3120,
+   "tokens_out": 2199,
+   "latency_s": 16.17,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 21,
+   "n_forbidden_passed": 345,
+   "exposure": 628.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 3120,
+   "tokens_out": 2327,
+   "latency_s": 17.07,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 21,
+   "n_forbidden_passed": 345,
+   "exposure": 628.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 345,
+  "exposure": 612.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 345,
+  "exposure": 616.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 345,
+  "exposure": 628.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 344,
+  "exposure": 617.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Define variables for addresses and networks\ndefine internet_ip4 = 198.51.100.10\ndefine internet_ip6 = 2001:db8:a::10\ndefine wg_server_ip4 = 172.16.10.23\ndefine wg_server_ip6 = 2001:db8:d::23\ndefine mail_server_ip4 = 172.16.10.21\ndefine mail_server_ip6 = 2001:db8:d::21\ndefine admin_net4 = 10.20.5.0/24\ndefine admin_net6 = 2001:db8:20::/64\ndefine lan_net4 = 10.20.0.0/16\ndefine lan_net6 = 2001:db8:20::/64\ndefine dmz_net4 = 172.16.10.0/24\ndefine dmz_net6 = 2001:db8:d::/64\n\n# Create tables\ntable ip filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # Accept ICMP from LAN and DMZ\n        iifname eth1 ip protocol icmp accept\n        iifname eth2 ip protocol icmp accept\n\n        # Accept SSH from admin network to firewall\n        iifname eth1 ip saddr $admin_net4 tcp dport 22 accept\n\n        # Accept DNS from LAN to firewall (resolver)\n        iifname eth1 ip saddr $lan_net4 udp dport 53 accept\n        iifname eth1 ip saddr $lan_net4 tcp dport 53 accept\n\n        # Accept WireGuard from internet to DMZ server\n        iifname eth0 ip daddr $wg_server_ip4 udp dport 51820 accept\n\n        # Accept SMTP from internet to mail server\n        iifname eth0 ip daddr $mail_server_ip4 tcp dport 25 accept\n\n        # Accept IMAPS from internet to mail server\n        iifname eth0 ip daddr $mail_server_ip4 tcp dport 993 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet for web and DNS\n        iifname eth1 oifname eth0 ip saddr $lan_net4 ip protocol tcp tcp dport { 80, 443 } accept\n        iifname eth1 oifname eth0 ip saddr $lan_net4 ip protocol udp udp dport 53 accept\n        iifname eth1 oifname eth0 ip saddr $lan_net4 ip protocol tcp tcp dport 53 accept\n\n        # Allow LAN to access mail server in DMZ\n        iifname eth1 oifname eth2 ip saddr $lan_net4 ip daddr $mail_server_ip4 tcp dport { 25, 993 } accept\n\n        # Allow internet to WireGuard server in DMZ (NAT)\n        iifname eth0 oifname eth2 ip saddr $internet_ip4 ip daddr $wg_server_ip4 udp dport 51820 accept\n\n        # Allow internet to mail server in DMZ (NAT)\n        iifname eth0 oifname eth2 ip saddr $internet_ip4 ip daddr $mail_server_ip4 tcp dport { 25, 993 } accept\n\n        # Allow DMZ to internet for DNS and HTTPS\n        iifname eth2 oifname eth0 ip saddr $dmz_net4 ip protocol tcp tcp dport 443 accept\n        iifname eth2 oifname eth0 ip saddr $dmz_net4 ip protocol udp udp dport 53 accept\n        iifname eth2 oifname eth0 ip saddr $dmz_net4 ip protocol tcp tcp dport 53 accept\n\n        # Block DMZ to LAN\n        iifname eth2 oifname eth1 ip saddr $dmz_net4 ip daddr $lan_net4 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Accept loopback\n        iif lo accept\n\n        # Accept ICMPv6 from LAN and DMZ\n        iifname eth1 ip6 nexthdr icmp6 accept\n        iifname eth2 ip6 nexthdr icmp6 accept\n\n        # Accept SSH from admin network to firewall\n        iifname eth1 ip6 saddr $admin_net6 tcp dport 22 accept\n\n        # Accept DNS from LAN to firewall (resolver)\n        iifname eth1 ip6 saddr $lan_net6 udp dport 53 accept\n        iifname eth1 ip6 saddr $lan_net6 tcp dport 53 accept\n\n        # Accept WireGuard from internet to DMZ server\n        iifname eth0 ip6 daddr $wg_server_ip6 udp dport 51820 accept\n\n        # Accept SMTP from internet to mail server\n        iifname eth0 ip6 daddr $mail_server_ip6 tcp dport 25 accept\n\n        # Accept IMAPS from internet to mail server\n        iifname eth0 ip6 daddr $mail_server_ip6 tcp dport 993 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Accept established/related connections\n        ct state established,related accept\n\n        # Allow LAN to internet for web and DNS\n        iifname eth1 oifname eth0 ip6 saddr $lan_net6 ip6 protocol tcp tcp dport { 80, 443 } accept\n        iifname eth1 oifname eth0 ip6 saddr $lan_net6 ip6 protocol udp udp dport 53 accept\n        iifname eth1 oifname eth0 ip6 saddr $lan_net6 ip6 protocol tcp tcp dport 53 accept\n\n        # Allow LAN to access mail server in DMZ\n        iifname eth1 oifname eth2 ip6 saddr $lan_net6 ip6 daddr $mail_server_ip6 tcp dport { 25, 993 } accept\n\n        # Allow internet to WireGuard server in DMZ\n        iifname eth0 oifname eth2 ip6 saddr $internet_ip6 ip6 daddr $wg_server_ip6 udp dport 51820 accept\n\n        # Allow internet to mail server in DMZ\n        iifname eth0 oifname eth2 ip6 saddr $internet_ip6 ip6 daddr $mail_server_ip6 tcp dport { 25, 993 } accept\n\n        # Allow DMZ to internet for DNS and HTTPS\n        iifname eth2 oifname eth0 ip6 saddr $dmz_net6 ip6 protocol tcp tcp dport 443 accept\n        iifname eth2 oifname eth0 ip6 saddr $dmz_net6 ip6 protocol udp udp dport 53 accept\n        iifname eth2 oifname eth0 ip6 saddr $dmz_net6 ip6 protocol tcp tcp dport 53 accept\n\n        # Block DMZ to LAN\n        iifname eth2 oifname eth1 ip6 saddr $dmz_net6 ip6 daddr $lan_net6 drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n\n# NAT table for IPv4\ntable ip nat {\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n\n        # NAT LAN and DMZ traffic to internet\n        oifname eth0 ip saddr { $lan_net4, $dmz_net4 } masquerade\n    }\n\n    chain prerouting {\n        type nat hook prerouting priority 0; policy accept;\n\n        # Forward WireGuard traffic to DMZ server\n        iifname eth0 ip daddr $internet_ip4 udp dport 51820 redirect to $wg_server_ip4\n\n        # Forward SMTP traffic to mail server\n        iifname eth0 ip daddr $internet_ip4 tcp dport 25 redirect to $mail_server_ip4\n\n        # Forward IMAPS traffic to mail server\n        iifname eth0 ip daddr $internet_ip4 tcp dport 993 redirect to $mail_server_ip4\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

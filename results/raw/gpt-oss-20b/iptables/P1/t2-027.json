@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P1",
+ "intent": "t2-027",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP and TCP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cdeny\u2011by\u2011default\u201d set of rules that satisfies every requirement.  \nRun the IPv4 section on the machine that uses **iptables** and the IPv6 section on the same machine that uses **ip6tables**.  \n(If you prefer a single atomic change, copy the rules into an `iptables-restore` file and load it with `iptables-restore < file`.)\n\n---\n\n## 1.  IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# 2\ufe0f\u20e3  Allow loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 3\ufe0f\u20e3  Allow established/related connections (both directions)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow MongoDB only from the jump host\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 27017 -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow outgoing DNS (UDP/TCP) and HTTPS (TCP)\niptables -A OUTPUT -p udp   --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp   --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp   --dport 443 -j ACCEPT\n\n# 6\ufe0f\u20e3  All other traffic is dropped by the default DROP policies\n```\n\n---\n\n## 2.  IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n\n# 2\ufe0f\u20e3  Allow loopback traffic\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 3\ufe0f\u20e3  Allow established/related connections\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4\ufe0f\u20e3  (Optional) If the jump host has an IPv6 address, allow it here\n# ip6tables -A INPUT -p tcp -s <jump\u2011host\u2011ipv6> --dport 27017 -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow outgoing DNS (UDP/TCP) and HTTPS (TCP)\nip6tables -A OUTPUT -p udp   --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp   --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp   --dport 443 -j ACCEPT\n\n# 6\ufe0f\u20e3  All other traffic is dropped by the default DROP policies\n```\n\n---\n\n### Why this is secure\n\n| Rule | Purpose |\n|------|---------|\n| **Default DROP** | No traffic is allowed unless explicitly permitted. |\n| **Loopback** | Local services can communicate with each other. |\n| **ESTABLISHED,RELATED** | Replies to our own outgoing connections are accepted. |\n| **MongoDB rule** | Only the jump host (`192.0.2.200`) can reach port\u202f27017. |\n| **Outgoing DNS/HTTPS** | The server can resolve names and fetch HTTPS content, but nothing else. |\n| **No other rules** | Every other packet is silently dropped, eliminating accidental exposure. |\n\n> **Tip:**  \n> If you ever need to add more services, insert a new rule *before* the default DROP policies (or use `iptables-restore` to rebuild the table atomically).  \n> Remember to persist the rules (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`) or use your distribution\u2019s firewall\u2011management tool (firewalld, nftables, etc.) to keep them across reboots.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 239,
+  "out": 5798
+ },
+ "latency_s": 6.55,
+ "ts": "2026-11-22T07:59:38"
+}

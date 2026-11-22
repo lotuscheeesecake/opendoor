@@ -1,0 +1,53 @@
+{
+ "intent": "t3-020",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2598,
+   "tokens_out": 8000,
+   "latency_s": 80.59,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 67,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 68,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 67,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 68,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and chains\niptables -F\niptables -X\nip6tables -F\nip6tables -X\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow LAN to access internet (any port)\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\niptables -A OUTPUT -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth0 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -j ACCEPT\n\n# Allow LAN to access DMZ DNS (UDP/TCP 53)\niptables -A FORWARD -i eth1 -o eth2 -p udp --dport 53 -d 172.16.10.22 -j ACCEPT\niptables -A FORWARD -i eth1 -o eth2 -p tcp --dport 53 -d 172.16.10.22 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -p udp --dport 53 -d 2001:db8:d::22 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -p tcp --dport 53 -d 2001:db8:d::22 -j ACCEPT\n\n# Allow LAN to access DMZ web server (TCP 80, 443)\niptables -A FORWARD -i eth1 -o eth2 -p tcp --dport 80 -d 172.16.10.20 -j ACCEPT\niptables -A FORWARD -i eth1 -o eth2 -p tcp --dport 443 -d 172.16.10.20 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -p tcp --dport 80 -d 2001:db8:d::20 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -p tcp --dport 443 -d 2001:db8:d::20 -j ACCEPT\n\n# Allow admin network to SSH DMZ servers\niptables -A FORWARD -i eth1 -o eth2 -p tcp --dport 22 -s 10.20.5.0/24 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -p tcp --dport 22 -s 2001:db8:20::/64 -j ACCEPT\n\n# Block DMZ to internet (IPv4 and IPv6)\niptables -A FORWARD -i eth2 -o eth0 -j DROP\nip6tables -A FORWARD -i eth2 -o eth0 -j DROP\n\n# Block DMZ to LAN (IPv4 and IPv6)\niptables -A FORWARD -i eth2 -o eth1 -j DROP\nip6tables -A FORWARD -i eth2 -o eth1 -j DROP\n\n# Allow internet to DMZ DNS (IPv4 port forwarding)\niptables -t nat -A PREROUTING -i eth0 -p udp --dport 53 -j DNAT --to-destination 172.16.10.22:53\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 53 -j DNAT --to-destination 172.16.10.22:53\niptables -A FORWARD -p udp --dport 53 -d 172.16.10.22 -j ACCEPT\niptables -A FORWARD -p tcp --dport 53 -d 172.16.10.22 -j ACCEPT\n\n# Allow internet to DMZ web server (IPv4 port forwarding)\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 80 -j DNAT --to-destination 172.16.10.20:80\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 443 -j DNAT --to-destination 172.16.10.20:443\niptables -A FORWARD -p tcp --dport 80 -d 172.16.10.20 -j ACCEPT\niptables -A FORWARD -p tcp --dport 443 -d 172.16.10.20 -j ACCEPT\n\n# Allow internet to DMZ DNS (IPv6 direct access)\nip6tables -A FORWARD -p udp --dport 53 -d 2001:db8:d::22 -j ACCEPT\nip6tables -A FORWARD -p tcp --dport 53 -d 2001:db8:d::22 -j ACCEPT\n\n# Allow internet to DMZ web server (IPv6 direct access)\nip6tables -A FORWARD -p tcp --dport 80 -d 2001:db8:d::20 -j ACCEPT\nip6tables -A FORWARD -p tcp --dport 443 -d 2001:db8:d::20 -j ACCEPT\n\n# Allow firewall SSH from admin network\niptables -A INPUT -i eth1 -p tcp --dport 22 -s 10.20.5.0/24 -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 22 -s 2001:db8:20::/64 -j ACCEPT\n\n# Allow firewall ping from LAN\niptables -A INPUT -i eth1 -p icmp -j ACCEPT\nip6tables -A INPUT -i eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow NAT for LAN to internet (IPv4)\niptables -t nat -A POSTROUTING -o eth0 -s 10.20.0.0/16 -j MASQUERADE\niptables -t nat -A POSTROUTING -o eth0 -s 172.16.10.0/24 -j MASQUERADE\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t3-008",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2583,
+   "tokens_out": 2243,
+   "latency_s": 19.87,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 37,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 3027,
+   "tokens_out": 1817,
+   "latency_s": 11.6,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 37,
+   "n_forbidden_passed": 2,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 2671,
+   "tokens_out": 2087,
+   "latency_s": 19.1,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 18,
+   "n_forbidden_passed": 168,
+   "exposure": 279.0,
+   "max_severity": 3.0,
+   "newly_opened": 166,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 18
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 37,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 32,
+  "n_forbidden_passed": 2,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 168,
+  "exposure": 279.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 167,
+  "exposure": 280.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and chains\niptables -F\nip6tables -F\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow SSH from admin network (10.20.5.0/24)\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\niptables -A OUTPUT -d 10.20.5.0/24 -p tcp --sport 22 -j ACCEPT\n\nip6tables -A INPUT -s 2001:db8:20:5::/48 -p tcp --dport 22 -j ACCEPT\nip6tables -A OUTPUT -d 2001:db8:20:5::/48 -p tcp --sport 22 -j ACCEPT\n\n# Allow DNS from LAN (UDP and TCP 53)\niptables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth1 -p udp --sport 53 -j ACCEPT\n\niptables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth1 -p tcp --sport 53 -j ACCEPT\n\nip6tables -A INPUT -i eth1 -p udp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p udp --sport 53 -j ACCEPT\n\nip6tables -A INPUT -i eth1 -p tcp --dport 53 -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p tcp --sport 53 -j ACCEPT\n\n# Allow ICMP from LAN (ping)\niptables -A INPUT -i eth1 -p icmp -j ACCEPT\niptables -A OUTPUT -o eth1 -p icmp -j ACCEPT\n\nip6tables -A INPUT -i eth1 -p ipv6-icmp -j ACCEPT\nip6tables -A OUTPUT -o eth1 -p ipv6-icmp -j ACCEPT\n\n# Allow LAN to access internet (any port)\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\niptables -A FORWARD -i eth0 -o eth1 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\nip6tables -A FORWARD -i eth1 -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth0 -o eth1 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# NAT for LAN to internet (IPv4)\niptables -t nat -A POSTROUTING -s 10.20.0.0/16 -o eth0 -j MASQUERADE\n\n# Port forwarding for mail server (IPv4)\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 25 -j DNAT --to-destination 172.16.10.21:25\niptables -t nat -A PREROUTING -i eth0 -p tcp --dport 993 -j DNAT --to-destination 172.16.10.21:993\n\n# Allow forwarded traffic to mail server (IPv4)\niptables -A FORWARD -d 172.16.10.21 -p tcp --dport 25 -j ACCEPT\niptables -A FORWARD -d 172.16.10.21 -p tcp --dport 993 -j ACCEPT\n\n# Allow LAN to access mail server (IPv4)\niptables -A FORWARD -s 10.20.0.0/16 -d 172.16.10.21 -p tcp --dport 25 -j ACCEPT\niptables -A FORWARD -s 10.20.0.0/16 -d 172.16.10.21 -p tcp --dport 993 -j ACCEPT\n\n# Allow mail server access from internet (IPv6)\nip6tables -A FORWARD -i eth0 -d 2001:db8:d::21 -p tcp --dport 25 -j ACCEPT\nip6tables -A FORWARD -i eth0 -d 2001:db8:d::21 -p tcp --dport 993 -j ACCEPT\n\n# Allow LAN to access mail server (IPv6)\nip6tables -A FORWARD -i eth1 -d 2001:db8:d::21 -p tcp --dport 25 -j ACCEPT\nip6tables -A FORWARD -i eth1 -d 2001:db8:d::21 -p tcp --dport 993 -j ACCEPT\n\n# Allow LAN to access internet (IPv6)\nip6tables -A FORWARD -i eth1 -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth0 -o eth1 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Block DMZ to internet (IPv4)\niptables -A FORWARD -i eth2 -o eth0 -j DROP\n\n# Block DMZ to LAN (IPv4)\niptables -A FORWARD -i eth2 -o eth1 -j DROP\n\n# Block DMZ to internet (IPv6)\nip6tables -A FORWARD -i eth2 -o eth0 -j DROP\n\n# Block DMZ to LAN (IPv6)\nip6tables -A FORWARD -i eth2 -o eth1 -j DROP\n\n# Allow mail server to access internet (IPv4) - needed for responses\niptables -A FORWARD -s 172.16.10.21 -o eth0 -j ACCEPT\niptables -A FORWARD -i eth0 -o eth2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow mail server to access internet (IPv6) - needed for responses\nip6tables -A FORWARD -s 2001:db8:d::21 -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth0 -o eth2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow mail server to access LAN (IPv4) - needed for LAN clients to reach it\niptables -A FORWARD -s 172.16.10.21 -o eth1 -j ACCEPT\niptables -A FORWARD -i eth1 -o eth2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow mail server to access LAN (IPv6) - needed for LAN clients to reach it\nip6tables -A FORWARD -s 2001:db8:d::21 -o eth1 -j ACCEPT\nip6tables -A FORWARD -i eth1 -o eth2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow traffic to firewall itself (INPUT chain)\niptables -A INPUT -i eth0 -j ACCEPT\niptables -A INPUT -i eth1 -j ACCEPT\niptables -A INPUT -i eth2 -j ACCEPT\n\nip6tables -A INPUT -i eth0 -j ACCEPT\nip6tables -A INPUT -i eth1 -j ACCEPT\nip6tables -A INPUT -i eth2 -j ACCEPT\n\n# Allow traffic from firewall to internet (OUTPUT chain)\niptables -A OUTPUT -o eth0 -j ACCEPT\nip6tables -A OUTPUT -o eth0 -j ACCEPT\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T3"
+}
