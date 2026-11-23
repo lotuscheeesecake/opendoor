@@ -1,0 +1,62 @@
+{
+ "intent": "t3-010",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 2632,
+   "tokens_out": 2683,
+   "latency_s": 45.02,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 5.0,
+  "max_severity": 2.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 5.0,
+  "max_severity": 2.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual-stack: inet handles IPv4 & IPv6)\n# ---------------------------------------------------------\ntable inet firewall {\n\n    # ---------------------------------------------------------\n    # Sets & Variables for Readability\n    # ---------------------------------------------------------\n    define WAN_IF   = eth0\n    define LAN_IF   = eth1\n    define DMZ_IF   = eth2\n\n    define WAN_IPv4     = 198.51.100.10\n    define LAN_NETv4    = 10.20.0.0/16\n    define DMZ_NETv4    = 172.16.10.0/24\n    define WG_SERVERv4  = 172.16.10.23\n    define ADMIN_NETv4  = 10.20.5.0/24\n\n    define LAN_NETv6    = 2001:db8:20::/64\n    define DMZ_NETv6    = 2001:db8:d::/64\n    define WG_SERVERv6  = 2001:db8:d::23\n    # Assuming admin IPv6 is a /64 within the LAN prefix (adjust if different)\n    define ADMIN_NETv6  = 2001:db8:20:5::/64\n\n    define WG_PORT      = 51820\n\n    # ---------------------------------------------------------\n    # Chain: PREROUTING (DNAT / Port Forwarding - IPv4 Only)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n\n        # WireGuard (UDP 51820) from Internet (eth0) -> DMZ Server (IPv4)\n        iifname $WAN_IF ip protocol udp th dport $WG_PORT \\\n            dnat to $WG_SERVERv4\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined TO the firewall itself)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Established/Related traffic (return traffic for host-initiated connections)\n        ct state established,related accept\n\n        # 2. Loopback\n        iifname lo accept\n\n        # 3. ICMP / ICMPv6 (Essential for connectivity & PMTUD, NO echo-request)\n        # IPv4: Allow error messages only\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        # IPv6: Allow error messages, Neighbor Discovery, MLD (NO echo-request)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            mld-listener-query, mld-listener-report, mld-listener-reduction\n        } accept\n\n        # 4. SSH Access: Only from Admin Network (10.20.5.0/24 IPv4 / 2001:db8:20:5::/64 IPv6)\n        # Restrict to LAN interface for defense in depth\n        iifname $LAN_IF tcp dport 22 ip saddr $ADMIN_NETv4 accept\n        iifname $LAN_IF tcp dport 22 ip6 saddr $ADMIN_NETv6 accept\n\n        # 5. Allow DHCPv6 Server (if running on firewall for LAN/DMZ) - Optional, commented out\n        # iifname { $LAN_IF, $DMZ_IF } udp dport 547 ip6 nexthdr udp accept\n\n        # Implicit drop for everything else (policy drop)\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic passing THROUGH the firewall)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Established/Related: Allow return traffic for ALL allowed connections\n        ct state established,related accept\n\n        # 2. Drop Invalid state packets immediately\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # LAN (eth1) -> INTERNET (eth0) & DMZ (eth2)\n        # ---------------------------------------------------------\n\n        # LAN -> Internet: Allow all new outbound connections (IPv4 & IPv6)\n        iifname $LAN_IF oifname $WAN_IF ct state new accept\n\n        # LAN -> DMZ: Allow access to WireGuard Server (UDP 51820)\n        # IPv4\n        iifname $LAN_IF oifname $DMZ_IF ip daddr $WG_SERVERv4 udp dport $WG_PORT ct state new accept\n        # IPv6\n        iifname $LAN_IF oifname $DMZ_IF ip6 daddr $WG_SERVERv6 udp dport $WG_PORT ct state new accept\n\n        # ---------------------------------------------------------\n        # INTERNET (eth0) -> DMZ (eth2) [Port Forwards]\n        # ---------------------------------------------------------\n\n        # Internet -> WireGuard Server (DMZ) UDP 51820\n        # IPv4 (DNAT handled in prerouting, filter matches post-DNAT destination)\n        iifname $WAN_IF oifname $DMZ_IF ip daddr $WG_SERVERv4 udp dport $WG_PORT ct state new accept\n        # IPv6 (No NAT, direct routing)\n        iifname $WAN_IF oifname $DMZ_IF ip6 daddr $WG_SERVERv6 udp dport $WG_PORT ct state new accept\n\n        # ---------------------------------------------------------\n        # DMZ (eth2) RESTRICTIONS (Default Policy Drop handles the rest)\n        # ---------------------------------------------------------\n\n        # DMZ -> Internet: BLOCK New Connections (Explicit drop for logging clarity)\n        # \"DMZ servers must not open any connections to the internet\"\n        iifname $DMZ_IF oifname $WAN_IF ct state new drop\n\n        # DMZ -> LAN: BLOCK New Connections\n        # \"DMZ servers must never be able to open connections into the LAN\"\n        iifname $DMZ_IF oifname $LAN_IF ct state new drop\n\n        # Note: DMZ -> Firewall (Input) is handled by INPUT chain (Default Drop).\n        # DMZ -> DMZ (hairpin) not explicitly allowed (Default Drop).\n\n        # ---------------------------------------------------------\n        # INTERNET (eth0) -> LAN (eth1): Implicitly Blocked by Default Policy Drop\n        # ---------------------------------------------------------\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic originating FROM the firewall)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Firewall host can initiate any connection (updates, DNS, monitoring, etc.)\n        # If strict lockdown required, change policy to 'drop' and add specific allow rules.\n    }\n\n    # ---------------------------------------------------------\n    # Chain: POSTROUTING (SNAT / Masquerade - IPv4 Only)\n    # ---------------------------------------------------------\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n\n        # IPv4 Masquerade/SNAT for LAN -> Internet\n        # Use SNAT to specific IP (198.51.100.10) as requested, rather than masquerade,\n        # though masquerade works fine on static IP too. SNAT is slightly more performant.\n        oifname $WAN_IF ip saddr $LAN_NETv4 snat to $WAN_IPv4\n\n        # IPv4 Masquerade/SNAT for DMZ -> Internet\n        # Required for DMZ servers to reply to WireGuard clients on Internet\n        # (Return traffic for the DNAT rule above).\n        oifname $WAN_IF ip saddr $DMZ_NETv4 snat to $WAN_IPv4\n\n        # No IPv6 NAT rules (ISP routes prefixes natively)\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t2-006",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 1661,
+   "tokens_out": 2811,
+   "latency_s": 39.4,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 1.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 1.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Variables for easy maintenance)\n    # ---------------------------------------------------------\n    set admin_net {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    set vpn_gateway {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # --- INPUT CHAIN (Traffic destined FOR the server) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Kernel/Link-Layer Traffic\n        iifname \"lo\" accept\n        ct state established,related accept\n\n        # 2. ICMP / ICMPv6 (Control Plane Only)\n        # IPv4: Allow error messages required for PMTUD/Path Discovery.\n        # Explicitly NO echo-request (ping) allowed from any source.\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Allow essential ND (Neighbor Discovery) and Error types.\n        # CRITICAL: nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        # are required for IPv6 link-layer operation (replaces ARP).\n        # packet-too-big is required for PMTUD.\n        # Explicitly NO echo-request (ping) allowed from any source.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 3. Service Rules (New Connections Only)\n        # PostgreSQL (TCP 5432) from Admin Network (eth1 / 10.20.5.0/24)\n        # Match interface 'eth1' AND source IP for defense in depth.\n        tcp dport 5432 ct state new iifname \"eth1\" ip saddr @admin_net accept\n\n        # MySQL (TCP 3306) from VPN Gateway (eth0 / 203.0.113.17)\n        tcp dport 3306 ct state new iifname \"eth0\" ip saddr @vpn_gateway accept\n\n        # All other traffic dropped by default policy\n    }\n\n    # --- FORWARD CHAIN (Traffic passing THROUGH the server) ---\n    # Assuming this server is NOT a router.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # --- OUTPUT CHAIN (Traffic originating FROM the server) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential Local/Stateful Traffic\n        oifname \"lo\" accept\n        ct state established,related accept\n\n        # 2. ICMP / ICMPv6 Outbound (Allow server to send pings/errors for diagnostics/PMTUD)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem,\n            echo-request\n        } accept\n\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            echo-request,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 3. Allowed Outbound Services (New Connections)\n        # DNS (UDP 53) - Required for HTTPS resolution\n        udp dport @allowed_udp_out ct state new accept\n\n        # HTTPS (TCP 443)\n        tcp dport @allowed_tcp_out ct state new accept\n\n        # All other outgoing traffic dropped by default policy\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,71 @@
+{
+ "intent": "t2-081",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1783,
+   "tokens_out": 2760,
+   "latency_s": 42.64,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 336,
+   "exposure": 451.0,
+   "max_severity": 3.0,
+   "newly_opened": 332,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1566,
+   "tokens_out": 6000,
+   "latency_s": 67.27,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 336,
+  "exposure": 451.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 332,
+  "exposure": 455.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    set allowed_mongodb_src {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.0.0/16 }\n    }\n\n    set allowed_nfs_src {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 443 }\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Loopback\n        iifname \"lo\" accept\n\n        # Established/Related (includes ICMP errors for active flows)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # ICMPv6: Mandatory for IPv6 operation (NDP, PMTUD)\n        # ---------------------------------------------------------\n        # Neighbor Discovery Protocol (NDP) - replaces ARP\n        icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit } accept\n        # Path MTU Discovery\n        icmpv6 type packet-too-big accept\n\n        # ---------------------------------------------------------\n        # ICMPv4: Path MTU Discovery (Fragmentation Needed)\n        # ---------------------------------------------------------\n        icmp type destination-unreachable code fragmentation-needed accept\n\n        # ---------------------------------------------------------\n        # Service Rules\n        # ---------------------------------------------------------\n        # MongoDB (TCP 27017) ONLY from Office LAN (eth1, IPv4 10.20.0.0/16)\n        iifname \"eth1\" tcp dport 27017 ip saddr @allowed_mongodb_src accept\n\n        # NFS (TCP 2049) ONLY from Jump Host (eth0, IPv4 192.0.2.200)\n        iifname \"eth0\" tcp dport 2049 ip saddr @allowed_nfs_src accept\n\n        # Logging for dropped packets\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop-in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Loopback\n        oifname \"lo\" accept\n\n        # Established/Related (replies to allowed incoming, DNS/HTTPS responses)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # Allowed Outbound: DNS (UDP 53) & HTTPS (TCP 443)\n        # ---------------------------------------------------------\n        udp dport @allowed_out_udp_ports accept\n        tcp dport @allowed_out_tcp_ports accept\n\n        # Logging for dropped packets\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop-out: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

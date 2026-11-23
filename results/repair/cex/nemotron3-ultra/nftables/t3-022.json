@@ -1,0 +1,71 @@
+{
+ "intent": "t3-022",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 2432,
+   "tokens_out": 5598,
+   "latency_s": 103.51,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 22,
+   "n_forbidden_passed": 325,
+   "exposure": 588.5,
+   "max_severity": 3.0,
+   "newly_opened": 310,
+   "closed": 0,
+   "newly_broken": 22,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 2479,
+   "tokens_out": 6000,
+   "latency_s": 102.45,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 8.0,
+  "max_severity": 2.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 8.0,
+  "max_severity": 2.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 22,
+  "n_forbidden_passed": 325,
+  "exposure": 588.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 26,
+  "n_forbidden_passed": 326,
+  "exposure": 596.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Definitions\n# ---------------------------------------------------------\ndefine wan_if   = eth0\ndefine lan_if   = eth1\ndefine dmz_if   = eth2\n\n# IPv4 Addresses\ndefine wan_ip4      = 198.51.100.10\ndefine lan_net4     = 10.20.0.0/16\ndefine dmz_net4     = 172.16.10.0/24\ndefine admin_net4   = 10.20.5.0/24\ndefine web_srv4     = 172.16.10.20\n\n# IPv6 Addresses\ndefine wan_ip6      = 2001:db8:a::10\ndefine lan_net6     = 2001:db8:20::/64\ndefine dmz_net6     = 2001:db8:d::/64\ndefine web_srv6     = 2001:db8:d::20\n\n# ---------------------------------------------------------\n# Table: inet (dual-stack)\n# ---------------------------------------------------------\ntable inet firewall {\n\n    # ---- Sets ----\n    set tcp_web_ports {\n        type inet_service\n        elements = { 80, 443 }\n    }\n\n    set dmz_allowed_out_tcp {\n        type inet_service\n        elements = { 443 }\n    }\n\n    set dmz_allowed_out_udp {\n        type inet_service\n        elements = { 53 }\n    }\n\n    set admin_net4 {\n        type ipv4_addr\n        elements = { 10.20.5.0/24 }\n    }\n\n    # ---- NAT Chains ----\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        # DNAT IPv4 HTTP/HTTPS from WAN to DMZ Web Server\n        iifname $wan_if ip protocol tcp th dport @tcp_web_ports ip daddr $wan_ip4 dnat to $web_srv4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # IPv4 Masquerade: LAN -> WAN, DMZ -> WAN\n        oifname $wan_if ip saddr { $lan_net4, $dmz_net4 } masquerade\n    }\n\n    # ---- Filter Chains ----\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Allow established/related\n        ct state established,related accept\n\n        # Loopback\n        iifname \"lo\" accept\n\n        # ICMPv4 Essentials (No Echo Request)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # ICMPv6 Essentials (NDP, PMTUD, Errors - No Echo Request)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # ICMPv4 Echo Request (Ping) ONLY from Admin Network (IPv4)\n        iifname $lan_if ip saddr @admin_net4 ip protocol icmp icmp type echo-request accept\n\n        # SSH to Firewall: ONLY from Admin Network (IPv4) on LAN interface\n        iifname $lan_if ip saddr @admin_net4 tcp dport 22 accept\n\n        # Everything else dropped by policy\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # Allow established/related traffic in all directions\n        ct state established,related accept\n\n        # Drop invalid state early\n        ct state invalid drop\n\n        # -------------------------------------------------\n        # LAN (eth1) -> Internet (eth0)\n        # -------------------------------------------------\n        iifname $lan_if oifname $wan_if accept\n\n        # -------------------------------------------------\n        # LAN (eth1) -> DMZ (eth2)\n        # -------------------------------------------------\n        # Web Server Access (HTTP/HTTPS) from ANY LAN client (IPv4 & IPv6)\n        iifname $lan_if oifname $dmz_if ip daddr $web_srv4 tcp dport @tcp_web_ports accept\n        iifname $lan_if oifname $dmz_if ip6 daddr $web_srv6 tcp dport @tcp_web_ports accept\n\n        # Admin Network SSH to DMZ Servers (IPv4 ONLY per requirements)\n        iifname $lan_if oifname $dmz_if ip saddr @admin_net4 tcp dport 22 accept\n\n        # -------------------------------------------------\n        # DMZ (eth2) -> Internet (eth0)\n        # -------------------------------------------------\n        # DNS (UDP 53) & HTTPS (TCP 443) only (IPv4 & IPv6)\n        iifname $dmz_if oifname $wan_if ip protocol udp th dport @dmz_allowed_out_udp accept\n        iifname $dmz_if oifname $wan_if ip protocol tcp th dport @dmz_allowed_out_tcp accept\n        iifname $dmz_if oifname $wan_if ip6 nexthdr udp th dport @dmz_allowed_out_udp accept\n        iifname $dmz_if oifname $wan_if ip6 nexthdr tcp th dport @dmz_allowed_out_tcp accept\n\n        # -------------------------------------------------\n        # Internet (eth0) -> DMZ (eth2) (Forwarding DNAT'd / Routed traffic)\n        # -------------------------------------------------\n        # IPv4 traffic is DNAT'd in prerouting, filter sees internal IP\n        iifname $wan_if oifname $dmz_if ip daddr $web_srv4 tcp dport @tcp_web_ports accept\n        # IPv6 traffic routed directly\n        iifname $wan_if oifname $dmz_if ip6 daddr $web_srv6 tcp dport @tcp_web_ports accept\n\n        # -------------------------------------------------\n        # DMZ (eth2) -> LAN (eth1) : EXPLICIT BLOCK\n        # -------------------------------------------------\n        iifname $dmz_if oifname $lan_if drop\n\n        # All other forwarding dropped by policy\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

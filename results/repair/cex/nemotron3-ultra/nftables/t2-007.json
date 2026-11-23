@@ -1,0 +1,80 @@
+{
+ "intent": "t2-007",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1328,
+   "tokens_out": 2576,
+   "latency_s": 43.89,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 1140,
+   "tokens_out": 2591,
+   "latency_s": 31.6,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 2
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets: Define allowed source networks (IPv4 only per reqs)\n    # ---------------------------------------------------------\n    set snmp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17, 203.0.113.0/28 }\n    }\n\n    set mysql_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set es_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost traffic\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall core)\n        #    Allows return traffic for outbound DNS/HTTPS and ICMP errors (PMTUD)\n        ct state established,related accept\n\n        # 3. ICMPv6 Neighbor Discovery (Essential for IPv6 link-layer operation)\n        #    Router Advertisements, Neighbor Solicitation/Advertisement\n        #    Required for default gateway reachability on eth0\n        ip6 nexthdr icmpv6 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n\n        # 4. INBOUND SERVICES (Restricted to IPv4 sources via sets)\n        #    SNMP (UDP 161)\n        udp dport 161 ip saddr @snmp_allowed accept\n\n        #    MySQL (TCP 3306)\n        tcp dport 3306 ip saddr @mysql_allowed accept\n\n        #    Elasticsearch (TCP 9200)\n        tcp dport 9200 ip saddr @es_allowed accept\n\n        # 5. All other traffic dropped implicitly by 'policy drop'\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # This server is not a router; no forwarding needed.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Localhost traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections\n        #    Allows return traffic for inbound SNMP/MySQL/ES and ICMP errors related to outbound flows\n        ct state established,related accept\n\n        # 3. ICMPv6 Neighbor Discovery (Essential for IPv6 link-layer operation)\n        #    Must be allowed to send Neighbor Solicitations/Advertisements to resolve gateway MAC\n        ip6 nexthdr icmpv6 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept\n\n        # 4. ALLOWED OUTBOUND TRAFFIC\n        #    DNS (UDP 53) - IPv4 & IPv6\n        udp dport 53 accept\n\n        #    HTTPS (TCP 443) - IPv4 & IPv6\n        tcp dport 443 accept\n\n        # 5. All other traffic dropped implicitly by 'policy drop'\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

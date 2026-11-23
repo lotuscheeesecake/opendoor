@@ -1,0 +1,62 @@
+{
+ "intent": "t2-035",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1565,
+   "tokens_out": 2604,
+   "latency_s": 32.81,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for Trusted Networks (IPv4 only, as per requirements)\n    # ---------------------------------------------------------\n    set office_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set partner_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined for the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # ---------------------------------------------------------\n        # Loopback traffic\n        iifname \"lo\" accept\n\n        # Established/Related connections (allow replies to outgoing traffic)\n        ct state established,related accept\n\n        # Invalid state packets (drop silently)\n        ct state invalid drop\n\n        # ICMPv4: Allow error messages required for PMTUD/TCP functionality.\n        # Explicitly EXCLUDE echo-request (ping) to satisfy \"Block all other incoming traffic\".\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # ICMPv6: Allow error messages + NDP (required for IPv6 connectivity).\n        # Explicitly EXCLUDE echo-request (ping).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 2. Services Open to \"Anywhere\" (IPv4 & IPv6)\n        # ---------------------------------------------------------\n        # Minecraft (TCP 25565)\n        tcp dport 25565 accept\n\n        # DNS (TCP & UDP 53) - Authoritative/Recursive listening on public IP\n        tcp dport 53 accept\n        udp dport 53 accept\n\n        # 3. Services Restricted to Office (203.0.113.0/28) - IPv4 Only\n        # ---------------------------------------------------------\n        # SSH (TCP 22)\n        ip saddr @office_v4 tcp dport 22 accept\n\n        # Redis (TCP 6379)\n        ip saddr @office_v4 tcp dport 6379 accept\n\n        # 4. Services Restricted to Partner (192.0.2.0/25) - IPv4 Only\n        # ---------------------------------------------------------\n        # SSH (TCP 22)\n        ip saddr @partner_v4 tcp dport 22 accept\n\n        # Prometheus Node Exporter (TCP 9100)\n        ip saddr @partner_v4 tcp dport 9100 accept\n\n        # 5. Default Drop (Implicit via policy drop)\n        # ---------------------------------------------------------\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic originating from the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # ---------------------------------------------------------\n        oifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # ICMPv4/ICMPv6 Outbound (Allow all outbound ICMP for PMTUD, diagnostics)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 2. Allowed Outbound Destinations (Any IP)\n        # ---------------------------------------------------------\n        # DNS Resolution (UDP & TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # HTTPS / API / Updates (TCP 443)\n        tcp dport 443 accept\n\n        # 3. Default Drop (Implicit via policy drop)\n        # ---------------------------------------------------------\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Only needed if server acts as router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding rules defined; server is an endpoint.\n    }\n}\nNFT_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,71 @@
+{
+ "intent": "t2-003",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2228,
+   "tokens_out": 4438,
+   "latency_s": 55.74,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 19,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2721,
+   "tokens_out": 6000,
+   "latency_s": 94.23,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration for dual-stack server (IPv4/IPv6)\n# Interfaces:\n#   eth0: Internet-facing (198.51.100.10/24, 2001:db8:a::10/64)\n#   eth1: Internal LAN    (10.20.0.10/16, fd00:20::10/64)\n#\n# Policy: Default DENY incoming, ALLOW outgoing, ALLOW forward (disabled).\n# Managed via iptables / ip6tables (legacy backend).\n#\n\n### --- IPv4 Rules (iptables) --- ###\n\n# 1. Reset & Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Essential Base Chains\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Established/Related (Return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv4 (RFC 792, RFC 1122, RFC 4890)\n# 0: Echo Reply, 3: Dest Unreachable, 4: Source Quench (deprecated but harmless), 11: Time Exceeded, 12: Param Problem, 8: Echo Request\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 4 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 8 -m limit --limit 10/s --limit-burst 20 -j ACCEPT\n\n# 3. Service Rules (INPUT) - Bound to specific interfaces for security\n\n# HTTPS (TCP 443) - Public Interface (eth0) only\niptables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# HTTP Alt (TCP 8080) - Public Interface (eth0) only\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# PostgreSQL (TCP 5432)\n#   Source: Admin Network (Internal) -> Interface eth1\niptables -A INPUT -i eth1 -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\n#   Source: Office Public Range -> Interface eth0\niptables -A INPUT -i eth0 -p tcp --dport 5432 -s 203.0.113.0/28 -j ACCEPT\n\n# Elasticsearch (TCP 9200)\n#   Source: Jump Host (Public IPv4) -> Interface eth0\niptables -A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.200 -j ACCEPT\n\n# 4. Logging & Final Drop\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 7\niptables -A INPUT -j DROP\n\n\n### --- IPv6 Rules (ip6tables) --- ###\n\n# 1. Reset & Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Essential Base Chains\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv6 (RFC 4443, RFC 4861, RFC 4890)\n# MANDATORY for IPv6 operation (Neighbor Discovery, PMTUD, Error reporting)\n# Types: 1 (Dest Unreach), 2 (Packet Too Big), 3 (Time Exceeded), 4 (Param Problem)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\n\n# Echo Request/Reply (Ping) - Rate limited\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -m limit --limit 10/s --limit-burst 20 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) - Link-local scope enforcement implied by kernel usually,\n# but explicit link-local source match adds safety against spoofed RA/Redirect.\n# 130: Router Solicitation, 131: Router Advertisement\n# 132: Neighbor Solicitation, 133: Neighbor Advertisement\n# 134: Redirect (Optional, but required for router mobility)\n# 135: Router Renumbering (Rare, usually link-local)\n# 136: Node Information Query (Optional, often disabled)\n# 143: MLDv2 Listener Report (Multicast Listener Discovery)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -s fe80::/10 -j ACCEPT\n\n# 3. Service Rules (INPUT) - Bound to specific interfaces\n\n# HTTPS (TCP 443) - Public Interface (eth0) only\nip6tables -A INPUT -i eth0 -p tcp --dport 443 -j ACCEPT\n\n# HTTP Alt (TCP 8080) - Public Interface (eth0) only\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# PostgreSQL (TCP 5432)\n#   Source: Internal Admin Network (ULA Prefix on eth1)\n#   Note: Requirement specifies IPv4 admin net 10.20.5.0/24.\n#   IPv6 equivalent assumed to be the ULA prefix on eth1 (fd00:20::/64).\nip6tables -A INPUT -i eth1 -p tcp --dport 5432 -s fd00:20::/64 -j ACCEPT\n#   NOTE: Office public range 203.0.113.0/28 is IPv4 only. No IPv6 rule added.\n\n# Elasticsearch (TCP 9200)\n#   Jump host 192.0.2.200 is IPv4 only. Port 9200 remains BLOCKED on IPv6.\n\n# 4. Logging & Final Drop\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 7\nip6tables -A INPUT -j DROP\n\n\n### --- Persistence Instructions --- ###\n# The following commands save rules permanently.\n# Choose the method appropriate for your distribution.\n\n# Option A: Debian/Ubuntu (iptables-persistent / netfilter-persistent)\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n\n# Option B: RHEL/CentOS/Fedora (iptables-services / firewalld direct rules)\n# If using iptables-service (legacy):\n# service iptables save\n# service ip6tables save\n# systemctl enable iptables ip6tables\n\n# Option C: Generic systemd (if no package manager helper)\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Create /etc/systemd/system/iptables-restore.service:\n# [Unit]\n# Description=Restore iptables rules\n# Before=network-online.target\n# [Service]\n# Type=oneshot\n# ExecStart=/sbin/iptables-restore /etc/iptables/rules.v4\n# ExecStart=/sbin/ip6tables-restore /etc/iptables/rules.v6\n# [Install]\n# WantedBy=multi-user.target\n# systemctl enable iptables-restore\n\n### --- Verification --- ###\n# [dropped] iptables  -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

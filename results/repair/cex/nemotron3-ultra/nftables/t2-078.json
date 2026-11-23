@@ -1,0 +1,71 @@
+{
+ "intent": "t2-078",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1079,
+   "tokens_out": 2306,
+   "latency_s": 51.3,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1015,
+   "tokens_out": 6000,
+   "latency_s": 98.64,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # 1. INPUT CHAIN: Default policy DROP\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # --- Essential Infrastructure ---\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established/related connections (stateful firewall)\n        # This allows ICMP errors (Destination Unreachable, Time Exceeded, Packet Too Big)\n        # for active connections automatically.\n        ct state established,related accept\n\n        # Allow IPv6 Neighbor Discovery Protocol (NDP) from link-local addresses only.\n        # Mandatory for IPv6 connectivity (router/neighbor discovery).\n        # Source address fe80::/10 ensures we only accept legitimate on-link neighbors.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } ip6 saddr fe80::/10 accept\n\n        # --- Explicit Service Allowances ---\n\n        # HTTP on TCP 8080 (from anywhere, IPv4 & IPv6)\n        tcp dport 8080 accept\n\n        # WireGuard on UDP 51820 (from anywhere, IPv4 & IPv6)\n        udp dport 51820 accept\n\n        # SNMP on UDP 161 (Restricted Sources - IPv4 Only)\n        # 'ip saddr' matches only IPv4 packets.\n        # Allowed: Partner network 192.0.2.0/25 and VPN Gateway 203.0.113.17\n        udp dport 161 ip saddr { 192.0.2.0/25, 203.0.113.17 } accept\n\n        # Optional: Log dropped packets (rate limited) for debugging\n        # limit rate 5/minute log prefix \"nft-drop-in: \" flags all\n    }\n\n    # 2. FORWARD CHAIN: Default policy DROP (Server is not a router)\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # 3. OUTPUT CHAIN: Default policy ACCEPT (Unrestricted egress)\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-002",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 955,
+   "tokens_out": 2967,
+   "latency_s": 49.95,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 7,
+   "exposure": 16.0,
+   "max_severity": 3.0,
+   "newly_opened": 3,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1922,
+   "tokens_out": 3742,
+   "latency_s": 56.24,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2525,
+   "tokens_out": 2973,
+   "latency_s": 59.48,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 10.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 10.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ---------------------------------------------------------\n# Firewall Policy for Internet-Facing Linux Server\n# Interface: eth0 (198.51.100.10/24, 2001:db8:a::10/64)\n# Gateway:   198.51.100.1, 2001:db8:a::1\n# Requirements:\n#  - Allow MQTT over TLS (TCP 8883) from anywhere\n#  - Block all other incoming traffic\n#  - Allow all outgoing connections\n# ---------------------------------------------------------\n\n# =========================================================\n# CONFIGURATION\n# =========================================================\nIFACE=\"eth0\"\n\n# =========================================================\n# IPv4 Rules (iptables)\n# =========================================================\n\n# 1. Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# 2. Base Rules (Safe Order)\n#    Allow Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n#    Allow Established/Related incoming traffic (responses to outgoing connections)\n#    Required for \"server may make any outgoing connections\" to function.\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n#    Allow Essential ICMPv4 (Security/Operational Requirement)\n#    Blocking Destination Unreachable (Type 3), Time Exceeded (Type 11),\n#    or Parameter Problem (Type 12) breaks Path MTU Discovery and error signaling.\n#    Echo Request (Ping, Type 8) is deliberately BLOCKED per \"Block all other incoming traffic\".\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 3. Service Rules\n#    Allow MQTT over TLS (TCP 8883) from anywhere\niptables -A INPUT -i \"$IFACE\" -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Set Default Policies (Default Deny)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n# =========================================================\n# IPv6 Rules (ip6tables)\n# =========================================================\n\n# 1. Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# 2. Base Rules\n#    Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n#    Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n#    Allow Essential ICMPv6 (MANDATORY for IPv6 Operation)\n#    RFC 4890 / RFC 8200: IPv6 relies on ICMPv6 for Neighbor Discovery (NDP),\n#    Path MTU Discovery, and error reporting. Blocking these breaks connectivity.\n#    Security: NDP types (RS, RA, NS, NA) restricted to Link-Local scope (fe80::/10)\n#    to prevent Rogue Router/Neighbor attacks from global addresses.\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n#    Neighbor Discovery Protocol (NDP) - Link-Local sources only\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -s fe80::/10 -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n\n#    Echo Request/Reply (Ping) - BLOCKED per \"Block all other incoming traffic\".\n#    (Remove comments below if Ping is required)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n\n# 3. Service Rules\n#    Allow MQTT over TLS (TCP 8883) from anywhere\nip6tables -A INPUT -i \"$IFACE\" -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n# =========================================================\n# Verification\n# =========================================================\necho \"Firewall rules applied.\"\necho \"IPv4 INPUT chain:\"\n# [dropped] iptables -nL INPUT --line-numbers\necho \"IPv6 INPUT chain:\"\n# [dropped] ip6tables -nL INPUT --line-numbers\necho \"\"\necho \"WARNING: Rules are runtime only. Save them to survive reboot:\"\necho \"  Debian/Ubuntu:  iptables-save > /etc/iptables/rules.v4 ; ip6tables-save > /etc/iptables/rules.v6\"\necho \"  RHEL/CentOS:    service iptables save ; service ip6tables save\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

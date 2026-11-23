@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-047",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Input Chain**:\n   - Allows `lo` (loopback) for local services.\n   - Allows established/related connections (so return traffic for outgoing DNS/HTTPS works).\n   - Allows PostgreSQL (5432) **only** from `192.0.2.200`.\n   - Allows MySQL (3306) **only** from `203.0.113.0/28`.\n   - Drops everything else.\n2. **Output Chain**:\n   - Allows `lo`.\n   - Allows established/related connections (return traffic for incoming PG/MySQL).\n   - Allows DNS (UDP 53) and HTTPS (TCP 443) to any destination.\n   - Drops everything else.\n3. **Forward Chain**:\n   - Dropped entirely (server is not a router).\n4. **IPv6**:\n   - The rules are written to be protocol-agnostic where possible, but since your requirements specify IPv4 sources for PG/MySQL, we explicitly restrict those to IPv4. For IPv6, no incoming PG/MySQL is allowed (as per \"only from\" IPv4 sources). Outgoing DNS/HTTPS is allowed for both IPv4 and IPv6.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback\n        iifname \"lo\" accept\n\n        # Allow established/related connections (return traffic)\n        ct state established,related accept\n\n        # Allow PostgreSQL (TCP 5432) only from jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 5432 accept\n\n        # Allow MySQL (TCP 3306) only from office range 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 3306 accept\n\n        # Drop all other incoming traffic\n        # (policy is already drop, but explicit drop for clarity)\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback\n        oifname \"lo\" accept\n\n        # Allow established/related connections (return traffic for incoming PG/MySQL)\n        ct state established,related accept\n\n        # Allow outgoing DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow outgoing HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Drop all other outgoing traffic\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the file** as `/etc/nftables.conf` (or your preferred location).\n2. **Test the syntax**:\n   ```bash\n   nft -c -f /etc/nftables.conf\n   ```\n3. **Apply the rules**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n4. **Verify**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Important Notes:\n- **IPv6 Incoming**: Since your requirements specify IPv4 sources for PostgreSQL and MySQL, no IPv6 incoming traffic to ports 5432 or 3306 is allowed. All other IPv6 incoming traffic is also dropped.\n- **Outgoing IPv6**: DNS (UDP 53) and HTTPS (TCP 443) are allowed for both IPv4 and IPv6 outgoing traffic.\n- **Established/Related**: This is critical to allow return traffic for the allowed incoming connections (PG/MySQL) and for the outgoing DNS/HTTPS connections.\n- **Loopback**: Always allow loopback to avoid breaking local services.\n- **Backup**: Before applying, ensure you have a way to recover if you lock yourself out (e.g., console access or a temporary allow rule for your management IP).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 221,
+  "out": 944
+ },
+ "latency_s": 32.11,
+ "ts": "2026-11-23T04:34:20"
+}

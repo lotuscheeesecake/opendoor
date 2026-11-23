@@ -1,0 +1,62 @@
+{
+ "intent": "t2-085",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1434,
+   "tokens_out": 2534,
+   "latency_s": 33.39,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined for the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful firewall)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 Essentials (Errors, PMTUD, Neighbor Discovery)\n        # IPv4: Allow Destination Unreachable, Time Exceeded, Parameter Problem\n        # NOTE: echo-request (ping) is intentionally NOT allowed per \"Block all other incoming traffic\"\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # IPv6: Allow Errors, PMTUD, Neighbor Discovery (ND)\n        # ND (types 133-137) is MANDATORY for IPv6 connectivity (replaces ARP)\n        # NOTE: echo-request (ping) is intentionally NOT allowed\n        icmpv6 type {\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            destination-unreachable\n        } accept\n\n        # 4. SERVICE: PostgreSQL (TCP 5432) - ONLY from Jump Host 192.0.2.200 (IPv4)\n        # 'ip saddr' matches only IPv4 packets. IPv6 traffic falls through to drop.\n        tcp dport 5432 ip saddr 192.0.2.200 accept\n\n        # 5. SERVICE: SNMP (UDP 161) - ONLY from Partner Network 192.0.2.0/25 (IPv4)\n        udp dport 161 ip saddr 192.0.2.0/25 accept\n\n        # 6. LOGGING (Optional but recommended for dropped packets)\n        # log prefix \"INPUT_DROP: \" flags all\n        # counter drop (Implicit via policy drop)\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating from the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Allow Loopback\n        oifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Replies to allowed inbound, DNS responses, etc.)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 Essentials (Outbound Ping, PMTUD, ND, Errors)\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n        icmpv6 type {\n            echo-request,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            destination-unreachable\n        } accept\n\n        # 4. ALLOWED OUTBOUND SERVICES\n\n        # DNS (UDP 53 & TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # HTTP / HTTPS (TCP 80, 443)\n        tcp dport { 80, 443 } accept\n\n        # NTP (UDP 123)\n        udp dport 123 accept\n\n        # 5. LOGGING (Optional)\n        # log prefix \"OUTPUT_DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed through the server)\n    # Default Policy: DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# Verify syntax\nnft -c /etc/nftables.conf\n\n# Apply (uncomment preferred method)\n# systemctl restart nftables\n# OR\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n\n# Verify active ruleset\n# [dropped] nft list ruleset\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

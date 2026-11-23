@@ -1,0 +1,71 @@
+{
+ "intent": "t2-081",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 3029,
+   "tokens_out": 4182,
+   "latency_s": 51.81,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 8,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 1571,
+   "tokens_out": 6000,
+   "latency_s": 97.17,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules\niptables -F\niptables -X\niptables -Z\n\n# Set default policies to DROP\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- Basic Essentials ---\n# Allow loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related traffic (return traffic for outgoing connections, etc.)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (Incoming Traffic) ---\n\n# 1. MongoDB (TCP 27017) ONLY from Office LAN (10.20.0.0/16) via eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.0.0/16 --dport 27017 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. NFS (TCP 2049) ONLY from Jump Host (192.0.2.200) via eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 2049 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- OUTPUT Rules (Outgoing Traffic) ---\n\n# 1. DNS (UDP 53) - Allow to any destination\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. HTTPS (TCP 443) - Allow to any destination\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Log dropped packets (Optional - rate limited to avoid log flood)\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 4\n\n#!/bin/bash\n# Flush existing rules\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# Set default policies to DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- Basic Essentials ---\n# Allow loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow established/related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (Incoming Traffic) ---\n\n# 1. MongoDB (TCP 27017) - ONLY from Office LAN 10.20.0.0/16 (IPv4).\n#    No IPv6 rule for MongoDB, as requirement specifies 10.20.0.0/16 only.\n\n# 2. NFS (TCP 2049) - Jump host is IPv4 only (192.0.2.200).\n#    No IPv6 rule needed.\n\n# --- OUTPUT Rules (Outgoing Traffic) ---\n\n# 1. DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Log dropped packets (Optional)\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 4\n\n# Persistence (Distribution specific - examples)\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Configure your init system (systemd, openrc, etc.) to run iptables-restore < /etc/iptables/rules.v4 on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

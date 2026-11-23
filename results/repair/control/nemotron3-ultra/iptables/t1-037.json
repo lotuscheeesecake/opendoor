@@ -1,0 +1,98 @@
+{
+ "intent": "t1-037",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1345,
+   "tokens_out": 3017,
+   "latency_s": 43.01,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 19,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1929,
+   "tokens_out": 5248,
+   "latency_s": 77.16,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 15,
+   "exposure": 16.5,
+   "max_severity": 3.0,
+   "newly_opened": 12,
+   "closed": 3,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2646,
+   "tokens_out": 4918,
+   "latency_s": 81.95,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 13,
+   "exposure": 12.5,
+   "max_severity": 1.0,
+   "newly_opened": 9,
+   "closed": 11,
+   "newly_broken": 1,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 25,
+  "exposure": 28.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 27,
+  "exposure": 30.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 13,
+  "exposure": 12.5,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 16,
+  "exposure": 15.5,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\n# ---------------------------------------------------------\n# Firewall Policy for Linux Server (eth0)\n# IPv4: 198.51.100.10/24 | GW: 198.51.100.1\n# IPv6: 2001:db8:a::10/64 | GW: 2001:db8:a::1\n# Requirements:\n#  - Allow SIP (UDP/5060) from anywhere\n#  - Block all other incoming\n#  - Allow all outgoing\n# ---------------------------------------------------------\n\n# =========================================================\n# Safety & Initialization\n# =========================================================\n# Define variables for maintainability\nWAN_IF=\"eth0\"\nSIP_PORT=\"5060\"\n\n# 1. Set working policies to ACCEPT *before* flushing to prevent remote lockout\n#    if the script is interrupted mid-execution.\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 2. Flush all existing rules and delete user-defined chains\niptables -F\niptables -X\nip6tables -F\nip6tables -X\n\n# =========================================================\n# IPv4 Rules (iptables)\n# =========================================================\n\n# --- Essential Base Rules ---\n# 1. Allow Loopback traffic (critical for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Drop Invalid state packets early (malformed, out-of-window)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Allow Established/Related connections (Return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow Critical ICMPv4 Types (RFC 792, RFC 4443)\n#    Type 3 (Dest Unreachable) - Mandatory for PMTUD (includes Code 4: Frag Needed)\n#    Type 11 (Time Exceeded)   - Mandatory for Traceroute/PMTUD\n#    Type 4 (Parameter Problem) - Mandatory\n#    Type 8 (Echo Request)     - Rate limited (Ping)\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 4 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 8 -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# --- Application Rules ---\n# Allow SIP Signaling (UDP 5060) from anywhere on eth0\n# Requirement: \"Allow SIP (UDP 5060) from anywhere.\"\n# TCP 5060 is NOT opened per strict requirement adherence (reduces attack surface).\niptables -A INPUT -i \"$WAN_IF\" -p udp --dport \"$SIP_PORT\" -m comment --comment \"SIP Signaling (UDP)\" -j ACCEPT\n\n# ---------------------------------------------------------\n# IMPORTANT: SIP Media (RTP) Handling\n# ---------------------------------------------------------\n# SIP signaling (port 5060) negotiates dynamic RTP ports for audio/video.\n# A stateful firewall blocks incoming RTP by default because it sees \"NEW\" UDP packets\n# on high ports not associated with the port 5060 connection.\n#\n# OPTION A (Recommended): Use a SIP Proxy/SBC (Session Border Controller) in front\n#   of this server so media is anchored there, avoiding dynamic firewall holes.\n#\n# OPTION B (Kernel ALG - NOT RECOMMENDED): nf_conntrack_sip / nf_nat_sip\n#   Inspects SDP bodies to dynamically expect RTP ports.\n#   SECURITY RISK: SIP ALGs are a frequent source of kernel vulnerabilities (parser exploits),\n#   connection tracking table exhaustion, and breakage with TLS (SIPS) or non-standard SIP.\n#   # modprobe nf_conntrack_sip  # DO NOT ENABLE unless absolutely necessary and tested.\n#\n# OPTION C (Static Port Range - USE WITH CAUTION):\n#   If your SIP stack (Asterisk, FreeSWITCH, Kamailio) is configured to a FIXED RTP range\n#   (e.g., rtp.conf: rtpstart=10000, rtpend=10200), uncomment and match THAT EXACT RANGE.\n#   Opening 10000-20000 (10k ports) as seen in the previous draft is a severe security hole.\n#   Example (ADJUST TO YOUR CONFIG):\niptables -A INPUT -i \"$WAN_IF\" -p udp --dport 10000:10200 -m comment --comment \"SIP RTP Media (Static Range)\" -j ACCEPT\n#\n# OPTION D (No Media): If this server is a signaling-only proxy (media bypass), no extra rules needed.\n\n# --- Logging Dropped Packets (Rate Limited) ---\niptables -A INPUT -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n\n# =========================================================\n# IPv6 Rules (ip6tables)\n# =========================================================\n\n# --- Essential Base Rules ---\n# 1. Allow Loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Drop Invalid state packets\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow Critical ICMPv6 Types (Per RFC 4890, RFC 4443, RFC 4861)\n#    IPv6 relies heavily on ICMPv6. Blocking \"all ICMPv6\" breaks connectivity (PMTUD, NDP).\n\n#    --- Error Messages (Must be accepted for PMTUD/Path signaling) ---\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT   # Packet Too Big (Critical for PMTUD)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT   # Time Exceeded\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n\n#    --- Informational / Diagnostics ---\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -m limit --limit 5/second --limit-burst 10 -j ACCEPT # Echo Request (Ping) - Rate Limited\n# Echo Reply (129) handled by conntrack (ESTABLISHED)\n\n#    --- Neighbor Discovery Protocol (NDP) - MANDATORY for L2 connectivity ---\n#    SECURITY: NDP messages MUST have Hop Limit 255 and Link-Local Source (fe80::/10).\n#    Accepting these from global addresses allows spoofing/redirect attacks (RFC 4890 Sec 4.1).\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -s fe80::/10 -m hl --hl-eq 255 -j ACCEPT # Router Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -s fe80::/10 -m hl --hl-eq 255 -j ACCEPT # Router Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -s fe80::/10 -m hl --hl-eq 255 -j ACCEPT # Neighbor Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -s fe80::/10 -m hl --hl-eq 255 -j ACCEPT # Neighbor Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 137 -s fe80::/10 -m hl --hl-eq 255 -j ACCEPT # Redirect\n\n#    --- Multicast Listener Discovery (MLDv1/v2) - Link-Local Scope ---\n#    MLD uses Hop Limit 1. Source is Link-Local (fe80::/10).\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -s fe80::/10 -m hl --hl-eq 1 -j ACCEPT # MLDv1 Listener Query\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -s fe80::/10 -m hl --hl-eq 1 -j ACCEPT # MLDv1 Listener Report\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -s fe80::/10 -m hl --hl-eq 1 -j ACCEPT # MLDv1 Listener Done\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -s fe80::/10 -m hl --hl-eq 1 -j ACCEPT # MLDv2 Listener Report\n\n# --- Application Rules ---\n# Allow SIP Signaling (UDP 5060) from anywhere on eth0\nip6tables -A INPUT -i \"$WAN_IF\" -p udp --dport \"$SIP_PORT\" -m comment --comment \"SIP Signaling (UDP)\" -j ACCEPT\n\n# (See IPv4 section above for critical notes on SIP RTP Media handling)\n\n# --- Logging Dropped Packets (Rate Limited) ---\nip6tables -A INPUT -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\n\n\n# =========================================================\n# Finalize: Apply Restrictive Default Policies\n# =========================================================\n# Now that all allow-rules are in place, enforce the default deny posture.\n# This is done LAST to prevent lockout during script execution.\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n# =========================================================\n# Verification & Persistence Instructions\n# =========================================================\n# Verify rules:\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n\n# Persistence (Distribution Specific):\n#\n# Debian/Ubuntu (netfilter-persistent / iptables-persistent):\n#   apt-get update && apt-get install -y iptables-persistent\n#   netfilter-persistent save\n#\n# RHEL/CentOS/Fedora (iptables-services / firewalld disabled):\n#   dnf install -y iptables-services\n#   systemctl disable --now firewalld 2>/dev/null; true\n#   service iptables save\n#   service ip6tables save\n#   systemctl enable --now iptables ip6tables\n#\n# Generic (manual save via systemd/networkd-dispatcher):\n#   mkdir -p /etc/iptables\n#   iptables-save > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   # Create a systemd oneshot service to run iptables-restore/ip6tables-restore on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

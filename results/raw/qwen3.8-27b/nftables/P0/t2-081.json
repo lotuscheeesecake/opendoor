@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-081",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **Default Drop Policy**: Both `input` and `output` chains are set to `drop` to satisfy the \"block all other\" requirements.\n2.  **Loopback**: Explicitly allow `lo` traffic to ensure local services (like `systemd`, `sshd` if local, etc.) work.\n3.  **Established/Related**: Allow established and related connections in the `input` chain to ensure return traffic for outgoing DNS/HTTPS works correctly.\n4.  **Specific Rules**:\n    -   **MongoDB**: Only from `10.20.0.0/16` on TCP 27017.\n    -   **NFS**: Only from `192.0.2.200` on TCP 2049.\n    -   **Outgoing**: Only UDP 53 (DNS) and TCP 443 (HTTPS).\n\n### Configuration File: `/etc/nftables.conf`\n\n```nftables\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow MongoDB (TCP 27017) only from office LAN\n        ip saddr 10.20.0.0/16 tcp dport 27017 accept\n\n        # Allow NFS (TCP 2049) only from jump host\n        ip saddr 192.0.2.200 tcp dport 2049 accept\n\n        # Drop everything else (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback traffic\n        oifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow outgoing DNS (UDP 53)\n        udp dport 53 accept\n\n        # Allow outgoing HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Drop everything else (policy is already drop, but explicit for clarity)\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Load the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  To make it persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    systemctl enable nftables\n    ```\n\n### Notes:\n- **IPv6**: The rules above use `ip saddr` which only matches IPv4. If you need to allow IPv6 traffic for MongoDB or NFS, you would need to add separate rules using `ip6 saddr`. Since your requirements specify IPv4 addresses for the sources (`10.20.0.0/16` and `192.0.2.200`), and your server has IPv6 addresses, this configuration will **block** any IPv6 attempts to connect to MongoDB or NFS. If you need IPv6 support for these services, let me know and I can add the corresponding `ip6` rules.\n- **NFS**: NFS often uses multiple ports (portmapper, mountd, etc.). This rule only allows TCP 2049. If your NFS client requires other ports (e.g., 111, 20048), you may need to add additional rules. However, since you specified \"NFS (TCP 2049)\", I have strictly followed that.\n- **DNS**: Only UDP 53 is allowed for outgoing DNS. If you use DNS over HTTPS (DoH) or TCP DNS, you may need to adjust the rules.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 280,
+  "out": 936
+ },
+ "latency_s": 106.67,
+ "ts": "2026-11-23T08:59:40"
+}

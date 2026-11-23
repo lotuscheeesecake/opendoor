@@ -1,0 +1,98 @@
+{
+ "intent": "t2-036",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 1712,
+   "tokens_out": 4022,
+   "latency_s": 44.41,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 236,
+   "exposure": 340.5,
+   "max_severity": 3.0,
+   "newly_opened": 232,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 1
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1420,
+   "tokens_out": 4347,
+   "latency_s": 50.1,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 236,
+   "exposure": 340.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1619,
+   "tokens_out": 4168,
+   "latency_s": 62.8,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 236,
+   "newly_broken": 10,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Allowed sources for RDP (TCP 3389)\n    # Only IPv4 sources specified in requirements.\n    # ---------------------------------------------------------\n    set rdp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17, 10.20.5.0/24 }\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined for the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful)\n        ct state established,related accept\n\n        # 3. Invalid state packets\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (New Connections Only)\n        # ---------------------------------------------------------\n\n        # 4. SIP (UDP 5060) - Allow from ANYWHERE (IPv4 & IPv6)\n        udp dport 5060 ct state new accept\n\n        # 5. RDP (TCP 3389) - Restricted to specific IPv4 sources\n        # 'ip saddr' matches only IPv4 packets. IPv6 packets fall through to drop.\n        tcp dport 3389 ip saddr @rdp_allowed ct state new accept\n\n        # ---------------------------------------------------------\n        # LOGGING & FINAL DROP\n        # ---------------------------------------------------------\n        # Rate-limited logging for dropped packets\n        limit rate 5/minute burst 3 packets log prefix \"nftables INPUT DROP: \" flags all\n\n        # Explicit drop (redundant with chain policy, but explicit)\n        drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic routed THROUGH the server)\n    # Default Policy: DROP (Not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state established,related accept\n        ct state invalid drop\n        limit rate 5/minute burst 3 packets log prefix \"nftables FORWARD DROP: \" flags all\n        drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic originating FROM the server)\n    # Default Policy: ACCEPT\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

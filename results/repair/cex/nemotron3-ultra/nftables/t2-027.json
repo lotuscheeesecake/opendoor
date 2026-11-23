@@ -1,0 +1,71 @@
+{
+ "intent": "t2-027",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1380,
+   "tokens_out": 2698,
+   "latency_s": 46.14,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 3,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 3,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 1289,
+   "tokens_out": 6000,
+   "latency_s": 94.65,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    set allowed_tcp_in {\n        type inet_service\n        elements = { 27017 }  # MongoDB\n    }\n\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 443 } # DNS (TCP), HTTPS\n    }\n\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53 }      # DNS (UDP)\n    }\n\n    # Jump host allowed to access MongoDB (IPv4 only per requirement)\n    set jump_hosts {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful)\n        ct state established,related accept\n\n        # 3. ICMPv4: Allow only error messages required for PMTUD/Path signalling.\n        #    Echo Request (ping) is NOT allowed (Block all other incoming traffic).\n        #    Errors are also handled by 'ct state related' above, but explicit allow\n        #    handles edge cases where conntrack might not associate them.\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. ICMPv6: Allow essential control plane (NDP) from link-local only.\n        #    Allow errors for PMTUD.\n        #    Drop Echo Request (ping) from global addresses (test case) and link-local.\n        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n        # NDP (Router/Neighbor Discovery) - MUST be link-local (fe80::/10)\n        ip6 saddr fe80::/10 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept\n\n        # 5. Allow MongoDB (TCP 27017) ONLY from Jump Host (192.0.2.200)\n        tcp dport @allowed_tcp_in ip saddr @jump_hosts ct state new accept\n\n        # 6. Log & Drop everything else\n        log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic originating FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Allow Loopback\n        oifname \"lo\" accept\n\n        # 2. Allow Established/Related connections\n        ct state established,related accept\n\n        # 3. Allow ICMP / ICMPv6 Outbound (Ping, PMTUD, NDP Solicits)\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n\n        # 4. Allow DNS (UDP 53) - New connections\n        udp dport @allowed_udp_out ct state new accept\n\n        # 5. Allow DNS (TCP 53) & HTTPS (TCP 443) - New connections\n        tcp dport @allowed_tcp_out ct state new accept\n\n        # 6. Log & Drop everything else\n        log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Server is a host, not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        log prefix \"FORWARD_DROP: \" flags all counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

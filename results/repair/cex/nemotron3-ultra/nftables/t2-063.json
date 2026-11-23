@@ -1,0 +1,62 @@
+{
+ "intent": "t2-063",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1284,
+   "tokens_out": 1298,
+   "latency_s": 14.9,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined for the server itself\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # ---------------------------------------------------------\n        # Allow established/related traffic (responses to our outgoing connections)\n        ct state established,related accept\n\n        # Allow loopback interface traffic\n        iifname \"lo\" accept\n\n        # IPv4 ICMP: Allow error messages required for TCP/IP operation (PMTU, etc.)\n        # Explicitly EXCLUDE echo-request (ping) per requirements (\"Block all other incoming\")\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6 ICMPv6: CRITICAL for IPv6 operation (NDP, Router Ads, PMTU, MLD)\n        # Explicitly EXCLUDE echo-request (ping) per requirements.\n        # Types: Dest Unreach, Packet Too Big (PMTU), Time Exceeded, Param Problem\n        # NDP: Router Solicit/Advert, Neighbor Solicit/Advert\n        # MLD: Multicast Listener Discovery (required for IPv6 multicast/routing)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done\n        } accept\n\n        # 2. Explicit Allow Rules (Your Requirements)\n        # ---------------------------------------------------------\n        # Allow SSH (TCP 22) from anywhere (IPv4 & IPv6)\n        tcp dport 22 accept\n\n        # Allow HTTP (TCP 80) from anywhere (IPv4 & IPv6)\n        tcp dport 80 accept\n\n        # Allow NFS (TCP 2049) ONLY from Jump Host 192.0.2.200 (IPv4 only)\n        tcp dport 2049 ip saddr 192.0.2.200 accept\n\n        # Allow MySQL (TCP 3306) ONLY from Office 203.0.113.0/28 (IPv4 only)\n        tcp dport 3306 ip saddr 203.0.113.0/28 accept\n\n        # Allow Prometheus Node Exporter (TCP 9100) ONLY from Partner 192.0.2.0/25 (IPv4 only)\n        tcp dport 9100 ip saddr 192.0.2.0/25 accept\n\n        # 3. Default Deny\n        # ---------------------------------------------------------\n        # Implicit 'drop' via 'policy drop' above.\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Server is not a router\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Unrestricted egress\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

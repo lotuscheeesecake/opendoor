@@ -1,0 +1,53 @@
+{
+ "intent": "t3-049",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2899,
+   "tokens_out": 6000,
+   "latency_s": 92.67,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 303,
+  "exposure": 563.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 304,
+  "exposure": 569.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 303,
+  "exposure": 563.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 304,
+  "exposure": 569.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# Dual-stack (inet) firewall for Router/Firewall\n# Interfaces:\n#   eth0 (WAN)   : 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 (LAN)   : 10.20.0.1/16,     2001:db8:20::1/64\n#   eth2 (DMZ)   : 172.16.10.1/24,   2001:db8:d::1/64\n# ---------------------------------------------------------\n\nflush ruleset\n\ntable inet firewall {\n\n    # ---------------------------\n    # Sets / Definitions\n    # ---------------------------\n    set wan_if { type ifname; elements = { \"eth0\" } }\n    set lan_if { type ifname; elements = { \"eth1\" } }\n    set dmz_if { type ifname; elements = { \"eth2\" } }\n\n    # IPv4 Networks\n    set lan_v4   { type ipv4_addr; flags interval; elements = { 10.20.0.0/16 } }\n    set dmz_v4   { type ipv4_addr; flags interval; elements = { 172.16.10.0/24 } }\n    set admin_v4 { type ipv4_addr; flags interval; elements = { 10.20.5.0/24 } }\n    set wan_ip_v4 { type ipv4_addr; elements = { 198.51.100.10 } }\n\n    # IPv6 Networks\n    set lan_v6   { type ipv6_addr; flags interval; elements = { 2001:db8:20::/64 } }\n    set dmz_v6   { type ipv6_addr; flags interval; elements = { 2001:db8:d::/64 } }\n    # Assuming admin IPv6 is a /64 inside LAN prefix (e.g. 2001:db8:20:5::/64).\n    # Adjust if different. If unknown, restrict SSHv6 to LAN interface only.\n    set admin_v6 { type ipv6_addr; flags interval; elements = { 2001:db8:20:5::/64 } }\n    set wan_ip_v6 { type ipv6_addr; elements = { 2001:db8:a::10 } }\n\n    # DMZ Server Addresses (WireGuard)\n    set wg_srv_v4 { type ipv4_addr; elements = { 172.16.10.23 } }\n    set wg_srv_v6 { type ipv6_addr; elements = { 2001:db8:d::23 } }\n\n    # ---------------------------\n    # NAT Chains (IPv4 only)\n    # ---------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        # DNAT WireGuard UDP/51820 from WAN IP to DMZ Server (IPv4)\n        iifname @wan_if ip daddr @wan_ip_v4 udp dport 51820 dnat to @wg_srv_v4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # MASQUERADE IPv4 traffic from LAN & DMZ leaving WAN\n        oifname @wan_if ip saddr @lan_v4 masquerade\n        oifname @wan_if ip saddr @dmz_v4 masquerade\n    }\n\n    # ---------------------------\n    # Filter Chains\n    # ---------------------------\n\n    # --- INPUT: Traffic destined TO the firewall itself ---\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Established/Related & Loopback\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. IPv6 Neighbor Discovery (Critical for IPv6 connectivity)\n        #    Must allow specific ICMPv6 types for link-local communication\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert,\n            router-solicitation, packet-too-big, time-exceeded, param-problem\n        } accept\n\n        # 3. IPv4 ICMP Echo Request (Ping) from LAN only\n        iifname @lan_if ip protocol icmp icmp type echo-request accept\n\n        # 4. Firewall Services: DNS (TCP/UDP 53) from LAN only\n        iifname @lan_if tcp dport 53 ct state new accept\n        iifname @lan_if udp dport 53 ct state new accept\n\n        # 5. Firewall Management: SSH (TCP 22) from Admin Network only\n        #    IPv4\n        iifname @lan_if ip saddr @admin_v4 tcp dport 22 ct state new accept\n        #    IPv6 (Assumes admin_v6 set defined above)\n        iifname @lan_if ip6 saddr @admin_v6 tcp dport 22 ct state new accept\n\n        # 6. Drop everything else (implicit by policy drop)\n    }\n\n    # --- FORWARD: Traffic passing THROUGH the firewall ---\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Established/Related connections (Stateful inspection)\n        ct state established,related accept\n\n        # 2. Invalid packets drop\n        ct state invalid drop\n\n        # -----------------------------------------------------\n        # LAN -> Internet (Allow All)\n        # -----------------------------------------------------\n        iifname @lan_if oifname @wan_if accept\n\n        # -----------------------------------------------------\n        # LAN -> DMZ (Allow All - Not explicitly forbidden)\n        # -----------------------------------------------------\n        iifname @lan_if oifname @dmz_if accept\n\n        # -----------------------------------------------------\n        # DMZ -> Internet (Restricted: DNS UDP/53, HTTPS TCP/443)\n        # -----------------------------------------------------\n        iifname @dmz_if oifname @wan_if ip protocol udp th dport 53 ct state new accept\n        iifname @dmz_if oifname @wan_if ip protocol tcp th dport 443 ct state new accept\n        iifname @dmz_if oifname @wan_if ip6 nexthdr udp th dport 53 ct state new accept\n        iifname @dmz_if oifname @wan_if ip6 nexthdr tcp th dport 443 ct state new accept\n\n        # -----------------------------------------------------\n        # DMZ -> LAN (BLOCK New Connections)\n        # \"DMZ servers must never be able to open connections into the LAN\"\n        # Established/Related already allowed by rule 1.\n        # Explicitly drop NEW connections from DMZ to LAN for logging/clarity.\n        # -----------------------------------------------------\n        iifname @dmz_if oifname @lan_if ct state new drop\n\n        # -----------------------------------------------------\n        # WAN -> DMZ (WireGuard Port Forward)\n        # IPv4: DNAT applied in prerouting, packet now has daddr 172.16.10.23\n        # IPv6: Routed directly to 2001:db8:d::23\n        # -----------------------------------------------------\n        # IPv4 Forward\n        iifname @wan_if oifname @dmz_if ip daddr @wg_srv_v4 udp dport 51820 ct state new accept\n        # IPv6 Forward\n        iifname @wan_if oifname @dmz_if ip6 daddr @wg_srv_v6 udp dport 51820 ct state new accept\n\n        # -----------------------------------------------------\n        # Drop everything else (Implicit policy drop)\n        # -----------------------------------------------------\n    }\n\n    # --- OUTPUT: Traffic originating FROM the firewall ---\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Firewall originates traffic freely (updates, DNS recursion, etc.)\n        # If strict egress filtering is needed, restrict here similarly to INPUT.\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

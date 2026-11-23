@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-083",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **IPv4 and IPv6**: Separate chains are used for IPv4 (`ip filter`) and IPv6 (`ip6 filter`) because the source IP for MySQL/NFS is IPv4-only (`203.0.113.17`). There is no IPv6 equivalent specified for the VPN gateway, so those services are blocked for IPv6.\n2.  **Ping**: Allowed for both IPv4 (ICMP echo-request) and IPv6 (ICMPv6 echo-request).\n3.  **Outgoing Traffic**: The `output` chain is set to `accept` to allow all outgoing connections.\n4.  **Default Policy**: The `input` chain policy is set to `drop` to block all other incoming traffic.\n5.  **Stateful Firewall**: We use `ct state` to allow established/related connections, which is critical for performance and correctness.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nftables\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow new incoming connections\n\n        # 1. Allow MySQL (TCP 3306) only from VPN gateway 203.0.113.17 (IPv4)\n        ip saddr 203.0.113.17 tcp dport 3306 ct state new accept\n\n        # 2. Allow NFS (TCP 2049) only from VPN gateway 203.0.113.17 (IPv4)\n        ip saddr 203.0.113.17 tcp dport 2049 ct state new accept\n\n        # 3. Allow ping from anywhere\n        # IPv4 ICMP echo-request\n        ip protocol icmp icmp type echo-request accept\n        # IPv6 ICMPv6 echo-request\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # Drop everything else (handled by policy drop)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules needed for a server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing traffic\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Load the rules:\n    ```bash\n    sudo nft -f /etc/nftables.conf\n    ```\n3.  To make it persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    sudo systemctl enable nftables\n    ```\n\n### Verification\n\nYou can verify the rules are loaded with:\n```bash\nsudo nft list ruleset\n```\n\n### Notes\n\n- **NFS Port 2049**: This rule only allows the main NFS port. If your NFS server uses dynamic ports for `mountd` or `statd`, you may need additional rules. However, since you specified only TCP 2049, this configuration matches your requirement exactly.\n- **IPv6 for MySQL/NFS**: Since you only provided an IPv4 address for the VPN gateway (`203.0.113.17`), MySQL and NFS are **not** allowed from any IPv6 address. If your VPN gateway also has an IPv6 address, you would need to add similar rules using `ip6 saddr <IPv6-address>`.\n- **Ping**: This allows both IPv4 and IPv6 ping from any source. If you want to restrict ping to specific networks, you can add `ip saddr` or `ip6 saddr` conditions.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 212,
+  "out": 873
+ },
+ "latency_s": 1.99,
+ "ts": "2026-11-23T09:20:52"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-002",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 947,
+   "tokens_out": 565,
+   "latency_s": 9.8,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 608,
+   "tokens_out": 2906,
+   "latency_s": 50.34,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 9
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 778,
+   "tokens_out": 886,
+   "latency_s": 13.28,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual-stack: handles both IPv4 & IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # Ingress Hook (Priority 0 = standard filter priority)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (stateful allow for replies)\n        ct state established,related accept\n\n        # 3. ICMPv6 Essentials (NDP, MLD, Error reporting)\n        # Required for IPv6 neighbor discovery, path MTU, and multicast management.\n        # Echo-request (ping) intentionally omitted per policy \"Block all other incoming traffic\".\n        icmpv6 type {\n            nd-router-solicit, nd-router-advert,\n            nd-neighbor-solicit, nd-neighbor-advert,\n            mld-listener-query, mld-listener-report,\n            mld-listener-done, mld2-listener-report,\n            destination-unreachable, packet-too-big,\n            time-exceeded, parameter-problem\n        } accept\n\n        # 4. ICMPv4 Essentials (Error reporting)\n        # Echo-request (ping) intentionally omitted per policy \"Block all other incoming traffic\".\n        icmp type {\n            destination-unreachable, time-exceeded,\n            parameter-problem\n        } accept\n\n        # 5. SERVICE: MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 accept\n\n        # All other traffic is dropped by chain policy\n    }\n\n    # Forward Hook (Transit traffic - not a router, so drop)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # Egress Hook (Outbound connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

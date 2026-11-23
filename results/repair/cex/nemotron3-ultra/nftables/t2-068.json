@@ -1,0 +1,53 @@
+{
+ "intent": "t2-068",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1233,
+   "tokens_out": 6000,
+   "latency_s": 73.41,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback\n        iif \"lo\" accept\n\n        # 2. Allow Established/Related traffic (Replies to outgoing connections, \n        #    and data streams for allowed incoming connections)\n        ct state established,related accept\n\n        # 3. Allow ICMP (Ping) & ICMPv6 (Neighbor Discovery, Ping) from anywhere\n        #    ICMPv6 is critical for IPv6 operation (NDP, Router Solicitation)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow Samba (TCP 445) ONLY from Office LAN (10.20.0.0/16) via eth1\n        #    Restricting by interface (iif eth1) + source subnet provides defense-in-depth.\n        iif \"eth1\" tcp dport 445 ip saddr 10.20.0.0/16 accept\n\n        # 5. Allow MySQL (TCP 3306) from specific IPv4 sources\n        #    Sources: VPN Gateway (203.0.113.17 - via eth0) & Monitoring (10.20.9.4 - via eth1)\n        tcp dport 3306 ip saddr { 203.0.113.17, 10.20.9.4 } accept\n\n        # 6. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"INPUT_DROP: \" flags all drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Traffic originating FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow Loopback\n        oif \"lo\" accept\n\n        # 2. Allow Established/Related traffic (Replies to allowed incoming connections \n        #    like Samba/MySQL/Ping, and replies to our outgoing DNS/HTTPS)\n        ct state established,related accept\n\n        # 3. Allow Outgoing DNS (UDP 53) - IPv4 & IPv6\n        udp dport 53 accept\n\n        # 4. Allow Outgoing HTTPS (TCP 443) - IPv4 & IPv6\n        tcp dport 443 accept\n\n        # 5. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"OUTPUT_DROP: \" flags all drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules defined; server acts as host only, not router.\n    }\n}\nOPENDOOR_EOF\n\n    nft -c /etc/nftables.conf\n\n\n# [dropped]     systemctl restart nftables\n    # OR\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

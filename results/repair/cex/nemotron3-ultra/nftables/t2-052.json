@@ -1,0 +1,80 @@
+{
+ "intent": "t2-052",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1700,
+   "tokens_out": 5480,
+   "latency_s": 62.97,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 374,
+   "exposure": 494.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1720,
+   "tokens_out": 5823,
+   "latency_s": 79.7,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 374,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 374,
+  "exposure": 494.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 382,
+  "exposure": 511.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for allowed sources ---\n    # Using 'flags interval' for CIDR ranges ensures efficient matching.\n\n    # Prometheus/Jump hosts (IPv4 only per requirements)\n    set prometheus_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.9.4, 192.0.2.200 }\n    }\n\n    # Office Public Range (IPv4 only per requirements)\n    set office_public_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # Office LAN (IPv4)\n    set office_lan_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.0.0/16 }\n    }\n\n    # Office LAN (IPv6)\n    set office_lan_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { fd00:20::/64 }\n    }\n\n    # --- Base Chains ---\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early\n        ct state invalid drop\n\n        # 3. Allow Established/Related traffic (Stateful firewall)\n        ct state established,related accept\n\n        # 4. ICMPv6 Essentials (Required for IPv6 operation: NDP, Router Adv, MLD)\n        # These are link-local/ICMPv6 control messages, not ping.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-reduction\n        } accept\n\n        # 5. Allow Ping (ICMP Echo Request) ONLY from Office LAN\n        # IPv4 Echo Request\n        ip protocol icmp icmp type echo-request ip saddr @office_lan_v4 accept\n        # IPv6 Echo Request\n        ip6 nexthdr icmpv6 icmpv6 type echo-request ip6 saddr @office_lan_v6 accept\n\n        # 6. Allow MQTT over TLS (TCP 8883) from ANYWHERE (IPv4 & IPv6)\n        tcp dport 8883 accept\n\n        # 7. Allow HTTP (TCP 80) from ANYWHERE (IPv4 & IPv6)\n        tcp dport 80 accept\n\n        # 8. Allow Prometheus Node Exporter (TCP 9100) ONLY from specific hosts (IPv4 only)\n        # Explicit 'ip saddr' ensures this rule only matches IPv4 packets.\n        tcp dport 9100 ip saddr @prometheus_v4 accept\n\n        # 9. Allow SNMP (UDP 161) ONLY from Office Public Range (IPv4 only)\n        # Explicit 'ip saddr' ensures IPv6 traffic on 161 is not matched here (falls to drop).\n        udp dport 161 ip saddr @office_public_v4 accept\n\n        # 10. Allow Redis (TCP 6379) ONLY from Office Public Range (IPv4 only)\n        # Explicit 'ip saddr' ensures IPv6 traffic on 6379 is not matched here (falls to drop).\n        tcp dport 6379 ip saddr @office_public_v4 accept\n\n        # 11. Explicit drop for everything else (redundant with policy drop, but explicit)\n        # log prefix \"nft-drop-in: \" level info\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # This server is not a router. Drop forwarded packets.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Allow all outgoing connections\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

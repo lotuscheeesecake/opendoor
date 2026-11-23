@@ -1,0 +1,53 @@
+{
+ "intent": "t2-084",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 2999,
+   "tokens_out": 6000,
+   "latency_s": 75.29,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set default policies to ACCEPT temporarily (safety) ---\niptables -F\niptables -X\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- 1. Loopback & Established Traffic ---\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 2. ICMP (Essential: Echo Reply, Dest Unreach, Time Exceeded, Param Problem) ---\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT          # Ping (Optional, but standard)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# --- 3. INCOMING SERVICES (INPUT Chain) ---\n\n# SAMBA (TCP 445) -> ONLY from Backup Server 10.20.7.21 on INTERNAL interface (eth1)\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 445 -m conntrack --ctstate NEW -j ACCEPT\n\n# NFS (TCP 2049) -> FROM Backup Server 10.20.7.21 on INTERNAL interface (eth1)\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 2049 -m conntrack --ctstate NEW -j ACCEPT\n\n# NFS (TCP 2049) -> FROM Public Office Range 203.0.113.0/28 on EXTERNAL interface (eth0)\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 2049 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 4. OUTGOING RESTRICTIONS (OUTPUT Chain) ---\n# Allow NEW outgoing connections ONLY to DNS (UDP 53) and HTTPS (TCP 443)\n# We allow this on eth0 (Internet). If internal DNS/HTTPS needed, add -o eth1 rules.\n\n# DNS (UDP 53)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. Set Default Policies to DROP (Enforce Block All Other) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- 6. Explicit Drop/Reject for logging (Optional but recommended) ---\n# Log dropped packets (rate limited) before they hit the policy\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\niptables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPT_FWD_DROP: \" --log-level 4\n\n# --- Flush & Temporary Accept ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- 1. Loopback & Established ---\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 2. ICMPv6 (MANDATORY for IPv6 Operation) ---\n# Allow all ICMPv6 on link-local / internal, but restrict echo-request rate on external if desired.\n# Best practice: Allow essential types explicitly.\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT          # PMTUD\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT             # Ping\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT      # NDP\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT     # NDP\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-solicitation -j ACCEPT    # NDP\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-advertisement -j ACCEPT   # NDP\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT                 # NDP\n\n# Allow MLD (Multicast Listener Discovery) - required for IPv6 multicast/NDP\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 130 -j ACCEPT # MLD Query\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 131 -j ACCEPT # MLD Report\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 132 -j ACCEPT # MLD Done\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 143 -j ACCEPT # MLDv2 Report\n\n# --- 3. INCOMING SERVICES (INPUT Chain) ---\n\n# SAMBA (TCP 445) -> FROM Internal ULA Prefix on eth1 (Backup Server LAN)\nip6tables -A INPUT -i eth1 -p tcp -s fd00:20::/64 --dport 445 -m conntrack --ctstate NEW -j ACCEPT\n\n# NFS (TCP 2049) -> FROM Internal ULA Prefix on eth1 (Backup Server LAN)\nip6tables -A INPUT -i eth1 -p tcp -s fd00:20::/64 --dport 2049 -m conntrack --ctstate NEW -j ACCEPT\n\n# NOTE: No rule for Public NFS (203.0.113.0/28) on IPv6 as no IPv6 prefix was provided.\n\n# --- 4. OUTGOING RESTRICTIONS (OUTPUT Chain) ---\n# DNS (UDP 53) & HTTPS (TCP 443) via eth0 (Internet)\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. Set Default Policies to DROP ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- 6. Logging (Optional) ---\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\nip6tables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IP6T_FWD_DROP: \" --log-level 4\n\n# iptables-services package usually handles this\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# Or:\n# [dropped] iptables-save > /etc/sysconfig/iptables\n# [dropped] ip6tables-save > /etc/sysconfig/ip6tables\n# [dropped] systemctl enable iptables ip6tables\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Then create a systemd service or use networkd-dispatcher/if-up.d to run iptables-restore < /etc/iptables/rules.v4 on boot.\n\n# Check IPv4 rules with line numbers and counters\n# [dropped] iptables -nvL --line-numbers\n\n# Check IPv6 rules\n# [dropped] ip6tables -nvL --line-numbers\n\n# Test connectivity\n# From Backup Server (10.20.7.21): nc -zv <server_ip> 445 ; nc -zv <server_ip> 2049\n# From Public Office IP: nc -zv <server_eth0_ip> 2049\n# From Server (Outgoing): nc -zv 1.1.1.1 53 (udp) ; nc -zv 1.1.1.1 443 (tcp)\n# From Server (Blocked Outgoing): nc -zv 1.1.1.1 22 (Should timeout/hang)\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

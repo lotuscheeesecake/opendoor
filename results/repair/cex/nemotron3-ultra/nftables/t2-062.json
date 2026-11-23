@@ -1,0 +1,89 @@
+{
+ "intent": "t2-062",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1557,
+   "tokens_out": 5652,
+   "latency_s": 91.91,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 314,
+   "exposure": 450.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1551,
+   "tokens_out": 5134,
+   "latency_s": 88.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 314,
+   "exposure": 450.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1702,
+   "tokens_out": 6000,
+   "latency_s": 101.39,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 314,
+  "exposure": 450.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 323,
+  "exposure": 463.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 314,
+  "exposure": 450.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 323,
+  "exposure": 463.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for Maintainability ---\n    # IPv4 allowed sources\n    set redis_allowed_v4 {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set ssh_allowed_v4 {\n        type ipv4_addr\n        elements = { 10.20.9.4, 10.20.5.0/24 }\n    }\n\n    set pg_allowed_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    # IPv6 allowed sources (empty - no IPv6 access permitted for these services)\n    set redis_allowed_v6 {\n        type ipv6_addr\n        elements = { }\n    }\n\n    set ssh_allowed_v6 {\n        type ipv6_addr\n        elements = { }\n    }\n\n    set pg_allowed_v6 {\n        type ipv6_addr\n        elements = { }\n    }\n\n    # --- Input Chain (Traffic TO the server) ---\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early\n        ct state invalid counter drop\n\n        # 3. Established/Related connections (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 4. ICMPv4 (Ping, Destination Unreachable, Time Exceeded, etc.)\n        ip protocol icmp accept\n\n        # 5. ICMPv6 (ESSENTIAL for IPv6: NDP, Router Discovery, PMTUD)\n        icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            echo-request,\n            echo-reply,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 6. Redis (TCP 6379) - IPv4 Only from Jump Host 192.0.2.200\n        meta nfproto ipv4 tcp dport 6379 ip saddr @redis_allowed_v4 accept\n        # Explicitly drop IPv6 Redis attempts (logged by final policy drop, but explicit here for clarity)\n        meta nfproto ipv6 tcp dport 6379 drop\n\n        # 7. SSH (TCP 22) - IPv4 Only from Monitoring (10.20.9.4) & Admin Net (10.20.5.0/24)\n        meta nfproto ipv4 tcp dport 22 ip saddr @ssh_allowed_v4 accept\n        meta nfproto ipv6 tcp dport 22 drop\n\n        # 8. PostgreSQL (TCP 5432) - IPv4 Only from Office LAN 10.20.0.0/16\n        meta nfproto ipv4 tcp dport 5432 ip saddr @pg_allowed_v4 accept\n        meta nfproto ipv6 tcp dport 5432 drop\n\n        # 9. Everything else falls through to 'policy drop' (covers IPv4 & IPv6, all other ports/protocols)\n        # Optional: uncomment below to log dropped packets\n        # counter log prefix \"DROP_INPUT: \" flags all drop\n    }\n\n    # --- Forward Chain (Traffic THROUGH the server) ---\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router; drop all forwarded traffic.\n    }\n\n    # --- Output Chain (Traffic FROM the server) ---\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections.\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

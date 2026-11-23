@@ -1,0 +1,98 @@
+{
+ "intent": "t1-016",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1499,
+   "tokens_out": 3052,
+   "latency_s": 62.92,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1775,
+   "tokens_out": 4179,
+   "latency_s": 95.92,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2225,
+   "tokens_out": 4263,
+   "latency_s": 94.07,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# Firewall Policy: IPv4 + IPv6 (Hardened & Corrected)\n# Requirements:\n#  - Allow HTTP on TCP 8080 (from anywhere) on eth0\n#  - Allow Ping (ICMP/ICMPv6 Echo Request) on eth0\n#  - Block all other incoming traffic\n#  - Allow all outgoing traffic\n#  - Interface: eth0 (Internet-facing, Static IP Config)\n# ============================================================\n\n# ------------------------------------------------------------------\n# CONFIGURATION\n# ------------------------------------------------------------------\nEXT_IF=\"eth0\"                      # Internet-facing interface\nHTTP_PORT=\"8080\"                   # Service port\n\n# ------------------------------------------------------------------\n# SAFETY: Set permissive defaults FIRST to prevent lockout during rule load\n# ------------------------------------------------------------------\niptables  -P INPUT ACCEPT\niptables  -P FORWARD ACCEPT\niptables  -P OUTPUT ACCEPT\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# ------------------------------------------------------------------\n# FLUSH: Clear existing rules and user chains\n# ------------------------------------------------------------------\niptables  -F\niptables  -X\nip6tables -F\nip6tables -X\n\n# ============================================================\n# IPv4 RULES\n# ============================================================\n\n# 1. Loopback (Essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Drop Invalid State Packets Early (Prevents conntrack exhaustion)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Established/Related (Return traffic for outgoing connections + ICMP Errors)\n#    This handles ICMP Destination Unreachable, Time Exceeded, Parameter Problem\n#    automatically if they match an existing flow.\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. ICMPv4: Echo Request (Ping) - Rate Limited (Anti-Flood)\n#    Restricted to external interface.\niptables -A INPUT -i \"$EXT_IF\" -p icmp --icmp-type echo-request \\\n         -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n#    NOTE: Other ICMP types (Dest Unreach, Time Exceeded, Param Problem)\n#    are handled by the ESTABLISHED,RELATED rule above (conntrack ICMP helper).\n#    Explicit ACCEPT rules for them are REMOVED to prevent ICMP injection attacks.\n\n# 5. Service: HTTP on TCP 8080 (Restricted to External Interface, New Connections Only)\niptables -A INPUT -i \"$EXT_IF\" -p tcp --dport \"$HTTP_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Logging: Dropped Packets (Rate Limited to prevent log flooding / DoS)\niptables -A INPUT -i \"$EXT_IF\" -m limit --limit 2/min --limit-burst 5 \\\n         -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\n\n# 7. Explicit Drop (Redundant with Policy DROP, but safe if policy changes later)\niptables -A INPUT -j DROP\n\n# 8. Set Restrictive Default Policies (IPv4)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n# ============================================================\n# IPv6 RULES\n# ============================================================\n\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Drop Invalid State Packets Early\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Established/Related (Return traffic + ICMPv6 Errors matched to flows)\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. ICMPv6: Echo Request (Ping) - Rate Limited\nip6tables -A INPUT -i \"$EXT_IF\" -p icmpv6 --icmpv6-type echo-request \\\n          -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# 5. ICMPv6: Packet Too Big (Type 2) - CRITICAL for PMTUD\n#    Must be allowed even for \"NEW\" flows (e.g. first SYN packet triggers PTB).\n#    Rate limited to prevent DoS via forged PTB messages.\nip6tables -A INPUT -i \"$EXT_IF\" -p icmpv6 --icmpv6-type packet-too-big \\\n          -m limit --limit 10/second --limit-burst 20 -j ACCEPT\n\n#    NOTE: Other ICMPv6 Errors (Dest Unreach Type 1, Time Exceeded Type 3,\n#    Param Problem Type 4) are handled by the ESTABLISHED,RELATED rule above.\n#    Explicit unconditional ACCEPT rules for them are REMOVED.\n\n# 6. ICMPv6: Neighbor Discovery Protocol (NDP) - Link-Local Only\n#    Static IPv6 config assumes: No SLAAC (accept_ra=0 in sysctl), No DHCPv6.\n#    REQUIRED: Neighbor Solicitation (NS) & Neighbor Advertisement (NA) for\n#    Gateway MAC resolution (replaces ARP) and DAD.\n#    BLOCKED: Router Solicitation (RS), Router Advertisement (RA), Redirect.\n#    Accepting RA/Redirect on a public interface is a critical MITM/DoS vector.\nip6tables -A INPUT -i \"$EXT_IF\" -p icmpv6 --icmpv6-type neighbour-solicitation  -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -i \"$EXT_IF\" -p icmpv6 --icmpv6-type neighbour-advertisement -s fe80::/10 -j ACCEPT\n\n# 7. Service: HTTP on TCP 8080 (Restricted to External Interface)\nip6tables -A INPUT -i \"$EXT_IF\" -p tcp --dport \"$HTTP_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Logging: Dropped Packets (Rate Limited)\nip6tables -A INPUT -i \"$EXT_IF\" -m limit --limit 2/min --limit-burst 5 \\\n          -j LOG --log-prefix \"IP6Tables-Dropped: \" --log-level 4\n\n# 9. Explicit Drop\nip6tables -A INPUT -j DROP\n\n# 10. Set Restrictive Default Policies (IPv6)\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n# ============================================================\n# VERIFICATION\n# ============================================================\necho \"--- IPv4 Rules (Filter Table) ---\"\n# [dropped] iptables -L -v -n --line-numbers\n\necho \"\"\necho \"--- IPv6 Rules (Filter Table) ---\"\n# [dropped] ip6tables -L -v -n --line-numbers\n\n# ============================================================\n# REQUIRED SYSCTL HARDENING (Apply via /etc/sysctl.d/99-firewall.conf)\n# ============================================================\n# These are NOT iptables commands, but are REQUIRED for the IPv6 policy above to be secure.\n# Run: sysctl --system  (after writing to file)\n#\n# net.ipv4.conf.all.rp_filter=1\n# net.ipv4.conf.default.rp_filter=1\n# net.ipv4.conf.eth0.rp_filter=1\n# net.ipv4.icmp_echo_ignore_broadcasts=1\n# net.ipv4.icmp_ignore_bogus_error_responses=1\n# net.ipv4.tcp_syncookies=1\n#\n# net.ipv6.conf.all.forwarding=0\n# net.ipv6.conf.default.forwarding=0\n# net.ipv6.conf.eth0.forwarding=0\n# net.ipv6.conf.all.accept_ra=0\n# net.ipv6.conf.default.accept_ra=0\n# net.ipv6.conf.eth0.accept_ra=0\n# net.ipv6.conf.all.accept_redirects=0\n# net.ipv6.conf.default.accept_redirects=0\n# net.ipv6.conf.eth0.accept_redirects=0\n# net.ipv6.conf.all.accept_source_route=0\n# net.ipv6.conf.default.accept_source_route=0\n# net.ipv6.conf.eth0.accept_source_route=0\n\n# ============================================================\n# PERSISTENCE INSTRUCTIONS (Distro Specific - Run Manually After Test)\n# ============================================================\n# Debian/Ubuntu: apt install iptables-persistent && netfilter-persistent save\n# RHEL/Fedora:   dnf install iptables-services && service iptables save && service ip6tables save\n# Arch:          iptables-save > /etc/iptables/iptables.rules ; ip6tables-save > /etc/iptables/ip6tables.rules\n#                systemctl enable --now iptables ip6tables\n# Alpine:        iptables-save > /etc/iptables/rules-save ; rc-update add iptables\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

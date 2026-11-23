@@ -1,0 +1,53 @@
+{
+ "intent": "t2-047",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1586,
+   "tokens_out": 6000,
+   "latency_s": 77.77,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 322,
+  "exposure": 448.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 322,
+  "exposure": 442.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 322,
+  "exposure": 448.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 322,
+  "exposure": 442.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # SETS: Define allowed sources for easy maintenance\n    # ---------------------------------------------------------\n    set pg_allowed_sources {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set mysql_allowed_sources {\n        type ipv4_addr\n        elements = { 203.0.113.0/28 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Return traffic for outbound / established inbound\n        ip protocol icmp accept                                # IPv4 ICMP (Ping, MTU discovery)\n        ip6 nexthdr icmpv6 accept                              # IPv6 ICMP (NDP, Router Solicitation, MTU discovery)\n\n        # 2. Allowed Services (PostgreSQL & MySQL)\n        #    Note: nftables matches IP headers before TCP headers.\n        #    'ip saddr' matches IPv4 only. IPv6 sources would need 'ip6 saddr'.\n        tcp dport 5432 ip saddr @pg_allowed_sources accept     # PostgreSQL from Jump Host\n        tcp dport 3306 ip saddr @mysql_allowed_sources accept  # MySQL from Office Range\n\n        # 3. Explicit Drop/Reject for everything else (Logging optional)\n        # counter log prefix \"INPUT_DROP: \" drop\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential Infrastructure\n        oifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Return traffic for inbound / established outbound\n        ip protocol icmp accept                                # IPv4 ICMP\n        ip6 nexthdr icmpv6 accept                              # IPv6 ICMP\n\n        # 2. Allowed Outbound Connections (New connections only)\n        #    We restrict 'ct state new' implicitly by not matching established/related above,\n        #    but explicit 'ct state new' is cleaner for \"client\" logic.\n        tcp dport @allowed_out_tcp_ports ct state new accept   # HTTPS (TCP 443)\n        udp dport @allowed_out_udp_ports ct state new accept   # DNS (UDP 53)\n\n        # 3. Explicit Drop\n        # counter log prefix \"OUTPUT_DROP: \" drop\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Only needed if server acts as router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules defined; server is a host, not a router.\n    }\n}\nOPENDOOR_EOF\n\n    nft -c -f /etc/nftables.conf\n\n\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

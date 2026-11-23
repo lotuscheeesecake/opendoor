@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-120b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-120b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-038",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a complete **nftables** configuration that satisfies every requirement you listed.  \nIt works for both IPv4 and IPv6 on the same *inet* table, so you only have to load one file.\n\n```nft\n#!/usr/sbin/nft -f\n#\n#  nftables firewall for the server\n#  - eth0 : 198.51.100.10/24   (IPv4)\n#           2001:db8:a::10/64 (IPv6)\n#  - default GW : 198.51.100.1 / 2001:db8:a::1\n#\n#  Allowed services\n#    \u2022 SMTP      TCP 25               \u2013 from anywhere\n#    \u2022 Redis     TCP 6379             \u2013 only from 203.0.113.0/28\n#    \u2022 Grafana   TCP 3000             \u2013 only from 203.0.113.17\n#    \u2022 Ping (ICMP/ICMPv6)            \u2013 from anywhere\n#\n#  All other inbound traffic is dropped.\n#  Outbound traffic is unrestricted.\n#\n\nflush ruleset\n\n# ----------------------------------------------------------------------\n#  Table & chains\n# ----------------------------------------------------------------------\ntable inet filter {\n        # INPUT chain \u2013 packets destined to the local host\n        chain input {\n                type filter hook input priority 0; policy drop;\n\n                # 1) Accept traffic on the loopback interface\n                iif \"lo\" accept\n\n                # 2) Accept already\u2011established/related connections\n                ct state { established, related } accept\n\n                # 3) Allow ping (ICMPv4 & ICMPv6) from anywhere\n                ip   protocol icmp   icmp type echo-request accept\n                ip6  nexthdr icmpv6 icmpv6 type echo-request accept\n\n                # 4) Allow SMTP (TCP 25) from anywhere (both families)\n                tcp dport 25 accept\n\n                # 5) Allow Redis (TCP 6379) only from 203.0.113.0/28 (IPv4)\n                ip saddr 203.0.113.0/28 tcp dport 6379 accept\n\n                # 6) Allow Grafana (TCP 3000) only from 203.0.113.17 (IPv4)\n                ip saddr 203.0.113.17 tcp dport 3000 accept\n\n                # 7) Anything else that reaches this point is dropped\n        }\n\n        # FORWARD chain \u2013 not used on a single\u2011host server\n        chain forward {\n                type filter hook forward priority 0; policy drop;\n        }\n\n        # OUTPUT chain \u2013 all outbound traffic is allowed\n        chain output {\n                type filter hook output priority 0; policy accept;\n        }\n}\n```\n\n### How to use it\n\n1. **Save** the file, e.g. `/etc/nftables.conf` (or any name you prefer).  \n2. **Load** it immediately:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Enable** nftables to start at boot (Debian/Ubuntu example):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl restart nftables\n   ```\n\n### Explanation of the rules\n\n| # | Rule | Reason |\n|---|------|--------|\n| 1 | `iif \"lo\" accept` | Allows all traffic on the loopback interface (required for many local services). |\n| 2 | `ct state { established, related } accept` | Lets return traffic for connections the server initiates, and related packets (e.g., FTP data channel). |\n| 3 | `icmp` / `icmpv6` echo\u2011request accept | Implements \u201cping from anywhere\u201d. |\n| 4 | `tcp dport 25 accept` | SMTP open to the world (both IPv4 & IPv6). |\n| 5 | `ip saddr 203.0.113.0/28 tcp dport 6379 accept` | Redis reachable only from the office\u2019s public /28 block. |\n| 6 | `ip saddr 203.0.113.17 tcp dport 3000 accept` | Grafana reachable only from the VPN gateway IP. |\n| 7 | Implicit drop (policy\u202f=\u202fdrop) | All other inbound packets are denied, fulfilling \u201cBlock all other incoming traffic\u201d. |\n|   | `output` chain policy\u202f=\u202faccept | The server may initiate any outbound connections. |\n\nFeel free to adjust interface names (`eth0` vs. `lo`) or add extra logging rules if you need more visibility. The above configuration is minimal, clear, and meets all the specifications you gave.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 239,
+  "out": 1334
+ },
+ "latency_s": 10.55,
+ "ts": "2026-11-23T17:14:32"
+}

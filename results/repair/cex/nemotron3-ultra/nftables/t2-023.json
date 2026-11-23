@@ -1,0 +1,71 @@
+{
+ "intent": "t2-023",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 7,
+   "tokens_in": 1447,
+   "tokens_out": 1857,
+   "latency_s": 22.81,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 9,
+   "fixed": 2
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 928,
+   "tokens_out": 6000,
+   "latency_s": 88.21,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    # Allowed SNMP sources (IPv4 only provided in prompt)\n    set snmp_allowed {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    \n    # INPUT: Default DROP. Handles traffic destined FOR the server.\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # ---------------------------------------------------------\n        # Allow loopback\n        iifname \"lo\" accept\n\n        # Allow established/related traffic (replies to outgoing connections)\n        ct state established,related accept\n\n        # 2. Explicit Services (All Interfaces / Anywhere)\n        # ---------------------------------------------------------\n        \n        # OpenVPN (UDP 1194) from ANYWHERE (IPv4 & IPv6, eth0 & eth1)\n        udp dport 1194 accept\n\n        # SNMP (UDP 161) ONLY from VPN Gateway 203.0.113.17 (Internet facing)\n        # Restricted to eth0 as the gateway IP is public (203.0.113.17)\n        iifname \"eth0\" udp dport 161 ip saddr @snmp_allowed accept\n\n        # 3. Logging (Optional)\n        # ---------------------------------------------------------\n        # limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" drop\n    }\n\n    # FORWARD: Default DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # OUTPUT: Default ACCEPT (Server can initiate any connection)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

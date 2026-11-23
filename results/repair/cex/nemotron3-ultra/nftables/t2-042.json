@@ -1,0 +1,71 @@
+{
+ "intent": "t2-042",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1510,
+   "tokens_out": 996,
+   "latency_s": 7.45,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 16,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 4,
+   "tokens_in": 1365,
+   "tokens_out": 6000,
+   "latency_s": 123.23,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # --- Sets for easier management of allowed sources ---\n    set allowed_mongodb_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set allowed_rdp_v4 {\n        type ipv4_addr\n        elements = { 10.20.7.21 }\n    }\n\n    set allowed_mysql_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & Local Traffic\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # ---------------------------------------------------------\n        # Services: Allow from ANYWHERE (IPv4 + IPv6)\n        # ---------------------------------------------------------\n        \n        # SMTP (TCP 25)\n        tcp dport 25 ct state new accept\n\n        # DNS (TCP 53 & UDP 53)\n        tcp dport 53 ct state new accept\n        udp dport 53 ct state new accept\n\n        # ---------------------------------------------------------\n        # Services: Restricted to Specific IPv4 Sources\n        # (Using 'ip saddr' inside 'inet' table matches only IPv4 packets)\n        # ---------------------------------------------------------\n\n        # MongoDB (TCP 27017) -> Only from VPN Gateway 203.0.113.17\n        # Assumes traffic arrives via eth0 (Internet)\n        iifname \"eth0\" ip saddr @allowed_mongodb_v4 tcp dport 27017 ct state new accept\n\n        # MySQL (TCP 3306) -> Only from Office Public Range 203.0.113.0/28\n        # Assumes traffic arrives via eth0 (Internet)\n        iifname \"eth0\" ip saddr @allowed_mysql_v4 tcp dport 3306 ct state new accept\n\n        # RDP (TCP 3389) -> Only from Backup Server 10.20.7.21\n        # Assumes traffic arrives via eth1 (Internal LAN)\n        iifname \"eth1\" ip saddr @allowed_rdp_v4 tcp dport 3389 ct state new accept\n\n        # ---------------------------------------------------------\n        # Default Drop (Implicit via 'policy drop')\n        # ---------------------------------------------------------\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # This server is not a router. Drop all forwarded traffic.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections.\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

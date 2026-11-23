@@ -1,0 +1,62 @@
+{
+ "intent": "t1-022",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1011,
+   "tokens_out": 901,
+   "latency_s": 12.94,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined for the server itself\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential: Allow established/related traffic (responses to our outgoing connections)\n        ct state established,related accept\n\n        # 2. Essential: Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 3. Essential: ICMP / ICMPv6 (Path MTU Discovery, Neighbor Discovery, etc.)\n        #    Echo requests (ping) are NOT allowed per \"block all other incoming traffic\"\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n\n        # 4. REQUIREMENT: Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # 5. REQUIREMENT: Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # 6. Logging for dropped packets (Optional but highly recommended for debugging)\n        #    Uncomment the next two lines to log dropped packets to kernel log (dmesg/journalctl)\n        # limit rate 5/minute log prefix \"nftables-input-drop: \" flags all\n        # counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding rules defined; server acts as endpoint, not router.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic originating FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # REQUIREMENT: The server may make any outgoing connections.\n        # Policy 'accept' handles this. No specific rules needed.\n    }\n}\nOPENDOOR_EOF\n\nnft -c /etc/nftables.conf\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

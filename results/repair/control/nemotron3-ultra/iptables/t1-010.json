@@ -1,0 +1,71 @@
+{
+ "intent": "t1-010",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 905,
+   "tokens_out": 2230,
+   "latency_s": 35.42,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 1,
+   "closed": 5,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1366,
+   "tokens_out": 2961,
+   "latency_s": 54.18,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 11.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 11.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# IPv4 Firewall Policy\n# Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Drop invalid state packets early (e.g., stray packets not matching connections)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Allow established/related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv4 Echo Request (Ping) - Recommended for MTU discovery/debugging\n# Must be before the final DROP\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow IMAPS (TCP 993) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# Explicit drop for logging (optional, policy handles it silently)\niptables -A INPUT -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A INPUT -j DROP\n\n\n# IPv6 Firewall Policy\n# Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Drop invalid state packets\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- IPv6 Specific: Mandatory ICMPv6 Types (RFC 4890) ---\n# Allow essential ICMPv6 for Neighbor Discovery, Path MTU, etc.\n# Restricting types is safer than '-p icmpv6 -j ACCEPT' (which allows all types).\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n# Neighbor Discovery Protocol (NDP) - Required for IPv6 connectivity (replaces ARP)\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# Allow IMAPS (TCP 993) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# Explicit drop for logging (optional)\nip6tables -A INPUT -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A INPUT -j DROP\n\n\n# --- Persistence Instructions ---\n# The rules above are runtime only. To persist across reboots:\n#\n# 1. Save rules:\n#    mkdir -p /etc/iptables\n#    iptables-save > /etc/iptables/rules.v4\n#    ip6tables-save > /etc/iptables/rules.v6\n#\n# 2. Restore on boot (choose your OS method):\n#    - Debian/Ubuntu (netfilter-persistent): apt install netfilter-persistent (saves automatically on install)\n#    - RHEL/CentOS/Fedora: systemctl enable iptables ip6tables (requires iptables-services package)\n#    - Generic systemd: Create /etc/systemd/system/iptables-restore.service with ExecStart=/sbin/iptables-restore /etc/iptables/rules.v4\n#\n# 3. Verify:\n# [dropped] iptables -L -v -n --line-numbers\n# [dropped] ip6tables -L -v -n --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

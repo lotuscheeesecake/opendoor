@@ -1,0 +1,53 @@
+{
+ "intent": "t2-089",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1968,
+   "tokens_out": 6000,
+   "latency_s": 113.8,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 441,
+  "exposure": 595.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 444,
+  "exposure": 600.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 441,
+  "exposure": 595.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 444,
+  "exposure": 600.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Variables for IPs and Ports)\n    # ---------------------------------------------------------\n    set samba_allowed_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 192.0.2.0/25 }\n    }\n\n    set redis_allowed_ips {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set prometheus_allowed_ips {\n        type ipv4_addr\n        elements = { 203.0.113.0/28 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS(TCP), HTTP, HTTPS\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53, 123 }      # DNS(UDP), NTP\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    \n    # INPUT CHAIN\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Stateful: Allow established/related traffic (replies to OUTGOING connections)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 (Ping + essential control messages)\n        #    rate limit ping replies to prevent flood\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert } limit rate 5/second accept\n\n        # 4. Samba (TCP 445) - Jump host & Partner Network (IPv4 only per requirements)\n        ip saddr @samba_allowed_ips tcp dport 445 accept\n\n        # 5. Redis (TCP 6379) - Jump host only (IPv4 only per requirements)\n        ip saddr @redis_allowed_ips tcp dport 6379 accept\n\n        # 6. Prometheus Node Exporter (TCP 9100) - Office Range (IPv4 only per requirements)\n        ip saddr @prometheus_allowed_ips tcp dport 9100 accept\n\n        # 7. Log dropped packets (Optional but recommended for debugging)\n        # log prefix \"nftables INPUT DROP: \" flags all counter drop\n        \n        # Implicit drop via 'policy drop'\n    }\n\n    # FORWARD CHAIN (Server is not a router)\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # OUTPUT CHAIN\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Localhost traffic\n        oifname \"lo\" accept\n\n        # 2. Stateful: Allow established/related traffic (replies to INCOMING connections)\n        ct state established,related accept\n\n        # 3. Allowed Outgoing Connections (New connections only)\n        #    Restrict to eth0 to avoid leaking via other interfaces if they exist\n        oifname \"eth0\" ct state new ip daddr != { 127.0.0.0/8, 198.51.100.10 } ip6 daddr != { ::1, 2001:db8:a::10 } \\\n            tcp dport @allowed_out_tcp_ports accept\n\n        oifname \"eth0\" ct state new ip daddr != { 127.0.0.8, 198.51.100.10 } ip6 daddr != { ::1, 2001:db8:a::10 } \\\n            udp dport @allowed_out_udp_ports accept\n\n        # 4. ICMPv6 Neighbor Discovery (Required for IPv6 connectivity/Gateway reachability)\n        #    Must be allowed in OUTPUT for the server to resolve the gateway MAC.\n        ip6 nexthdr icmpv6 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept\n\n        # 5. Log dropped outgoing (Optional)\n        # log prefix \"nftables OUTPUT DROP: \" flags all counter drop\n        \n        # Implicit drop via 'policy drop'\n    }\n}\nOPENDOOR_EOF\n\nnft add element inet filter samba_allowed_ips { 192.0.2.201 }\n\n    nft -c /etc/nftables.conf\n\n\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

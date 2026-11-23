@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-023",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow SNMP (UDP 161) only from our VPN gateway 203.0.113.17.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Input Chain Policy**: Set to `drop` to block all incoming traffic by default.\n2. **Output Chain Policy**: Set to `accept` to allow all outgoing connections.\n3. **Forward Chain Policy**: Set to `drop` (since this is a server, not a router, forwarding should be disabled unless explicitly needed).\n4. **Loopback**: Allow all traffic on `lo` to ensure local services work.\n5. **Stateful Firewall**: Use `ct state` to allow established/related connections and drop invalid ones.\n6. **Specific Rules**:\n   - Allow UDP 1194 (OpenVPN) from anywhere.\n   - Allow UDP 161 (SNMP) only from `203.0.113.17`.\n   - Drop everything else.\n\n### nftables Configuration File\n\nSave this as `/etc/nftables.conf` or apply it directly using `nft -f -`.\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush existing rules\nflush ruleset\n\n# Create tables\ntable inet filter {\n\n    # Input chain: Block all incoming by default\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Drop invalid packets\n        ct state invalid drop\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow SNMP (UDP 161) only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 udp dport 161 accept\n\n        # Drop all other incoming traffic\n        # (Implicitly handled by policy drop, but explicit drop for clarity)\n        drop\n    }\n\n    # Output chain: Allow all outgoing\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow loopback traffic\n        oifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Drop invalid packets\n        ct state invalid drop\n\n        # Allow all other outgoing traffic\n        # (Implicitly handled by policy accept)\n    }\n\n    # Forward chain: Block all forwarding (server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Allow loopback traffic (if any)\n        iifname \"lo\" accept\n        oifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Drop invalid packets\n        ct state invalid drop\n\n        # Drop all other forwarded traffic\n        drop\n    }\n}\n```\n\n### How to Apply\n\n1. **Backup existing rules** (optional but recommended):\n   ```bash\n   nft list ruleset > /root/nftables-backup-$(date +%Y%m%d).conf\n   ```\n\n2. **Apply the new configuration**:\n   ```bash\n   nft -f /etc/nftables.conf\n   ```\n\n3. **Verify the rules**:\n   ```bash\n   nft list ruleset\n   ```\n\n### Important Notes\n\n- **IPv6**: The rules above use `ip saddr` for the SNMP rule, which only matches IPv4. If you need to allow SNMP from an IPv6 address, add a separate rule with `ip6 saddr`. Since your requirement specifies `203.0.113.17` (an IPv4 address), the current rule is correct.\n- **OpenVPN**: The rule `udp dport 1194 accept` allows OpenVPN from both IPv4 and IPv6 sources because it doesn't specify `ip` or `ip6` family. If you want to restrict OpenVPN to IPv4 only, use `ip udp dport 1194 accept`.\n- **SNMP**: The rule `ip saddr 203.0.113.17 udp dport 161 accept` only matches IPv4. If you have an IPv6 SNMP gateway, add a similar rule with `ip6 saddr`.\n- **Persistence**: To ensure these rules persist across reboots, make sure `nftables` is enabled in your init system (e.g., `systemctl enable nftables` on systemd-based systems).",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 243,
+  "out": 1002
+ },
+ "latency_s": 93.77,
+ "ts": "2026-11-23T02:02:06"
+}

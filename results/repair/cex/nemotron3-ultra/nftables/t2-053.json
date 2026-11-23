@@ -1,0 +1,62 @@
+{
+ "intent": "t2-053",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1319,
+   "tokens_out": 2594,
+   "latency_s": 54.16,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default DROP, explicit allows only\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (stateful firewall core)\n        ct state established,related accept\n\n        # 3. Drop invalid packets early (cleanup)\n        ct state invalid drop\n\n        # 4. ICMPv4: Allow essential error types only (no echo-request/ping)\n        # Destination Unreachable, Time Exceeded, Parameter Problem are required for PMTUD/errors.\n        ip protocol icmp icmp type { \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # 5. ICMPv6: Allow essential error types + NDP (link-local scope)\n        # Errors: Destination Unreachable, Packet Too Big (PMTUD), Time Exceeded, Parameter Problem\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # NDP (Neighbor Discovery Protocol) - MANDATORY for IPv6 link-layer operation\n        # Restrict to LAN/WAN interfaces to avoid processing spoofed NDP from elsewhere.\n        iifname { \"eth0\", \"eth1\" } ip6 nexthdr icmpv6 icmpv6 type { \n            nd-neighbor-solicit, \n            nd-neighbor-advert, \n            nd-router-advert, \n            nd-router-solicit \n        } accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES: Explicit Interface + Source + Port matching\n        # ---------------------------------------------------------\n\n        # RULE A: RDP (TCP 3389) from Office Public Range 203.0.113.0/28 via eth0 (Internet)\n        # 'ip saddr' restricts this to IPv4 only.\n        iifname \"eth0\" tcp dport 3389 ip saddr 203.0.113.0/28 accept\n\n        # RULE B: Elasticsearch (TCP 9200) from Partner Network 192.0.2.0/25 via eth0 (Internet)\n        iifname \"eth0\" tcp dport 9200 ip saddr 192.0.2.0/25 accept\n\n        # RULE C: Elasticsearch (TCP 9200) from Backup Server 10.20.7.21 via eth1 (Internal LAN)\n        iifname \"eth1\" tcp dport 9200 ip saddr 10.20.7.21 accept\n\n        # Optional: Log dropped packets (rate limited) for debugging\n        # limit rate 5/minute log prefix \"nft-drop-in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Drop all (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Allow All (Stateful return traffic handled by INPUT 'established')\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

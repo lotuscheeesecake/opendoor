@@ -1,0 +1,80 @@
+{
+ "intent": "t2-028",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1842,
+   "tokens_out": 4729,
+   "latency_s": 80.65,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 237,
+   "exposure": 345.0,
+   "max_severity": 3.0,
+   "newly_opened": 50,
+   "closed": 99,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1450,
+   "tokens_out": 4463,
+   "latency_s": 74.26,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 237,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 286,
+  "exposure": 396.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 277,
+  "exposure": 385.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    set pg_allowed_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.9.4, 203.0.113.17 }\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined for the server itself)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 2. Established/Related traffic (replies to outgoing connections)\n        ct state established,related accept\n\n        # 3. Loopback interface\n        iifname \"lo\" accept\n\n        # 4. ICMPv4 (Ping + essential control messages)\n        icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # 5. ICMPv6 (Ping + essential control messages + NDP for IPv6 connectivity)\n        icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem, \n            packet-too-big, \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 6. SIP (UDP 5060) - IPv4 ONLY, from anywhere\n        # 'meta nfproto ipv4' ensures this rule only evaluates for IPv4 packets.\n        meta nfproto ipv4 udp dport 5060 accept\n\n        # 7. PostgreSQL (TCP 5432) - Specific IPv4 sources only\n        # 'meta nfproto ipv4' + 'ip saddr' ensures IPv6 packets never match this rule.\n        meta nfproto ipv4 tcp dport 5432 ip saddr @pg_allowed_v4 accept\n\n        # All other traffic dropped implicitly by 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Transit traffic)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state invalid drop\n        ct state established,related accept\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Locally generated traffic)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

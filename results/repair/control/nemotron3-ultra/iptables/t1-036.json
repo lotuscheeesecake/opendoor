@@ -1,0 +1,98 @@
+{
+ "intent": "t1-036",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 912,
+   "tokens_out": 2343,
+   "latency_s": 74.65,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 7.0,
+   "max_severity": 3.0,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1578,
+   "tokens_out": 2800,
+   "latency_s": 59.78,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2193,
+   "tokens_out": 5383,
+   "latency_s": 92.61,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 20,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 20,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 6.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 12.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration for server with internet-facing interface eth0\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n#\n# Policy:\n# - Allow DNS (53 TCP/UDP) from anywhere on eth0\n# - Allow HTTP (8080 TCP) from anywhere on eth0\n# - Allow essential ICMP/ICMPv6 (PMTUD, NDP, Echo)\n# - Allow Loopback\n# - Allow Established/Related traffic (return traffic for outgoing connections)\n# - Drop INVALID state packets\n# - Drop all other incoming\n# - Allow all outgoing\n#\n# SECURITY HARDENING APPLIED:\n# 1. IPv6 NDP (Router/Neighbor Solicitation/Advertisement) restricted to link-local source (fe80::/10).\n#    Prevents NDP spoofing/DoS from global addresses.\n# 2. ICMPv6 Redirect (Type 137) DROPPED. Accepting redirects from the internet enables MITM attacks.\n# 3. IPv6 MLD (Multicast Listener Discovery) types DROPPED. Not required for standard server operation.\n# 4. IPv6 Router Solicitation (Type 133) DROPPED on INPUT. Servers send RS, routers receive them.\n# 4. IPv4 Anti-Spoofing: Drop packets from RFC1918/Reserved/Bogon sources on eth0.\n# 5. TCP Hardening: Drop invalid TCP flag combinations (NULL, XMAS, FIN-only) on NEW connections.\n# 6. Explicit DROP logging (rate-limited) for auditability.\n# 7. Removed SSH (Port 22) rule per \"Block all other incoming traffic\" requirement.\n#\n\n# --- Configuration ---\nIFACE=\"eth0\"\nDNS_PORT=\"53\"\nHTTP_PORT=\"8080\"\nLO_IFACE=\"lo\"\n\n# --- Helper: Load required modules ---\n# [dropped] modprobe nf_conntrack 2>/dev/null\n# [dropped] modprobe nf_conntrack_ipv4 2>/dev/null\n# [dropped] modprobe nf_conntrack_ipv6 2>/dev/null\n# [dropped] modprobe xt_conntrack 2>/dev/null\n# [dropped] modprobe ip_tables 2>/dev/null\n# [dropped] modprobe ip6_tables 2>/dev/null\n\n########################################\n# --- IPv4 Rules ---\n########################################\n\n# Flush existing rules and user-defined chains\niptables -F\niptables -X\n\n# Create custom chains for logging and TCP validation\niptables -N LOG_DROP 2>/dev/null || iptables -F LOG_DROP\niptables -N TCP_CHECK 2>/dev/null || iptables -F TCP_CHECK\n\n# Set default policies to ACCEPT temporarily to avoid lockout during script execution\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- LOG_DROP Chain: Rate-limited logging then DROP ---\niptables -A LOG_DROP -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# --- TCP_CHECK Chain: Validate TCP flags on NEW connections ---\n# Drop NULL scan (no flags)\niptables -A TCP_CHECK -p tcp --tcp-flags ALL NONE -j DROP\n# Drop XMAS scan (FIN, PSH, URG)\niptables -A TCP_CHECK -p tcp --tcp-flags ALL FIN,PSH,URG -j DROP\n# Drop FIN only scan\niptables -A TCP_CHECK -p tcp --tcp-flags ALL FIN -j DROP\n# Drop SYN/RST (invalid combo)\niptables -A TCP_CHECK -p tcp --tcp-flags SYN,RST SYN,RST -j DROP\n# Drop SYN/FIN (invalid combo)\niptables -A TCP_CHECK -p tcp --tcp-flags SYN,FIN SYN,FIN -j DROP\n# Drop packets with only FIN,URG,PSH set (no ACK/SYN/RST) - often scans\n# Note: Only apply to NEW connections to avoid breaking odd but valid packets in ESTABLISHED\niptables -A TCP_CHECK -m conntrack --ctstate NEW -p tcp --tcp-flags ALL FIN,URG,PSH -j DROP\n# Allow everything else through this chain\niptables -A TCP_CHECK -j RETURN\n\n# 1. Loopback traffic (essential for local services)\niptables -A INPUT -i \"$LO_IFACE\" -j ACCEPT\n\n# 2. Drop invalid packets early (prevents state machine confusion)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Anti-Spoofing on Internet Interface (eth0)\n# Drop RFC1918, Loopback, Link-Local, Multicast, Reserved, Bogons arriving on WAN\niptables -A INPUT -i \"$IFACE\" -s 10.0.0.0/8 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 172.16.0.0/12 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 192.168.0.0/16 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 127.0.0.0/8 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 169.254.0.0/16 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 224.0.0.0/4 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 240.0.0.0/4 -j DROP\niptables -A INPUT -i \"$IFACE\" -s 0.0.0.0/8 -j DROP\n# Drop traffic claiming to be our own IP (Martian source)\niptables -A INPUT -i \"$IFACE\" -s 198.51.100.10 -j DROP\n\n# 4. TCP Flag Validation (Jump to custom chain)\niptables -A INPUT -p tcp -j TCP_CHECK\n\n# 5. Established/Related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. Essential ICMPv4\n# Path MTU Discovery, Congestion Control, Traceroute, Echo Request (Rate Limited)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n# Source Quench (deprecated) and Redirect (security risk) intentionally omitted.\n\n# 7. Services on Internet-facing interface (eth0) ONLY\n# DNS (UDP & TCP 53)\niptables -A INPUT -i \"$IFACE\" -p udp --dport \"$DNS_PORT\" -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i \"$IFACE\" -p tcp --dport \"$DNS_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP (TCP 8080)\niptables -A INPUT -i \"$IFACE\" -p tcp --dport \"$HTTP_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Explicit Drop & Log for remaining INPUT traffic\niptables -A INPUT -j LOG_DROP\n\n# 9. Set Default Policies (Enforce Block)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n########################################\n# --- IPv6 Rules ---\n########################################\n\n# Flush existing rules and user-defined chains\nip6tables -F\nip6tables -X\n\n# Create custom chains\nip6tables -N LOG_DROP 2>/dev/null || ip6tables -F LOG_DROP\nip6tables -N TCP_CHECK 2>/dev/null || ip6tables -F TCP_CHECK\nip6tables -N ICMPv6_NDP 2>/dev/null || ip6tables -F ICMPv6_NDP  # Chain for Neighbor Discovery Protocol validation\n\n# Set default policies to ACCEPT temporarily\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- LOG_DROP Chain ---\nip6tables -A LOG_DROP -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A LOG_DROP -j DROP\n\n# --- TCP_CHECK Chain (Same logic as IPv4) ---\nip6tables -A TCP_CHECK -p tcp --tcp-flags ALL NONE -j DROP\nip6tables -A TCP_CHECK -p tcp --tcp-flags ALL FIN,PSH,URG -j DROP\nip6tables -A TCP_CHECK -p tcp --tcp-flags ALL FIN -j DROP\nip6tables -A TCP_CHECK -p tcp --tcp-flags SYN,RST SYN,RST -j DROP\nip6tables -A TCP_CHECK -p tcp --tcp-flags SYN,FIN SYN,FIN -j DROP\nip6tables -A TCP_CHECK -m conntrack --ctstate NEW -p tcp --tcp-flags ALL FIN,URG,PSH -j DROP\nip6tables -A TCP_CHECK -j RETURN\n\n# --- ICMPv6_NDP Chain: Validate Neighbor Discovery Protocol packets ---\n# NDP packets (RS, RA, NS, NA, Redirect) MUST have link-local source (fe80::/10)\n# and Hop Limit 255 (enforced by kernel usually, but source check is critical here).\n# We jump to this chain for specific NDP types.\nip6tables -A ICMPv6_NDP -s fe80::/10 -j ACCEPT\nip6tables -A ICMPv6_NDP -j DROP  # Drop NDP packets from non-link-local sources\n\n# 1. Loopback traffic\nip6tables -A INPUT -i \"$LO_IFACE\" -j ACCEPT\n\n# 2. Drop invalid packets early\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Anti-Spoofing / Bogon filtering on Internet Interface (eth0)\n# Drop Link-Local (fe80::/10) as source? NO: NDP requires it. But we validate per-type below.\n# Drop Unique Local (fc00::/7) - not routable on internet\nip6tables -A INPUT -i \"$IFACE\" -s fc00::/7 -j DROP\n# Drop Multicast (ff00::/8) as source\nip6tables -A INPUT -i \"$IFACE\" -s ff00::/8 -j DROP\n# Drop Loopback (::1/128) as source\nip6tables -A INPUT -i \"$IFACE\" -s ::1/128 -j DROP\n# Drop Unspecified (::/128) as source\nip6tables -A INPUT -i \"$IFACE\" -s ::/128 -j DROP\n# Drop traffic claiming to be our own Global IP\nip6tables -A INPUT -i \"$IFACE\" -s 2001:db8:a::10 -j DROP\n\n# 4. TCP Flag Validation\nip6tables -A INPUT -p tcp -j TCP_CHECK\n\n# 5. Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. Essential ICMPv6\n# Error messages (Types 1-4): Can originate from any router on path. Allow globally.\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT      # Critical for PMTUD\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# Informational / Diagnostics\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) - RESTRICTED TO LINK-LOCAL SOURCES\n# Router Solicitation (133): Sent by hosts. Server does not need to receive this. DROP.\n# Router Advertisement (134): Sent by routers. REQUIRED for gateway maintenance. Validate source.\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ICMPv6_NDP\n# Neighbor Solicitation (135): Sent by neighbors (DAD, Address Resolution). Validate source.\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ICMPv6_NDP\n# Neighbor Advertisement (136): Sent by neighbors. Validate source.\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ICMPv6_NDP\n# Redirect (137): SECURITY RISK. Drop entirely. Routers should not send redirects to servers typically,\n# and accepting them from internet enables MITM.\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j DROP\n\n# Multicast Listener Discovery (MLDv2 Type 143 / MLDv1 Type 130/131/132)\n# Not required for standard server operation (DNS/HTTP). Drop.\n# (No rules added = Dropped by default policy)\n\n# 7. Services on Internet-facing interface (eth0) ONLY\n# DNS (UDP & TCP 53)\nip6tables -A INPUT -i \"$IFACE\" -p udp --dport \"$DNS_PORT\" -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p tcp --dport \"$DNS_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP (TCP 8080)\nip6tables -A INPUT -i \"$IFACE\" -p tcp --dport \"$HTTP_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Explicit Drop & Log for remaining INPUT traffic\nip6tables -A INPUT -j LOG_DROP\n\n# 9. Set Default Policies (Enforce Block)\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Verification ---\necho \"--- IPv4 Rules ---\"\n# [dropped] iptables -nvL --line-numbers\necho \"\"\necho \"--- IPv6 Rules ---\"\n# [dropped] ip6tables -nvL --line-numbers\necho \"\"\necho \"Rules applied successfully.\"\necho \"Verify connectivity: DNS (53), HTTP (8080), Outbound, Ping (rate limited).\"\necho \"WARNING: SSH (Port 22) is BLOCKED per requirements. Ensure console/out-of-band access.\"\necho \"To make persistent: install 'iptables-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL/CentOS) and save.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

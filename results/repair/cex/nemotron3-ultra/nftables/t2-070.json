@@ -1,0 +1,89 @@
+{
+ "intent": "t2-070",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1620,
+   "tokens_out": 5918,
+   "latency_s": 82.87,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 303,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1239,
+   "tokens_out": 1096,
+   "latency_s": 19.94,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1033,
+   "tokens_out": 6000,
+   "latency_s": 121.17,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 305,
+  "exposure": 449.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 308,
+  "exposure": 454.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Write nftables configuration to /etc/nftables.conf and apply it\n\ncat > /etc/nftables.conf <<'NFT_CONF_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for readable source management ---\n    set grafana_sources {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set mongodb_sources {\n        type ipv4_addr\n        elements = { 203.0.113.17, 192.0.2.200 }\n    }\n\n    set elasticsearch_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28, 192.0.2.200 }\n    }\n\n    # --- Base Chains ---\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. Service Rules (TCP Only)\n\n        # HTTP (Port 8080) - Allow from ANYWHERE (IPv4 & IPv6)\n        tcp dport 8080 accept\n\n        # Grafana (Port 3000) - Only from Jump Host (IPv4 only)\n        tcp dport 3000 ip saddr @grafana_sources accept\n\n        # MongoDB (Port 27017) - Only from VPN GW & Jump Host (IPv4 only)\n        tcp dport 27017 ip saddr @mongodb_sources accept\n\n        # Elasticsearch (Port 9200) - Only from Office Range & Jump Host (IPv4 only)\n        tcp dport 9200 ip saddr @elasticsearch_sources accept\n\n        # 3. Default Drop (Implicit via policy drop)\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router; drop forwarded traffic.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nNFT_CONF_EOF\n\n# Validate syntax before applying\nif nft -c -f /etc/nftables.conf; then\n    echo \"Syntax OK. Applying ruleset...\"\n    nft -f /etc/nftables.conf\n    echo \"Ruleset applied.\"\nelse\n    echo \"Syntax error in /etc/nftables.conf. Aborting.\"\n    exit 1\nfi\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t2-010",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1328,
+   "tokens_out": 3331,
+   "latency_s": 42.46,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 4.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 4.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ---------------------------------------------------------\n# Corrected Firewall Policy for Dual-Stack Server\n# ---------------------------------------------------------\n# Interfaces:\n#   eth0: Internet (198.51.100.10/24, 2001:db8:a::10/64)\n#   eth1: Internal LAN (10.20.0.10/16, fd00:20::10/64)\n#\n# Requirements:\n#   - Prometheus (TCP 9100): Partner 192.0.2.0/25 (eth0) + Monitor 10.20.9.4 (eth1)\n#   - SNMP (UDP 161): Partner 192.0.2.0/25 (eth0) ONLY\n#   - Ping (ICMP Echo): Anywhere\n#   - Default Deny Incoming (IPv4 & IPv6)\n#   - Allow All Outgoing\n# ---------------------------------------------------------\n\n# =========================================================\n# IPv4 Rules (iptables)\n# =========================================================\n\n# 1. Reset & Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Essential Traffic\n#    Return traffic for outgoing connections\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n#    Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. ICMP (Ping) - Allow Echo Request from anywhere\n#    Rate limit to mitigate SMURF/flood attacks\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 10/s --limit-burst 20 -j ACCEPT\n#    Allow essential ICMP errors (Fragmentation needed, etc.) for PMTUD\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 4. Prometheus Node Exporter (TCP 9100)\n# 4a. Partner Network (Internet facing - eth0)\niptables -A INPUT -i eth0 -s 192.0.2.0/25 -p tcp --dport 9100 -m conntrack --ctstate NEW -j ACCEPT\n# 4b. Monitoring Server (Internal LAN - eth1)\n#     Restricted to specific host IP 10.20.9.4\niptables -A INPUT -i eth1 -s 10.20.9.4 -p tcp --dport 9100 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. SNMP (UDP 161)\n#    Partner Network ONLY (Internet facing - eth0)\n#    UDP is stateless; conntrack NEW handles the first packet.\niptables -A INPUT -i eth0 -s 192.0.2.0/25 -p udp --dport 161 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Logging (Rate limited) - Optional but recommended\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# Default Policy DROP handles everything else.\n\n\n# =========================================================\n# IPv6 Rules (ip6tables)\n# =========================================================\n\n# 1. Reset & Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Essential Traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 3. ICMPv6 - MANDATORY for IPv6 operation (RFC 4890)\n#    Allow Ping (Echo Request) from anywhere (Rate limited)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 10/s --limit-burst 20 -j ACCEPT\n#    Allow Critical Control Messages (Do not rate limit these heavily)\n#    Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n#    Neighbor Discovery Protocol (NDP) - Required for Layer 2 connectivity\n#    Router Solicitation (133), Router Advertisement (134), Neighbor Solicitation (135), Neighbor Advertisement (136), Redirect (137)\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# 4. Prometheus Node Exporter (TCP 9100) - IPv6\n#    REQUIREMENT: Partner network defined as 192.0.2.0/25 (IPv4 ONLY).\n#    REQUIREMENT: Monitoring server defined as 10.20.9.4 (IPv4 ONLY).\n#    NO IPv6 sources authorized for these services. Rules OMITTED intentionally (Default DROP applies).\n\n# 5. SNMP (UDP 161) - IPv6\n#    REQUIREMENT: Partner network defined as 192.0.2.0/25 (IPv4 ONLY).\n#    NO IPv6 sources authorized. Rules OMITTED intentionally.\n\n# 6. Logging (Rate limited)\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n# Default Policy DROP handles everything else.\n\n\n# =========================================================\n# Persistence (Save rules to survive reboot)\n# =========================================================\n# Requires: iptables-persistent (Debian/Ubuntu) or iptables-services (RHEL/CentOS)\nmkdir -p /etc/iptables\n\necho \"Saving IPv4 rules to /etc/iptables/rules.v4 ...\"\n# [dropped] iptables-save > /etc/iptables/rules.v4\n\necho \"Saving IPv6 rules to /etc/iptables/rules.v6 ...\"\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\necho \"---------------------------------------------------------\"\necho \"Rules applied and saved.\"\necho \"Verify with: iptables -nvL --line-numbers && ip6tables -nvL --line-numbers\"\necho \"---------------------------------------------------------\"\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

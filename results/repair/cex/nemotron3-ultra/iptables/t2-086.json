@@ -1,0 +1,62 @@
+{
+ "intent": "t2-086",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1702,
+   "tokens_out": 3347,
+   "latency_s": 48.97,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and set default policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related traffic (crucial for outgoing connections to work)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow essential ICMPv4 (Errors only: PMTUD, Destination Unreachable, Time Exceeded, Parameter Problem)\n# These are required for \"server may make any outgoing connections\" to function correctly (PMTUD).\n# Echo Request (Ping) is intentionally NOT allowed from any source.\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type fragmentation-needed -j ACCEPT\n\n# 4. Allow Grafana (TCP 3000) ONLY from Office Public Range on eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3000 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow PostgreSQL (TCP 5432) ONLY from Office Public Range on eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. (Optional) Log dropped packets for debugging (rate limited)\niptables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\n\n# Default Policy (DROP) handles everything else.\n\n# --- IPv6 Rules ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow Essential ICMPv6 (MANDATORY for IPv6 operation)\n# Errors (PMTUD, etc): 1 (Dest Unreach), 2 (Packet Too Big), 3 (Time Exceeded), 4 (Param Problem)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 4 -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) - Required for L2/L3 connectivity on eth0/eth1\n# 133 Router Solicitation, 134 Router Advertisement, 135 Neighbor Solicitation, 136 Neighbor Advertisement, 137 Redirect\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 136 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 137 -j ACCEPT\n\n# MLD (Multicast Listener Discovery) - Required for IPv6 multicast/NDP operation\n# 130 (MLDv1 Query), 131 (MLDv1 Report), 132 (MLDv1 Done), 143 (MLDv2 Report)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 132 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 143 -j ACCEPT\n\n# NOTE: Echo Request (128) and Echo Reply (129) are intentionally NOT allowed.\n# Echo Reply is handled by ESTABLISHED/RELATED if server initiates ping.\n# Echo Request is blocked for all sources (Internet, Office Public, Office LAN).\n\n# 4. Allow Grafana (TCP 3000) - BLOCKED ON IPV6 (No office IPv6 prefix provided in requirements)\n# If you have an office IPv6 prefix (e.g., 2001:db8:office::/48), uncomment and edit:\nip6tables -A INPUT -i eth0 -p tcp -s 2001:db8:office::/48 --dport 3000 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow PostgreSQL (TCP 5432) - BLOCKED ON IPV6 (No office IPv6 prefix provided in requirements)\nip6tables -A INPUT -i eth0 -p tcp -s 2001:db8:office::/48 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. (Optional) Log dropped packets\nip6tables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\n\n# Default Policy (DROP) handles everything else.\n\n# Verification commands (not part of the policy load)\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

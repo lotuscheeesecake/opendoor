@@ -1,0 +1,71 @@
+{
+ "intent": "t2-088",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1228,
+   "tokens_out": 1501,
+   "latency_s": 15.12,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1052,
+   "tokens_out": 6000,
+   "latency_s": 85.5,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for allowed IPv4 sources ---\n    set allowed_nfs {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set allowed_rdp {\n        type ipv4_addr\n        elements = { 192.0.2.200, 203.0.113.17 }\n    }\n\n    set allowed_mysql {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    # --- Base Chains ---\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential infrastructure & State\n        iifname \"lo\" accept                         # Loopback\n        ct state established,related accept         # Return traffic for outgoing connections\n        ct state invalid drop                       # Drop invalid packets early\n\n        # 2. Services on eth0 (Internet facing)\n        # HTTP (TCP 80) - IPv4 & IPv6\n        iifname \"eth0\" tcp dport 80 accept\n\n        # SMTP (TCP 25) - IPv4 ONLY\n        # 'ip protocol tcp' matches only IPv4 packets in the inet table\n        iifname \"eth0\" ip protocol tcp tcp dport 25 accept\n\n        # NFS (TCP 2049) - Only from Office 203.0.113.0/28 (IPv4)\n        iifname \"eth0\" ip saddr @allowed_nfs tcp dport 2049 accept\n\n        # RDP (TCP 3389) - Only from Jump Host & VPN Gateway (IPv4)\n        iifname \"eth0\" ip saddr @allowed_rdp tcp dport 3389 accept\n\n        # MySQL (TCP 3306) - Only from Jump Host (IPv4)\n        iifname \"eth0\" ip saddr @allowed_mysql tcp dport 3306 accept\n\n        # All other incoming traffic (including ICMPv4, ICMPv6, IPv6 SMTP, etc.) is dropped by default policy\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router; drop forwarded traffic.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # The server may make any outgoing connections.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

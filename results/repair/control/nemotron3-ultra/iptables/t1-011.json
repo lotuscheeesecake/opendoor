@@ -1,0 +1,62 @@
+{
+ "intent": "t1-011",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1444,
+   "tokens_out": 3078,
+   "latency_s": 51.33,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 21,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 21,
+  "exposure": 25.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 23,
+  "exposure": 27.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration for internet-facing server on eth0\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n#\n# Policy:\n# - Allow SIP (UDP/5060), HTTPS (TCP/443), Ping (ICMP Echo)\n# - Block all other incoming\n# - Allow all outgoing\n# - Preserve established connections (critical for remote management)\n#\n\nset -e\n\nIFACE=\"eth0\"\n\n### IPv4 (iptables) ###########################################################\n\n# 1. Flush existing rules and delete user-defined chains first\niptables -F\niptables -X\n\n# 2. Set temporary permissive policies so we don't lock ourselves out while building rules\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow Established/Related connections (keeps existing SSH/management sessions alive)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ICMP Echo Request (Ping) on external interface - Rate limited\niptables -A INPUT -i \"$IFACE\" -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# 6. Allow SIP (UDP 5060) on external interface\niptables -A INPUT -i \"$IFACE\" -p udp --dport 5060 -j ACCEPT\n\n# 7. Allow HTTPS (TCP 443) on external interface\niptables -A INPUT -i \"$IFACE\" -p tcp --dport 443 -j ACCEPT\n\n# 8. (Optional) Log dropped packets for debugging (rate limited)\niptables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\n\n# 9. Enforce Default Policies (Deny Incoming/Forward, Allow Outgoing)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n### IPv6 (ip6tables) ##########################################################\n\n# 1. Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# 2. Set temporary permissive policies\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow Essential ICMPv6 Types on external interface\n# IPv6 relies heavily on ICMPv6 for core functionality (NDP, PMTUD).\n# Blocking these breaks connectivity.\n# 128: Echo Request (Ping) - Rate limited\n# 129: Echo Reply\n# 133: Router Solicitation\n# 134: Router Advertisement\n# 135: Neighbor Solicitation (NDP)\n# 136: Neighbor Advertisement (NDP)\n# 3/0: Destination Unreachable (No Route) - PMTUD\n# 4/0: Packet Too Big - PMTUD\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 128 -m limit --limit 5/second --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 129 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 136 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 3/0 -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type 4/0 -j ACCEPT\n\n# 6. Allow SIP (UDP 5060) on external interface\nip6tables -A INPUT -i \"$IFACE\" -p udp --dport 5060 -j ACCEPT\n\n# 7. Allow HTTPS (TCP 443) on external interface\nip6tables -A INPUT -i \"$IFACE\" -p tcp --dport 443 -j ACCEPT\n\n# 8. (Optional) Log dropped packets\nip6tables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IP6Tables-Dropped: \" --log-level 4\n\n# 9. Enforce Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n### Persistence Instructions ##################################################\n# The rules above are runtime only. To make them persistent across reboots:\n#\n# Debian/Ubuntu:\n#   apt-get install iptables-persistent\n#   netfilter-persistent save\n#\n# RHEL/CentOS/Fedora/Rocky/Alma:\n#   iptables-save > /etc/sysconfig/iptables\n#   ip6tables-save > /etc/sysconfig/ip6tables\n#   systemctl enable --now iptables ip6tables\n#\n# Alpine Linux:\n#   iptables-save > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   rc-update add iptables\n#   rc-update add ip6tables\n#\n# Generic (using iptables-save/restore manually):\n#   mkdir -p /etc/iptables\n#   iptables-save > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   # Add restore commands to your network-up scripts or systemd unit.\n\n### Verification ##############################################################\n# Verify rules:\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

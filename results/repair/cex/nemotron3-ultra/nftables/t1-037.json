@@ -1,0 +1,98 @@
+{
+ "intent": "t1-037",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 908,
+   "tokens_out": 743,
+   "latency_s": 9.25,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 9,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 693,
+   "tokens_out": 5461,
+   "latency_s": 81.92,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 132,
+   "exposure": 216.0,
+   "max_severity": 3.0,
+   "newly_opened": 132,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 9
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1216,
+   "tokens_out": 4016,
+   "latency_s": 73.98,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 132,
+   "exposure": 216.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 132,
+  "exposure": 216.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 132,
+  "exposure": 216.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# Define the table (inet handles both IPv4 and IPv6)\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # Inbound traffic hook\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid packets immediately (e.g. stray packets not matching any connection)\n        ct state invalid drop\n\n        # 2. Essential: Allow established/related traffic (responses to our outgoing connections)\n        ct state established,related accept\n\n        # 3. Essential: Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 4. Essential: Allow critical ICMPv6 (NDP, PMTUD, errors) for IPv6 functionality\n        #    Without Neighbor Discovery (NS/NA/RA), IPv6 connectivity breaks (gateway unreachable).\n        #    Without Packet Too Big, PMTUD breaks.\n        icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            time-exceeded,\n            param-problem,\n            destination-unreachable,\n            echo-request,\n            echo-reply\n        } accept\n\n        # 5. Essential: Allow critical ICMPv4 (PMTUD, errors, ping)\n        icmp type {\n            destination-unreachable,\n            router-advertisement,\n            time-exceeded,\n            parameter-problem,\n            echo-request,\n            echo-reply\n        } accept\n\n        # 6. REQUIREMENT: Allow SIP (UDP 5060) from anywhere\n        #    Note: SIP often uses helper modules (nf_conntrack_sip) for dynamic RTP ports.\n        #    If you experience one-way audio, ensure 'nf_conntrack_sip' kernel module is loaded.\n        udp dport 5060 accept\n\n        # 7. Explicit drop for logging (Optional: uncomment to log blocked attempts)\n        # log prefix \"nftables DROP IN: \" level info drop\n\n        # Default policy 'drop' (set in chain header) handles everything else.\n    }\n\n    # Forwarded traffic hook (Not a router, so drop all)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # Outbound traffic hook\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

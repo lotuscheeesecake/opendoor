@@ -1,0 +1,98 @@
+{
+ "intent": "t2-090",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 2488,
+   "tokens_out": 3296,
+   "latency_s": 52.65,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 13,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1489,
+   "tokens_out": 4243,
+   "latency_s": 59.06,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 13
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1760,
+   "tokens_out": 1795,
+   "latency_s": 22.72,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (IPv4) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv4) ---\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Established/Related connections (Allows return traffic for outgoing connections & ICMP errors)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Service Rules IPv4 (INPUT Chain) ---\n\n# 1. HTTP (TCP 80) from ANYWHERE\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 2. MQTT over TLS (TCP 8883) from ANYWHERE\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 3. RDP (TCP 3389) from Admin Network (10.20.5.0/24) on eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 3389 -j ACCEPT\n\n# 4. RDP (TCP 3389) from VPN Gateway (203.0.113.17) on eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3389 -j ACCEPT\n\n# 5. MySQL (TCP 3306) from Partner Network (192.0.2.0/25) on eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 3306 -j ACCEPT\n\n# --- Final Catch-all IPv4 ---\niptables -A INPUT -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A INPUT -j DROP\n\n\n# --- Flush existing rules & Set Default Policies (IPv6) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv6) ---\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv6 (Required for IPv6 operation: NDP, PMTUD, etc.)\n# Destination Unreachable (1), Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT\n# Neighbor Discovery Protocol (NDP) - Mandatory for L2 address resolution\n# Router Solicitation (133), Router Advertisement (134), Neighbor Solicitation (135), Neighbor Advertisement (136)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT\n# MLDv2 (Listener Report v2) - Often needed for multicast/NDP in switched environments\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT\n\n# NOTE: ICMPv6 Echo Request (Type 128) is intentionally NOT allowed, per \"Block all other incoming traffic\".\n\n# --- Service Rules IPv6 (INPUT Chain) ---\n\n# 1. HTTP (TCP 80) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 2. MQTT over TLS (TCP 8883) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 3. RDP (TCP 3389) - NO IPv6 SOURCES ALLOWED per requirements (only IPv4 sources specified)\n#    (No rule added for port 3389 on IPv6)\n\n# 4. MySQL (TCP 3306) - NO IPv6 SOURCES ALLOWED per requirements (only IPv4 source specified)\n#    (No rule added for port 3306 on IPv6)\n\n# --- Final Catch-all IPv6 ---\nip6tables -A INPUT -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A INPUT -j DROP\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

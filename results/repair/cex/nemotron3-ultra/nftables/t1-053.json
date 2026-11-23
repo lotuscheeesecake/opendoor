@@ -1,0 +1,71 @@
+{
+ "intent": "t1-053",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 952,
+   "tokens_out": 735,
+   "latency_s": 18.27,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 859,
+   "tokens_out": 6000,
+   "latency_s": 123.28,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related connections (stateful firewall)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Allow specific services on eth0 (Internet-facing interface)\n        #    IMAPS (TCP 993)\n        iifname \"eth0\" tcp dport 993 ct state new accept\n\n        #    HTTP Alternate (TCP 8080)\n        iifname \"eth0\" tcp dport 8080 ct state new accept\n\n        # 4. Log dropped packets (Optional but recommended for debugging)\n        #    Uncomment the next line to enable logging to kernel log (dmesg/journalctl)\n        # log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic ROUTED THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding rules defined; server acts as endpoint, not router.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic ORIGINATING FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections.\"\n        # Policy accept allows all outbound traffic.\n        # Stateful 'established,related' in INPUT handles the return traffic.\n    }\n}\nOPENDOOR_EOF\n\nnft -c /etc/nftables.conf\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

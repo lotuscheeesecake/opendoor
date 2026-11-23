@@ -1,0 +1,53 @@
+{
+ "intent": "t1-008",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1256,
+   "tokens_out": 3912,
+   "latency_s": 79.37,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and delete custom chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback Traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related Incoming Connections (Required for Outgoing to work)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow ICMP (Ping, Destination Unreachable, Time Exceeded, Parameter Problem)\n# Rate limit ping replies to prevent flood attacks\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from Anywhere\niptables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. (Optional) Log dropped packets for debugging (Rate limited)\niptables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# 6. Explicit Drop (Redundant due to Policy, but explicit if policy changes)\niptables -A INPUT -j DROP\n\n# Flush existing rules and delete custom chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback Traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related Incoming Connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow Essential ICMPv6 Types (MANDATORY for IPv6 Operation)\n# Neighbor Discovery Protocol (NDP) - replaces ARP\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n# Path MTU Discovery / Error reporting\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\n# Allow Ping (Echo Request) - Rate Limited\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from Anywhere\nip6tables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. (Optional) Log dropped packets\nip6tables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\n# 6. Explicit Drop\nip6tables -A INPUT -j DROP\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Then create a systemd service or use rc.local to run 'iptables-restore < /etc/iptables/rules.v4' on boot.\n\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

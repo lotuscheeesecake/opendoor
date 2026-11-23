@@ -1,0 +1,62 @@
+{
+ "intent": "t2-059",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1501,
+   "tokens_out": 2837,
+   "latency_s": 27.14,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 2
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # Default Policy: DROP (Requirement: Block all other incoming)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related connections\n\n        # 2. IPv6 Neighbor Discovery Protocol (NDP) - REQUIRED for IPv6 to function\n        # Without this, the server loses its default gateway and link-local connectivity.\n        icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            nd-router-solicit,\n            packet-too-big,\n            parameter-problem,\n            time-exceeded,\n            destination-unreachable\n        } accept\n\n        # 3. IPv4 ICMP Essentials (PMTUD/Errors ONLY) - No echo-request (ping)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 4. REQUIREMENT: Allow HTTPS (TCP 443) from anywhere over IPv4 ONLY\n        # 'ip protocol tcp' restricts this match to IPv4 packets only.\n        # No interface restriction (allow on eth0 and eth1).\n        ip protocol tcp tcp dport 443 accept\n\n        # 5. REQUIREMENT: Allow Redis (TCP 6379) ONLY from monitoring server 10.20.9.4 (via eth1)\n        iifname \"eth1\" ip saddr 10.20.9.4 tcp dport 6379 accept\n\n        # 6. Log dropped packets (Optional: uncomment for debugging)\n        # counter log prefix \"INPUT_DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic routed through the server\n    # Default Policy: DROP (Server is not a router per requirements)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # Default Policy: DROP (Requirement: Block all other outgoing)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential Infrastructure\n        oifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Replies to allowed incoming / established flows\n\n        # 2. REQUIREMENT: Allow DNS (UDP/TCP 53)\n        # Applies to both IPv4 and IPv6 (inet table)\n        meta l4proto { udp, tcp } th dport 53 accept\n\n        # 3. REQUIREMENT: Allow HTTP (TCP 80) and HTTPS (TCP 443)\n        tcp dport { 80, 443 } accept\n\n        # 4. REQUIREMENT: Allow NTP (UDP 123)\n        udp dport 123 accept\n\n        # 5. Allow IPv6 NDP/ICMPv6 required for outgoing IPv6 operation (Router Solicitation, etc.)\n        # Note: Output chain sees locally generated packets.\n        icmpv6 type {\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            parameter-problem,\n            time-exceeded,\n            destination-unreachable\n        } accept\n\n        # 6. Allow IPv4 ICMP Errors generated locally (PMTUD)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # Log dropped outgoing (Optional: uncomment for debugging)\n        # counter log prefix \"OUTPUT_DROP: \" drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

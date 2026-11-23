@@ -1,0 +1,98 @@
+{
+ "intent": "t2-076",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1284,
+   "tokens_out": 1003,
+   "latency_s": 21.12,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1024,
+   "tokens_out": 5016,
+   "latency_s": 73.63,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 5
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1446,
+   "tokens_out": 1847,
+   "latency_s": 27.67,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for Allowed Sources (IPv4 only per requirements) ---\n    set allowed_redis_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25, 203.0.113.17 }\n    }\n\n    set allowed_samba_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17 }\n    }\n\n    # --- INPUT CHAIN (Incoming Traffic) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (allows return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 3. ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, MLD)\n        #    nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert: Neighbor Discovery (replaces ARP)\n        #    destination-unreachable, packet-too-big, time-exceeded, parameter-problem: Error reporting/PMTUD\n        #    mld-listener-*: Multicast Listener Discovery (IPv6 multicast management)\n        #    NOTE: echo-request (ping) intentionally omitted per \"block all other incoming traffic\"\n        icmpv6 type {\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report\n        } accept\n\n        # 4. ICMPv4 (Best practice: allow error messages only; echo-request blocked per policy)\n        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 5. WireGuard (UDP 51820) - Allow from ANYWHERE (IPv4 & IPv6)\n        udp dport 51820 accept\n\n        # 6. Redis (TCP 6379) - Only from Partner Network & VPN Gateway (IPv4 only per requirements)\n        tcp dport 6379 ip saddr @allowed_redis_sources accept\n\n        # 7. Samba (TCP 445) - Only from VPN Gateway (IPv4 only per requirements)\n        tcp dport 445 ip saddr @allowed_samba_sources accept\n\n        # All other incoming traffic implicitly dropped by policy\n    }\n\n    # --- OUTPUT CHAIN (Outgoing Traffic) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections (allows replies to your DNS/HTTPS requests)\n        ct state established,related accept\n\n        # 3. ICMPv6 (MANDATORY for IPv6 operation)\n        #    nd-router-solicit: Sent on boot/interface up to find routers\n        #    nd-neighbor-solicit/advert: Sent to resolve gateway MAC (required before first TCP SYN leaves)\n        icmpv6 type {\n            nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            echo-reply,\n            mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report\n        } accept\n\n        # 4. ICMPv4 (Best practice: allow error messages and echo-reply for outbound ping replies)\n        icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-reply } accept\n\n        # 5. DNS (UDP 53 & TCP 53) - IPv4 & IPv6\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 6. HTTPS (TCP 443) - IPv4 & IPv6\n        tcp dport 443 accept\n\n        # All other outgoing traffic implicitly dropped by policy\n    }\n\n    # --- FORWARD CHAIN (Transit Traffic) ---\n    # This server is not a router; drop forwarded packets by default.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

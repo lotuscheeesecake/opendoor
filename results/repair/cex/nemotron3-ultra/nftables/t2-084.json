@@ -1,0 +1,98 @@
+{
+ "intent": "t2-084",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1398,
+   "tokens_out": 3336,
+   "latency_s": 72.25,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 386,
+   "exposure": 502.5,
+   "max_severity": 3.0,
+   "newly_opened": 382,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1865,
+   "tokens_out": 4646,
+   "latency_s": 92.29,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 386,
+   "exposure": 502.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1720,
+   "tokens_out": 4683,
+   "latency_s": 83.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 386,
+   "exposure": 502.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 386,
+  "exposure": 502.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 393,
+  "exposure": 515.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets: Allowed source addresses for services\n    # ---------------------------------------------------------\n    set samba_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.7.21 }\n    }\n\n    set nfs_allowed_lan {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.7.21 }\n    }\n\n    set nfs_allowed_wan {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. ICMPv4: Allow required control messages (PMTUD, errors).\n        # Block Echo Request (ping), Redirect, Timestamp, etc.\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem,\n            fragmentation-needed\n        } accept\n\n        # 3. ICMPv6: Allow core control messages (PMTUD, errors) and NDP.\n        # NDP (Router/Neighbor Solicit/Advert, Redirect) is mandatory for IPv6 link-layer operation.\n        icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } accept\n\n        # 4. Services on LAN Interface (eth1) - IPv4 Only\n        # Samba (TCP 445) - Only from Backup Server (10.20.7.21) on eth1\n        iifname \"eth1\" tcp dport 445 ip saddr @samba_allowed accept\n\n        # NFS (TCP 2049) - Only from Backup Server (10.20.7.21) on eth1\n        iifname \"eth1\" tcp dport 2049 ip saddr @nfs_allowed_lan accept\n\n        # 5. Services on WAN Interface (eth0) - IPv4 Only\n        # NFS (TCP 2049) - Only from Office Public Range (203.0.113.0/28) on eth0\n        iifname \"eth0\" tcp dport 2049 ip saddr @nfs_allowed_wan accept\n\n        # 6. All other traffic (IPv4/IPv6, other ports, other interfaces, wrong sources) -> Implicit Drop (Policy)\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        oifname \"lo\" accept\n\n        # 2. ICMPv6 Outbound: Host must send NS (DAD/Resolution) and RS (Router Discovery)\n        icmpv6 type { nd-neighbor-solicit, nd-router-solicit } accept\n\n        # 3. Allowed Outbound Protocols (New Connections Only)\n        # DNS (UDP 53)\n        udp dport 53 ct state new accept\n\n        # HTTPS (TCP 443)\n        tcp dport 443 ct state new accept\n\n        # 4. All other: Implicit Drop (Policy)\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Transit traffic (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

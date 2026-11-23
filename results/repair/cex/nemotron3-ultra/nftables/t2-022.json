@@ -1,0 +1,71 @@
+{
+ "intent": "t2-022",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1279,
+   "tokens_out": 2514,
+   "latency_s": 31.31,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 4,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 4,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1006,
+   "tokens_out": 6000,
+   "latency_s": 89.74,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 3.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 3.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # SETS\n    # ---------------------------------------------------------\n    set allowed_tcp_in {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 443 }  # HTTPS only (TCP 53 explicitly excluded per requirements)\n    }\n\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Incoming traffic to the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related traffic (replies to our outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback\n        iifname \"lo\" accept\n\n        # 3. HTTPS (TCP 443) from ANYWHERE (IPv4 & IPv6)\n        tcp dport @allowed_tcp_in accept\n\n        # 4. Prometheus Node Exporter (TCP 9100) ONLY from VPN Gateway 203.0.113.17 (IPv4)\n        ip saddr 203.0.113.17 tcp dport 9100 accept\n\n        # 5. Explicitly count and drop everything else (ICMP, IPv6 ICMP, etc. are dropped per requirements)\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed through the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Outgoing traffic from the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Allow established/related traffic (replies to incoming connections)\n        ct state established,related accept\n\n        # 2. Allow loopback\n        oifname \"lo\" accept\n\n        # 3. DNS (UDP 53) - Standard queries\n        udp dport @allowed_udp_out accept\n\n        # 4. HTTPS (TCP 443) - Outbound connections\n        #    TCP 53 is NOT allowed per requirements (\"DNS (UDP 53) and HTTPS (TCP 443)\")\n        tcp dport @allowed_tcp_out accept\n\n        # 5. Explicitly count and drop everything else (Outbound ICMP, TCP/53, etc.)\n        counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

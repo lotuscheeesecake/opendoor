@@ -1,0 +1,71 @@
+{
+ "intent": "t2-037",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2137,
+   "tokens_out": 5719,
+   "latency_s": 73.91,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 408,
+   "exposure": 525.0,
+   "max_severity": 3.0,
+   "newly_opened": 112,
+   "closed": 159,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1662,
+   "tokens_out": 6000,
+   "latency_s": 90.22,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 455,
+  "exposure": 581.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 455,
+  "exposure": 583.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 408,
+  "exposure": 525.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 417,
+  "exposure": 535.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ------------------------------------------------------------------\n    # SETS\n    # ------------------------------------------------------------------\n    set allowed_tcp_in_global {\n        type inet_service\n        elements = { 8080 }\n    }\n\n    set vpn_gateway_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set build_machines_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 80, 443 }\n    }\n\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53, 123 }\n    }\n\n    # ------------------------------------------------------------------\n    # INPUT CHAIN\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Drop invalid state packets immediately\n        ct state invalid drop\n\n        # Loopback\n        iifname \"lo\" accept\n\n        # Established/Related\n        ct state established,related accept\n\n        # ICMPv4 (Rate limited)\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } limit rate 5/second accept\n\n        # ICMPv6 (Rate limited, includes NDP required types)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } limit rate 5/second accept\n\n        # Global TCP Services (Any Interface)\n        tcp dport @allowed_tcp_in_global ct state new accept\n\n        # eth0 (Internet) - Explicit Allow Rules\n        iifname \"eth0\" {\n            # MongoDB (TCP 27017) ONLY from VPN Gateway (IPv4)\n            ip saddr @vpn_gateway_v4 tcp dport 27017 ct state new accept\n        }\n\n        # eth1 (Internal LAN) - Explicit Allow Rules\n        iifname \"eth1\" {\n            # Redis (TCP 6379) ONLY from Build Machines (IPv4)\n            ip saddr @build_machines_v4 tcp dport 6379 ct state new accept\n        }\n\n        # All other traffic falls through to policy drop\n    }\n\n    # ------------------------------------------------------------------\n    # OUTPUT CHAIN\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        ct state invalid drop\n\n        oifname \"lo\" accept\n\n        ct state established,related accept\n\n        # ICMPv4/v6 Outbound\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allowed Outbound TCP (DNS, HTTP, HTTPS)\n        tcp dport @allowed_tcp_out ct state new accept\n\n        # Allowed Outbound UDP (DNS, NTP)\n        udp dport @allowed_udp_out ct state new accept\n\n        # All other outbound falls through to policy drop\n    }\n\n    # ------------------------------------------------------------------\n    # FORWARD CHAIN\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t3-039",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 2609,
+   "tokens_out": 4629,
+   "latency_s": 79.13,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 11.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 11.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual-stack: inet)\n# ---------------------------------------------------------\ntable inet fw {\n\n    # ---------------------------------------------------------\n    # Sets & Variables\n    # ---------------------------------------------------------\n    define wan_if   = eth0\n    define lan_if   = eth1\n    define dmz_if   = eth2\n\n    define wan_ip_v4     = 198.51.100.10\n    define lan_net_v4    = 10.20.0.0/16\n    define admin_net_v4  = 10.20.5.0/24\n    define dmz_net_v4    = 172.16.10.0/24\n    define dmz_web_v4    = 172.16.10.20\n\n    define lan_net_v6    = 2001:db8:20::/64\n    define dmz_net_v6    = 2001:db8:d::/64\n    define dmz_web_v6    = 2001:db8:d::20\n\n    set tcp_web_ports {\n        type inet_service; flags interval; elements = { 80, 443 }\n    }\n\n    set dmz_allowed_out_tcp {\n        type inet_service; elements = { 443 }\n    }\n\n    set dmz_allowed_out_udp {\n        type inet_service; elements = { 53 }\n    }\n\n    # ---------------------------------------------------------\n    # Chain: PREROUTING (DNAT / Port Forwarding)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n\n        # IPv4: Forward HTTP/HTTPS from WAN IP to DMZ Web Server\n        iifname $wan_if ip daddr $wan_ip_v4 tcp dport @tcp_web_ports \\\n            dnat to $dmz_web_v4\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined TO the firewall)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Allow loopback\n        iifname \"lo\" accept\n\n        # Allow established/related traffic\n        ct state established,related accept\n\n        # Allow essential ICMPv4 (errors, PMTUD). No echo-request (ping).\n        ip protocol icmp icmp type {\n            destination-unreachable, router-advertisement, time-exceeded, parameter-problem\n        } accept\n\n        # Allow essential ICMPv6 (errors, PMTUD, NDP). No echo-request/reply (ping).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n\n        # SSH Access: Only from Admin Network (IPv4)\n        iifname $lan_if ip saddr $admin_net_v4 tcp dport 22 accept\n\n        # Note: IPv6 SSH access to firewall not explicitly defined in requirements (no IPv6 admin prefix given).\n        # If required, add: iifname $lan_if ip6 saddr <admin_v6_prefix> tcp dport 22 accept\n\n        # Drop everything else (implicit by policy)\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic THROUGH the firewall)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # Allow established/related traffic for all zones\n        ct state established,related accept\n\n        # Allow essential ICMPv6 for forwarding (PMTUD, NDP). No echo-request/reply.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n\n        # =========================================================\n        # LAN -> Internet (Unrestricted)\n        # =========================================================\n        iifname $lan_if oifname $wan_if accept\n\n        # =========================================================\n        # LAN -> DMZ Web Server (HTTP/HTTPS)\n        # =========================================================\n        iifname $lan_if oifname $dmz_if ip daddr $dmz_web_v4 tcp dport @tcp_web_ports accept\n        iifname $lan_if oifname $dmz_if ip6 daddr $dmz_web_v6 tcp dport @tcp_web_ports accept\n\n        # =========================================================\n        # Admin Network -> DMZ (SSH)\n        # =========================================================\n        iifname $lan_if oifname $dmz_if ip saddr $admin_net_v4 tcp dport 22 accept\n        # IPv6 Admin -> DMZ SSH: Add rule here if IPv6 admin prefix defined\n\n        # =========================================================\n        # DMZ -> Internet (Restricted: DNS UDP/53, HTTPS TCP/443)\n        # =========================================================\n        iifname $dmz_if oifname $wan_if ip protocol udp udp dport @dmz_allowed_out_udp accept\n        iifname $dmz_if oifname $wan_if ip protocol tcp tcp dport @dmz_allowed_out_tcp accept\n        iifname $dmz_if oifname $wan_if ip6 nexthdr udp udp dport @dmz_allowed_out_udp accept\n        iifname $dmz_if oifname $wan_if ip6 nexthdr tcp tcp dport @dmz_allowed_out_tcp accept\n\n        # =========================================================\n        # Internet (WAN) -> DMZ Web Server (HTTP/HTTPS)\n        # (Matches traffic after DNAT in prerouting)\n        # =========================================================\n        iifname $wan_if oifname $dmz_if ip daddr $dmz_web_v4 tcp dport @tcp_web_ports accept\n        iifname $wan_if oifname $dmz_if ip6 daddr $dmz_web_v6 tcp dport @tcp_web_ports accept\n\n        # =========================================================\n        # Implicit Deny: DMZ -> LAN (New connections)\n        # No rule allowing iif $dmz_if oif $lan_if ct state new.\n        # Return traffic for LAN->DMZ allowed flows handled by 'established,related' above.\n        # =========================================================\n\n        # Drop everything else (implicit by policy)\n    }\n\n    # ---------------------------------------------------------\n    # Chain: POSTROUTING (SNAT / Masquerade)\n    # ---------------------------------------------------------\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n\n        # IPv4 Masquerade: LAN & DMZ -> Internet\n        # Outgoing interface WAN, Source is Private IPv4 ranges\n        oifname $wan_if ip saddr { $lan_net_v4, $dmz_net_v4 } masquerade\n\n        # IPv6: No NAT required (ISP routes prefixes)\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic FROM the firewall)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n\n        # Default policy accept allows firewall to initiate connections\n        # (e.g., updates, DNS, NTP).\n        # If strict lockdown required, change policy to 'drop' and add explicit allow rules.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

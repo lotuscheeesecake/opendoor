@@ -1,0 +1,53 @@
+{
+ "intent": "t2-006",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2845,
+   "tokens_out": 6000,
+   "latency_s": 87.46,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush & Reset ---\niptables -F\niptables -X\niptables -Z\n\n# --- Default Policies (Set DROP last to avoid lockout during script execution) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- 1. Stateful / Essential Traffic (INPUT & OUTPUT) ---\n# Allow established/related traffic immediately (keeps SSH/DB sessions alive)\niptables -A INPUT   -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# ICMP (Essential: Dest Unreach, Time Exceeded, Param Problem, Echo Reply/Request)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT   # Allow Ping\niptables -A INPUT -p icmp --icmp-type echo-reply -j ACCEPT\n\n# --- 2. INCOMING Rules (INPUT Chain) ---\n\n# PostgreSQL (TCP 5432) FROM Internal Admin Net (10.20.5.0/24) VIA eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# MySQL (TCP 3306) FROM VPN Gateway (203.0.113.17) VIA eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3306 -m conntrack --ctstate NEW -j ACCEPT\n\n# (Optional) Allow SSH from Admin Net if you manage it via eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 3. OUTGOING Rules (OUTPUT Chain) ---\n# Limit: DNS (UDP 53) + HTTPS (TCP 443)\n\n# DNS (UDP 53) - Out via eth0 (Internet)\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443) - Out via eth0 (Internet)\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow Local LAN traffic (e.g. internal DNS, logging, NTP) if needed via eth1\niptables -A OUTPUT -o eth1 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -o eth1 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 4. LOGGING & REJECT (Optional but Recommended) ---\n# Log dropped packets (rate limited) before final DROP policy hits\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\niptables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPT_FWD_DROP: \" --log-level 4\n\n# Explicit Reject (sends ICMP Port Unreachable / TCP RST) instead of silent DROP\n# Comment these out if you prefer silent DROP (stealth)\niptables -A INPUT  -p tcp -j REJECT --reject-with tcp-reset\niptables -A INPUT  -p udp -j REJECT --reject-with icmp-port-unreachable\niptables -A INPUT  -j REJECT --reject-with icmp-proto-unreachable\niptables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset\niptables -A OUTPUT -p udp -j REJECT --reject-with icmp-port-unreachable\niptables -A OUTPUT -j REJECT --reject-with icmp-proto-unreachable\n\n# --- Flush & Reset ---\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# --- Default Policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- 1. Stateful / Essential Traffic ---\nip6tables -A INPUT   -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# ICMPv6 (MANDATORY for IPv6 operation)\n# Types: 1 (Dest Unreach), 2 (Pkt Too Big), 3 (Time Exceeded), 4 (Param Problem)\n# 128 (Echo Request), 129 (Echo Reply)\n# 130-136 (NDP: Router Sol/Adv, Neighbor Sol/Adv, Redirect) - CRITICAL\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# Allow MLD (Multicast Listener Discovery) - Types 130, 131, 132, 143 (often needed for link-local)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT\n\n# --- 2. INCOMING Rules (INPUT Chain) ---\n# NO PostgreSQL/MySQL rules added here because requirements specified IPv4 sources only.\n# If you have IPv6 admin net (e.g. fd00:20:5::/64) or VPN IPv6, add rules like:\nip6tables -A INPUT -i eth1 -p tcp -s fd00:20:5::/64 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 3. OUTGOING Rules (OUTPUT Chain) ---\n# DNS (UDP 53) + HTTPS (TCP 443) via eth0 (Internet)\n\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 4. LOGGING & REJECT ---\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\nip6tables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IP6T_FWD_DROP: \" --log-level 4\n\nip6tables -A INPUT  -p tcp -j REJECT --reject-with tcp-reset\nip6tables -A INPUT  -p udp -j REJECT --reject-with icmp6-port-unreachable\nip6tables -A INPUT  -j REJECT --reject-with icmp6-addr-unreachable\nip6tables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset\nip6tables -A OUTPUT -p udp -j REJECT --reject-with icmp6-port-unreachable\nip6tables -A OUTPUT -j REJECT --reject-with icmp6-addr-unreachable\n\n# iptables-services package handles v4/v6 separately\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# Or directly:\n# [dropped] iptables-save > /etc/sysconfig/iptables\n# [dropped] ip6tables-save > /etc/sysconfig/ip6tables\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save  > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Then create a systemd service or use networkd-dispatcher/if-up.d to restore on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

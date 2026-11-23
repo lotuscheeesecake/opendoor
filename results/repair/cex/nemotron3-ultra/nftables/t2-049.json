@@ -1,0 +1,71 @@
+{
+ "intent": "t2-049",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 1707,
+   "tokens_out": 5136,
+   "latency_s": 82.7,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 17,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 5,
+   "tokens_in": 1703,
+   "tokens_out": 6000,
+   "latency_s": 62.26,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential infrastructure\n        iif \"lo\" accept                                    # Loopback\n        ct state established,related accept                # Established/Related flows\n\n        # 2. ICMP / ICMPv6 (Ping + IPv6 Neighbor Discovery)\n        # IPv4: Allow Echo Request (Ping)\n        ip protocol icmp icmp type echo-request accept\n        \n        # IPv6: Allow Echo Request (Ping) + Essential NDP (RFC 4890)\n        # Must be before 'ct state invalid drop' to work if conntrack is unavailable\n        # or marks these as invalid/untracked.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            nd-neighbor-solicit, \n            nd-neighbor-advert, \n            nd-router-advert, \n            nd-router-solicit,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 3. Services: Allow from ANYWHERE (Internet + LAN, IPv4 & IPv6)\n        # HTTP (TCP 80)\n        tcp dport 80 ct state new accept\n\n        # DNS (TCP & UDP 53)\n        udp dport 53 ct state new accept\n        tcp dport 53 ct state new accept\n\n        # 4. Services: Restricted Sources (IPv4 only per specification)\n        \n        # SNMP (UDP 161) ONLY from Admin Network 10.20.5.0/24\n        # Restricting to iif eth1 ensures it only comes from the LAN side.\n        iif \"eth1\" ip saddr 10.20.5.0/24 udp dport 161 ct state new accept\n\n        # NFS (TCP 2049) ONLY from VPN Gateway 203.0.113.17\n        # Restricting to iif eth0 ensures it only comes from the WAN side.\n        iif \"eth0\" ip saddr 203.0.113.17 tcp dport 2049 ct state new accept\n\n        # 5. Drop invalid state packets (Moved HERE: after explicit allows)\n        # This prevents valid packets (e.g. ICMPv6 NDP, or SYN packets if conntrack\n        # module is missing) from being dropped prematurely by 'ct state invalid'.\n        ct state invalid drop\n\n        # 6. Logging & Default Drop (Policy handles drop, this logs it)\n        # log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential infrastructure\n        oif \"lo\" accept                                    # Loopback\n        ct state established,related accept                # Replies to allowed inbound + established outbound\n\n        # 2. ICMP / ICMPv6 Outbound (Allow server to ping out)\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # 3. Allowed Outbound Client Protocols (New connections only, IPv4 & IPv6)\n        \n        # DNS (UDP & TCP 53)\n        udp dport 53 ct state new accept\n        tcp dport 53 ct state new accept\n\n        # HTTP & HTTPS (TCP 80, 443)\n        tcp dport { 80, 443 } ct state new accept\n\n        # NTP (UDP 123)\n        udp dport 123 ct state new accept\n\n        # 4. Drop invalid state packets (Moved HERE: after explicit allows)\n        ct state invalid drop\n\n        # 5. Logging & Default Drop\n        # log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed THROUGH the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

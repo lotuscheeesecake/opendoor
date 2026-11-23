@@ -1,0 +1,71 @@
+{
+ "intent": "t2-075",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1280,
+   "tokens_out": 1116,
+   "latency_s": 9.55,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 10,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1038,
+   "tokens_out": 6000,
+   "latency_s": 108.24,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed ports/sources cleanly for readability\n    # ---------------------------------------------------------\n    set tcp_services_public {\n        type inet_service\n        flags interval\n        elements = { 8883 }  # MQTT over TLS\n    }\n\n    set tcp_services_vpn_only {\n        type inet_service\n        flags interval\n        elements = { 6379 }  # Redis\n    }\n\n    # VPN Gateway IP (IPv4 only provided in prompt)\n    set vpn_gateways {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (stateful firewall)\n        ct state established,related accept\n\n        # 3. Public Services (MQTT TLS - TCP 8883) from ANYWHERE (eth0 & eth1)\n        #    Applies to both IPv4 and IPv6 automatically via 'inet' table\n        tcp dport @tcp_services_public ct state new accept\n\n        # 4. Restricted Services (Redis - TCP 6379) ONLY from VPN Gateway\n        #    Source match is IPv4 specific (vpn_gateways set type).\n        #    Traffic arrives on eth0 (internet facing).\n        iifname \"eth0\" ip saddr @vpn_gateways tcp dport @tcp_services_vpn_only ct state new accept\n\n        # 5. Internal LAN Services (Optional: Allow everything from eth1 / Office LAN)\n        #    Uncomment the next line if the server should trust the office LAN (eth1) fully.\n        # iifname \"eth1\" accept\n\n        # 6. Log & Drop everything else\n        #    Log rate limited to prevent log flooding / DoS via logs\n        limit rate 5/minute log prefix \"nft-drop-in: \" flags all\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Drop forwarded packets.\n        # If you enable routing later, add specific rules here.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing connections (requirement: \"server may make any outgoing connections\")\n        # Stateful return traffic is handled by 'ct state established,related' in input chain.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

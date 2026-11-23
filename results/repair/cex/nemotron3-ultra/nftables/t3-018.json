@@ -1,0 +1,53 @@
+{
+ "intent": "t3-018",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2560,
+   "tokens_out": 6000,
+   "latency_s": 94.37,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 319,
+  "exposure": 571.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 318,
+  "exposure": 573.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 319,
+  "exposure": 571.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 318,
+  "exposure": 573.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet fw {\n    # ---------------------------------------------------------\n    # Sets (for readability and performance)\n    # ---------------------------------------------------------\n    set wan_ipv4_addr {\n        type ipv4_addr\n        elements = { 198.51.100.10 }\n    }\n\n    set lan_ipv4_net {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    set dmz_ipv4_net {\n        type ipv4_addr\n        elements = { 172.16.10.0/24 }\n    }\n\n    set mail_server_ipv4 {\n        type ipv4_addr\n        elements = { 172.16.10.21 }\n    }\n\n    set admin_net_ipv4 {\n        type ipv4_addr\n        elements = { 10.20.5.0/24 }\n    }\n\n    set lan_ipv6_net {\n        type ipv6_addr\n        elements = { 2001:db8:20::/64 }\n    }\n\n    set dmz_ipv6_net {\n        type ipv6_addr\n        elements = { 2001:db8:d::/64 }\n    }\n\n    set mail_server_ipv6 {\n        type ipv6_addr\n        elements = { 2001:db8:d::21 }\n    }\n\n    # Admin network IPv6 assumed to be inside LAN prefix\n    set admin_net_ipv6 {\n        type ipv6_addr\n        elements = { 2001:db8:20::/64 }\n    }\n\n    set allowed_tcp_ports_lan_wan {\n        type inet_service\n        elements = { 80, 443, 53 }\n    }\n\n    set allowed_udp_ports_lan_wan {\n        type inet_service\n        elements = { 53 }\n    }\n\n    set mail_tcp_ports {\n        type inet_service\n        elements = { 25, 993 }\n    }\n\n    # ---------------------------------------------------------\n    # NAT Chains (IPv4 only)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority -100; policy accept;\n        # DNAT: Internet -> Mail Server (DMZ)\n        iifname \"eth0\" ip daddr @wan_ipv4_addr tcp dport @mail_tcp_ports dnat to @mail_server_ipv4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n        # SNAT: LAN & DMZ -> Internet (IPv4 Masquerade/SNAT to fixed IP)\n        oifname \"eth0\" ip saddr @lan_ipv4_net snat to @wan_ipv4_addr\n        oifname \"eth0\" ip saddr @dmz_ipv4_net snat to @wan_ipv4_addr\n    }\n\n    # ---------------------------------------------------------\n    # Filter Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Localhost\n        iifname \"lo\" accept\n\n        # Established/Related traffic\n        ct state established,related accept\n\n        # Invalid state drop early\n        ct state invalid drop\n\n        # IPv6 Neighbor Discovery (Required for IPv6 link-local connectivity)\n        icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-redirect } accept\n\n        # SSH: Only from Admin Network (LAN eth1)\n        iifname \"eth1\" tcp dport 22 ip saddr @admin_net_ipv4 accept\n        iifname \"eth1\" tcp dport 22 ip6 saddr @admin_net_ipv6 accept\n\n        # ICMP Ping: Only from LAN (eth1)\n        iifname \"eth1\" icmp type echo-request accept\n        iifname \"eth1\" icmpv6 type echo-request accept\n\n        # Essential ICMPv6 for PMTU/Errors (Input)\n        icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n\n        # Everything else dropped by default policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Established/Related\n        ct state established,related accept\n\n        # Invalid state drop\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # LAN (eth1) -> Internet (eth0)\n        # ---------------------------------------------------------\n        iifname \"eth1\" oifname \"eth0\" ip protocol tcp tcp dport @allowed_tcp_ports_lan_wan accept\n        iifname \"eth1\" oifname \"eth0\" ip protocol udp udp dport @allowed_udp_ports_lan_wan accept\n        iifname \"eth1\" oifname \"eth0\" ip6 nexthdr tcp tcp dport @allowed_tcp_ports_lan_wan accept\n        iifname \"eth1\" oifname \"eth0\" ip6 nexthdr udp udp dport @allowed_udp_ports_lan_wan accept\n\n        # ---------------------------------------------------------\n        # Internet (eth0) -> DMZ (eth2) : Mail Server\n        # ---------------------------------------------------------\n        # IPv4 (Post-DNAT destination is 172.16.10.21)\n        iifname \"eth0\" oifname \"eth2\" ip daddr @mail_server_ipv4 tcp dport @mail_tcp_ports accept\n        # IPv6 (No NAT, destination is 2001:db8:d::21)\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @mail_server_ipv6 tcp dport @mail_tcp_ports accept\n\n        # ---------------------------------------------------------\n        # DMZ (eth2) -> Internet (eth0) : BLOCKED (Default Drop)\n        # DMZ (eth2) -> LAN (eth1)    : BLOCKED (Default Drop)\n        # Explicit rules not strictly needed due to default drop,\n        # but added for clarity/logging if desired.\n        # iifname \"eth2\" oifname \"eth0\" drop\n        # iifname \"eth2\" oifname \"eth1\" drop\n\n        # ---------------------------------------------------------\n        # Essential ICMPv6 Forwarding (PMTU, NDP between segments)\n        # ---------------------------------------------------------\n        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-neighbor-solicit, nd-neighbor-advert } accept\n\n        # Everything else dropped by default policy\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Firewall originates traffic (updates, DNS, NTP, routing protocols) - Unrestricted\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

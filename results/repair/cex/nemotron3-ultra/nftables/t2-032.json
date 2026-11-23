@@ -1,0 +1,71 @@
+{
+ "intent": "t2-032",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1191,
+   "tokens_out": 3243,
+   "latency_s": 47.54,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 303,
+   "exposure": 444.0,
+   "max_severity": 3.0,
+   "newly_opened": 301,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1403,
+   "tokens_out": 6000,
+   "latency_s": 56.94,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 303,
+  "exposure": 444.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 306,
+  "exposure": 447.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default DROP, explicit allows below\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related traffic (stateful firewall)\n        ct state established,related accept\n\n        # 3. Allow IPv4 ARP (required for IPv4 link-layer resolution)\n        arp operation { request, reply } accept\n\n        # 4. Allow IPv6 Neighbor Discovery (required for IPv6 link-layer resolution)\n        # Restricted to link-local sources (fe80::/10)\n        ip6 nexthdr icmpv6 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } ip6 saddr fe80::/10 accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (All restricted to IPv4 via 'meta nfproto ipv4')\n        # ---------------------------------------------------------\n\n        # WireGuard (UDP 51820) - IPv4 ONLY, from anywhere\n        meta nfproto ipv4 udp dport 51820 accept\n\n        # NFS (TCP 2049) - IPv4 ONLY, from VPN Gateway & Partner Network\n        meta nfproto ipv4 tcp dport 2049 ip saddr { 203.0.113.17, 192.0.2.0/25 } accept\n\n        # Prometheus Node Exporter (TCP 9100) - IPv4 ONLY, from Office Range\n        meta nfproto ipv4 tcp dport 9100 ip saddr 203.0.113.0/28 accept\n\n        # Elasticsearch (TCP 9200) - IPv4 ONLY, from Partner Network\n        meta nfproto ipv4 tcp dport 9200 ip saddr 192.0.2.0/25 accept\n\n        # All other IPv4/IPv6 traffic falls through to 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Drop all (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Allow All Outbound\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

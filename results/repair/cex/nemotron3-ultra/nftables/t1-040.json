@@ -1,0 +1,62 @@
+{
+ "intent": "t1-040",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 753,
+   "tokens_out": 1661,
+   "latency_s": 28.78,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Invalid packets (early drop)\n\n        # 2. ICMPv6 (Essential for IPv6 operation: NDP, PMTUD)\n        # Explicitly allow only required types; Echo Request (ping) is NOT allowed.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-neighbor-solicit,      # Type 135\n            nd-neighbor-advert,       # Type 136\n            nd-router-advert,         # Type 134\n            nd-router-solicit,        # Type 133\n            packet-too-big,           # Type 2 (PMTUD)\n            parameter-problem,        # Type 4\n            time-exceeded             # Type 3\n        } accept\n\n        # 3. Allowed Services (New Connections Only)\n        # OpenVPN (UDP 1194)\n        udp dport 1194 ct state new accept\n\n        # HTTP Alternate (TCP 8080)\n        tcp dport 8080 ct state new accept\n\n        # 4. Logging & Final Drop (Implicit via policy drop)\n        # log prefix \"nft-drop-in: \" limit rate 5/minute\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required for this server role\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing (Policy accept)\n        # Optional: Drop invalid state outgoing to prevent leaks\n        ct state invalid drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

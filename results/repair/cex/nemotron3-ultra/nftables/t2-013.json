@@ -1,0 +1,62 @@
+{
+ "intent": "t2-013",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1262,
+   "tokens_out": 2541,
+   "latency_s": 31.2,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined for the server itself\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow established/related traffic (responses to outgoing connections, ICMP errors)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 3. Allow essential ICMPv6 for IPv6 link-layer operation (NDP, Router Advertisements, PMTU)\n        #    Explicitly EXCLUDES echo-request (ping) to satisfy \"Block all other incoming traffic\".\n        #    Rate limited to prevent flood attacks.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem, \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } limit rate 5/second accept\n\n        # 4. Allow HTTPS (TCP 443) from ANYWHERE (IPv4 & IPv6)\n        tcp dport 443 accept\n\n        # 5. Allow Elasticsearch (TCP 9200) ONLY from Office LAN (10.20.0.0/16)\n        #    Matches source IP regardless of ingress interface.\n        ip saddr 10.20.0.0/16 tcp dport 9200 accept\n\n        # 6. Allow SNMP (UDP 161) ONLY from specific hosts\n        #    Backup Server (Internal): 10.20.7.21\n        #    VPN Gateway (External):   203.0.113.17\n        udp dport 161 ip saddr { 10.20.7.21, 203.0.113.17 } accept\n\n        # 7. Log dropped packets (Optional: uncomment to enable)\n        # log prefix \"nftables DROP: \" level info\n\n        # Implicit 'drop' via chain policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router; drop forwarded traffic by default.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic originating FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

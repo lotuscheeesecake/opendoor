@@ -1,0 +1,89 @@
+{
+ "intent": "t2-029",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1152,
+   "tokens_out": 1682,
+   "latency_s": 19.08,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 979,
+   "tokens_out": 5458,
+   "latency_s": 109.48,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 379,
+   "exposure": 525.0,
+   "max_severity": 3.0,
+   "newly_opened": 379,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 2
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1689,
+   "tokens_out": 6000,
+   "latency_s": 68.44,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 379,
+  "exposure": 525.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 381,
+  "exposure": 535.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed source IPs for specific services (IPv4 only per requirements)\n    # ---------------------------------------------------------\n    set samba_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17, 192.0.2.0/25 }\n    }\n\n    set redis_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28, 203.0.113.17 }\n    }\n\n    # ---------------------------------------------------------\n    # ICMPv6 Types required for IPv6 operation (NDP, PMTUD, etc.)\n    # ---------------------------------------------------------\n    set icmpv6_input_allowed {\n        type inet_service\n        elements = {\n            nd-router-advert,      # RA (134)\n            nd-neighbor-solicit,   # NS (135)\n            nd-neighbor-advert,    # NA (136)\n            nd-redirect,           # Redirect (137)\n            destination-unreachable, # 1\n            packet-too-big,        # 2 (PMTUD)\n            time-exceeded,         # 3\n            parameter-problem      # 4\n        }\n    }\n\n    set icmpv6_output_allowed {\n        type inet_service\n        elements = {\n            nd-router-solicit,     # RS (133)\n            nd-neighbor-solicit,   # NS (135)\n            nd-neighbor-advert,    # NA (136)\n            echo-request           # Ping out (optional but standard)\n        }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost traffic\n        iif \"lo\" accept\n\n        # 2. Established/Related connections\n        ct state established,related accept\n\n        # 3. Essential ICMPv6 (IPv6 Neighbor Discovery, PMTUD, Errors)\n        ip6 nexthdr icmpv6 icmpv6 type @icmpv6_input_allowed accept\n\n        # 4. Samba (TCP 445) - Only from defined IPv4 sources\n        tcp dport 445 ip saddr @samba_allowed accept\n\n        # 5. Redis (TCP 6379) - Only from defined IPv4 sources\n        tcp dport 6379 ip saddr @redis_allowed accept\n\n        # 6. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"INPUT_DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Localhost traffic\n        oif \"lo\" accept\n\n        # 2. Established/Related connections\n        ct state established,related accept\n\n        # 3. Essential ICMPv6 (Router/Neighbor Solicitation, Advertisements)\n        ip6 nexthdr icmpv6 icmpv6 type @icmpv6_output_allowed accept\n\n        # 4. DNS (UDP 53) - IPv4 and IPv6\n        udp dport 53 accept\n\n        # 5. HTTPS (TCP 443) - IPv4 and IPv6\n        tcp dport 443 accept\n\n        # 6. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"OUTPUT_DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Transit traffic (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\nnft -c /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

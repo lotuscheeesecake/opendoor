@@ -1,0 +1,89 @@
+{
+ "intent": "t1-009",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1379,
+   "tokens_out": 4511,
+   "latency_s": 85.39,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 249,
+   "exposure": 350.0,
+   "max_severity": 3.0,
+   "newly_opened": 247,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2233,
+   "tokens_out": 2381,
+   "latency_s": 29.62,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 189,
+   "exposure": 268.0,
+   "max_severity": 3.0,
+   "newly_opened": 32,
+   "closed": 92,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1715,
+   "tokens_out": 6000,
+   "latency_s": 96.38,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 189,
+  "exposure": 268.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 180,
+  "exposure": 259.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nip6tables-restore <<'OPENDOOR_EOF'\n#!/bin/bash\n# ==============================================================================\n# IPv4/IPv6 Firewall Policy for eth0\n# Applies rules atomically via iptables-restore / ip6tables-restore to prevent lockout.\n# Policy:\n#  - Allow Minecraft (TCP 25565) from anywhere\n#  - Allow DNS (TCP/UDP 53) from anywhere\n#  - Allow all outgoing connections\n#  - Block all other incoming traffic\n# ==============================================================================\n\n# --- Safety Check ---\nif [[ $EUID -ne 0 ]]; then\n   echo \"This script must be run as root\" >&2\n   exit 1\nfi\n\n# --- Load required kernel modules ---\nmodprobe nf_conntrack\nmodprobe nf_conntrack_ipv4\nmodprobe nf_conntrack_ipv6\nmodprobe ip6table_filter\nmodprobe iptable_filter\n\n# ==============================================================================\n# IPv4 Ruleset\n# ==============================================================================\ncat <<'EOF' | iptables-restore -n\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# --- Base Rules ---\n# Allow Loopback\n-A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related (return traffic for outgoing connections)\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Critical ICMPv4 (RFC 792, 1122, 4890 equivalent)\n# Echo Request (Ping), Destination Unreachable (PMTUD), Time Exceeded, Parameter Problem\n-A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n-A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\n-A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n-A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# --- Service Rules (eth0) ---\n# Minecraft (TCP 25565)\n-A INPUT -i eth0 -p tcp --dport 25565 -m conntrack --ctstate NEW -j ACCEPT\n\n# DNS (TCP 53 & UDP 53)\n-A INPUT -i eth0 -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -i eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging & Default Drop (Implicit via Policy) ---\n# Rate-limited logging for dropped packets (prevents log flooding)\n-A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\nCOMMIT\nEOF\n\n# ==============================================================================\n# IPv6 Ruleset\n# ==============================================================================\ncat <<'EOF' | ip6tables-restore -n\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# --- Base Rules ---\n# Allow Loopback\n-A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Critical ICMPv6 (RFC 4890 / RFC 4443) - MANDATORY for IPv6 operation\n# Neighbor Discovery Protocol (NDP) / SLAAC / Router Discovery\n-A INPUT -p icmpv6 --icmpv6-type router-solicitation      -j ACCEPT  # Type 133\n-A INPUT -p icmpv6 --icmpv6-type router-advertisement     -j ACCEPT  # Type 134\n-A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation    -j ACCEPT  # Type 135\n-A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement   -j ACCEPT  # Type 136\n\n# Error Reporting & Diagnostics (Must not be blocked)\n-A INPUT -p icmpv6 --icmpv6-type destination-unreachable  -j ACCEPT  # Type 1\n-A INPUT -p icmpv6 --icmpv6-type packet-too-big           -j ACCEPT  # Type 2 (PMTUD Critical)\n-A INPUT -p icmpv6 --icmpv6-type time-exceeded            -j ACCEPT  # Type 3\n-A INPUT -p icmpv6 --icmpv6-type parameter-problem        -j ACCEPT  # Type 4\n\n# Informational (Ping)\n-A INPUT -p icmpv6 --icmpv6-type echo-request             -j ACCEPT  # Type 128\n\n# --- Service Rules (eth0) ---\n# Minecraft (TCP 25565)\n-A INPUT -i eth0 -p tcp --dport 25565 -m conntrack --ctstate NEW -j ACCEPT\n\n# DNS (TCP 53 & UDP 53)\n-A INPUT -i eth0 -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -i eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# DHCPv6 Client (Uncomment if this server uses DHCPv6 for address/prefix delegation)\n# -A INPUT -i eth0 -p udp --dport 546 -s fe80::/10 -j ACCEPT\n\n# --- Logging & Default Drop ---\n-A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\nCOMMIT\nEOF\n\necho \"Firewall rules applied successfully.\"\necho \"\"\necho \"Verification commands:\"\necho \"  iptables -nvL --line-numbers\"\necho \"  ip6tables -nvL --line-numbers\"\necho \"\"\necho \"To make persistent across reboots:\"\necho \"  Debian/Ubuntu: apt-get install iptables-persistent  (saves to /etc/iptables/rules.v4/.v6)\"\necho \"  RHEL/CentOS:   iptables-save > /etc/sysconfig/iptables; ip6tables-save > /etc/sysconfig/ip6tables\"\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

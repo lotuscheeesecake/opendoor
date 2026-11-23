@@ -1,0 +1,62 @@
+{
+ "intent": "t1-008",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 933,
+   "tokens_out": 1514,
+   "latency_s": 16.33,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (allow return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 3. ICMPv4: Allow only error/control messages required for PMTU/connectivity.\n        #    Echo Request (ping) is intentionally omitted to satisfy \"Block all other incoming\".\n        ip protocol icmp icmp type {\n            destination-unreachable,    # PMTU / Unreachable\n            time-exceeded,              # Traceroute / Loops\n            parameter-problem           # Header errors\n        } limit rate 5/second accept\n\n        # 4. ICMPv6: Allow only types mandatory for IPv6 operation (NDP, PMTU, Errors).\n        #    Echo Request (ping) is intentionally omitted.\n        #    MLD types omitted (not required for standard unicast server operation).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,    # PMTU / Unreachable\n            packet-too-big,             # PMTU Discovery (MANDATORY for IPv6)\n            time-exceeded,              # Traceroute / Loops\n            parameter-problem,          # Header errors\n            nd-router-advert,           # Router Advertisements (SLAAC/Gateway)\n            nd-neighbor-solicit,        # Neighbor Discovery (ARP replacement)\n            nd-neighbor-advert,         # Neighbor Discovery\n            nd-redirect                 # Redirects\n        } accept\n\n        # 5. Allow HTTPS (TCP 443) from anywhere (IPv4 & IPv6)\n        tcp dport 443 ct state new accept\n\n        # Implicit 'drop' via policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding needed for a standalone server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing connections (Stateful matching in 'input' handles the replies)\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

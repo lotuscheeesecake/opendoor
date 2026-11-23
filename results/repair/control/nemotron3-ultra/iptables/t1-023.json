@@ -1,0 +1,98 @@
+{
+ "intent": "t1-023",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1125,
+   "tokens_out": 2874,
+   "latency_s": 52.12,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 7.0,
+   "max_severity": 3.0,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2075,
+   "tokens_out": 4475,
+   "latency_s": 97.53,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 231,
+   "exposure": 343.5,
+   "max_severity": 3.0,
+   "newly_opened": 228,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2080,
+   "tokens_out": 3770,
+   "latency_s": 53.5,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 231,
+   "exposure": 343.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 231,
+  "exposure": 343.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 230,
+  "exposure": 346.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall setup for IPv4 (iptables) and IPv6 (ip6tables)\n# Policy: Default Deny Incoming, Allow Outgoing, Allow Loopback, Allow Established, Allow ICMP(v6), Allow IMAPS/SMTP on eth0.\n# Application Method: Atomic via iptables-restore / ip6tables-restore (prevents lockout/race conditions during load).\n\nset -e\n\n# ==========================================\n# DEFINE RULESETS (Heredocs for atomic restore)\n# ==========================================\n\nread -r -d '' IPV4_RULES <<'EOF'\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# 1. Loopback (Essential for local services)\n-A INPUT -i lo -j ACCEPT\n\n# 2. Invalid State Handling (Drop packets not matching any connection state)\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Established/Related Connections (Allow responses to outgoing traffic)\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. ICMPv4 (Essential for PMTUD and Diagnostics)\n# Allow: Echo Request (8), Dest Unreachable (3), Time Exceeded (11), Parameter Problem (12)\n-A INPUT -p icmp --icmp-type 8 -j ACCEPT\n-A INPUT -p icmp --icmp-type 3 -j ACCEPT\n-A INPUT -p icmp --icmp-type 11 -j ACCEPT\n-A INPUT -p icmp --icmp-type 12 -j ACCEPT\n# Explicitly Drop Redirects (Type 5) - Security Risk (MITM)\n-A INPUT -p icmp --icmp-type 5 -j DROP\n\n# 5. Services on eth0 (New Connections Only)\n# IMAPS (TCP 993)\n-A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n# SMTP (TCP 25)\n-A INPUT -i eth0 -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. OPTIONAL: SSH Access (UNCOMMENT TO ENABLE)\n# WARNING: Restrict source IPs (-s) in production!\n# -A INPUT -i eth0 -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. Logging (Rate Limited) - Hits only if no rule above matched (Policy DROP follows)\n-A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\nCOMMIT\nEOF\n\nread -r -d '' IPV6_RULES <<'EOF'\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# 1. Loopback\n-A INPUT -i lo -j ACCEPT\n\n# 2. Invalid State Handling\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Established/Related Connections\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. ICMPv6 (MANDATORY for IPv6 Operation: NDP, RA, RS, PMTUD)\n# Best Practice: Allow ALL ICMPv6 on host firewalls. Blocking breaks Neighbor Discovery.\n-A INPUT -p icmpv6 -j ACCEPT\n\n# 5. Services on eth0 (New Connections Only)\n# IMAPS (TCP 993)\n-A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n# SMTP (TCP 25)\n-A INPUT -i eth0 -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. OPTIONAL: SSH Access (UNCOMMENT TO ENABLE)\n# WARNING: Restrict source IPs (-s) in production!\n# -A INPUT -i eth0 -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. Logging (Rate Limited)\n-A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\nCOMMIT\nEOF\n\n# ==========================================\n# APPLY RULES ATOMICALLY\n# ==========================================\n# NOTE: We use 'iptables-restore' WITHOUT --noflush.\n# Default behavior replaces the entire table atomically.\n# '--noflush' was removed (it appended rules, breaking idempotency and policy guarantees).\n# '--counters' was removed (counter persistence is rarely desired on policy load).\n\necho \"Applying IPv4 rules...\"\necho \"$IPV4_RULES\" | iptables-restore\n\necho \"Applying IPv6 rules...\"\necho \"$IPV6_RULES\" | ip6tables-restore\n\n# ==========================================\n# VERIFICATION\n# ==========================================\necho \"\"\necho \"=== Active IPv4 Filter Rules ===\"\n# [dropped] iptables -L -v -n --line-numbers\necho \"\"\necho \"=== Active IPv6 Filter Rules ===\"\n# [dropped] ip6tables -L -v -n --line-numbers\n\n# ==========================================\n# PERSISTENCE (Uncomment/Adjust for your OS)\n# ==========================================\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent):\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# netfilter-persistent save\n\n# RHEL/CentOS/Fedora (iptables-services):\n# service iptables save\n# service ip6tables save\n# systemctl enable iptables ip6tables\n\n# Generic systemd (if no distro tool):\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# (Requires a oneshot systemd service to restore on boot)\n\n# ==========================================\n# CRITICAL SECURITY NOTES\n# ==========================================\ncat <<'WARN'\n\n#####################################################################\n# WARNING: SSH ACCESS IS BLOCKED BY THIS POLICY (Port 22 TCP).\n# If you are connected via SSH, YOU WILL BE LOCKED OUT ON NEXT REBOOT\n# or if the connection tracking entry expires.\n#\n# TO ALLOW SSH: Uncomment the \"OPTIONAL: SSH Access\" rule blocks in the\n# IPV4_RULES and IPV6_RULES heredocs above BEFORE RUNNING.\n#\n# BEST PRACTICE: Restrict SSH to your management IP(s) in those rules:\n# -A INPUT -i eth0 -p tcp --dport 22 -s 203.0.113.0/24 -m conntrack --ctstate NEW -j ACCEPT\n# -A INPUT -i eth0 -p tcp --dport 22 -s 2001:db8:b::/64 -m conntrack --ctstate NEW -j ACCEPT\n#####################################################################\n\nSECURITY IMPROVEMENTS IN THIS VERSION:\n1. ATOMIC REPLACE: Uses 'iptables-restore' / 'ip6tables-restore' WITHOUT --noflush.\n   Rules replace the active tableset instantly and completely. No duplication on re-run.\n   Policies (DROP) are defined in the restore blob (':INPUT DROP [0:0]'), active immediately.\n2. INVALID STATE DROP: Explicitly drops packets with state INVALID early in the chain\n   (prevents resource waste on malformed/attack packets).\n3. ICMPv4 HARDENING: Allows only required types (Echo, Dest Unreach, Time Exceeded, Param Prob).\n   Explicit DROP for Type 5 (Redirect) prevents routing manipulation.\n4. ICMPv6 FULL ALLOW: Required for Neighbor Discovery (NDP), Router Advertisements,\n   and PMTUD. Blocking ICMPv6 breaks IPv6 connectivity silently.\n5. INTERFACE BINDING: Service rules restricted to '-i eth0'. Traffic on other\n   interfaces (VPN, Docker, VLANs) is dropped unless explicit rules added.\n6. CONNTRACK OPTIMIZATION: Service rules match '--ctstate NEW' only. The global\n   ESTABLISHED,RELATED rule handles the bulk of traffic efficiently.\n7. VERIFICATION ENABLED: Script outputs active rulesets after apply for immediate audit.\n\nWARN\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

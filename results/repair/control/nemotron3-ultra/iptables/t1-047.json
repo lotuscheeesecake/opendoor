@@ -1,0 +1,80 @@
+{
+ "intent": "t1-047",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1465,
+   "tokens_out": 4004,
+   "latency_s": 50.22,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 18.0,
+   "max_severity": 3.0,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1996,
+   "tokens_out": 3179,
+   "latency_s": 43.77,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 12.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 6.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration for Linux server (IPv4 + IPv6)\n# Interface: eth0 (Internet-facing)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n#\n# Policy:\n# - Allow Minecraft (TCP 25565), SMTP (TCP 25), Ping/ICMP\n# - Block all other incoming traffic (NO SSH, NO other services)\n# - Allow all outgoing traffic\n# - Stateful inspection (conntrack) enabled\n# - Strict IPv6 ICMP filtering (RFC 4890 compliance for hosts)\n\nset -e # Exit immediately if a command fails\n\n### --- SAFETY FIRST: Set permissive defaults BEFORE flushing --- ###\n# Prevents lockout if script is run remotely via SSH and previous policy was DROP.\niptables  -P INPUT ACCEPT\niptables  -P FORWARD ACCEPT\niptables  -P OUTPUT ACCEPT\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n### --- FLUSH & RESET --- ###\niptables  -F\niptables  -X\niptables  -Z\nip6tables -F\nip6tables -X\nip6tables -Z\n\n### --- HELPER FUNCTION --- ###\n# Apply a rule to both IPv4 and IPv6 tables\napply_rule() {\n    iptables  \"$@\"\n    ip6tables \"$@\"\n}\n\n### --- BASE CHAINS (INPUT) --- ###\n\n# 1. Loopback: Essential for local services\napply_rule -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related: Allow return traffic for outgoing connections\n# Must come early for performance and to allow return traffic for outbound connections.\napply_rule -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid: Drop packets with invalid state early (malformed, out-of-window)\napply_rule -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n### --- ICMP / ICMPv6 (Restricted to eth0) --- ###\n\n# IPv4: Allow Ping (Echo Request) on eth0 with rate limiting\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n# Allow essential ICMP errors for PMTUD/Path MTU on eth0\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# IPv6: ICMPv6 is mandatory for operation, but we restrict to host requirements (RFC 4890)\n# All rules restricted to -i eth0.\n\n# 128: Echo Request (Ping) - Rate limited\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 128 -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n# 129: Echo Reply (Technically covered by ESTABLISHED, but explicit allow is harmless)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 129 -j ACCEPT\n\n# Critical for IPv6 Operation (PMTUD & Error Reporting):\n# 2: Packet Too Big\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 2 -j ACCEPT\n# 3: Time Exceeded\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 3 -j ACCEPT\n# 4: Parameter Problem\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 4 -j ACCEPT\n# 1: Destination Unreachable (covers admin prohibited, port unreachable, etc.)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 1 -j ACCEPT\n\n# Neighbor Discovery Protocol (NDP) - Required for Gateway/Link-layer resolution\n# 135: Neighbor Solicitation\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 135 -j ACCEPT\n# 136: Neighbor Advertisement\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 136 -j ACCEPT\n\n# SECURITY FIX: Explicitly NOT ALLOWED (Blocked by Default Policy):\n# - Type 134 (Router Advertisement): Hosts with static config must ignore RAs to prevent MITM/rogue router attacks.\n# - Types 141, 142, 143 (MLD): Multicast Listener Discovery. Not required for standard unicast server operation.\n# - Types 133 (Router Solicitation): Sent by hosts, not received.\n\n### --- SERVICE RULES (Incoming on eth0, State NEW only) --- ###\n# Restricting to --ctstate NEW prevents processing ACK/FIN/RST scans on open ports\n# and ensures conntrack handles the session.\n\n# Minecraft (TCP 25565)\napply_rule -A INPUT -i eth0 -p tcp --dport 25565 -m conntrack --ctstate NEW -j ACCEPT\n\n# SMTP (TCP 25)\napply_rule -A INPUT -i eth0 -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# SECURITY FIX: SSH (TCP 22) REMOVED.\n# The requirements did not request SSH access. Exposing SSH to the internet\n# invites brute-force and exploitation attempts. If remote management is required,\n# use a VPN (WireGuard/OpenVPN), SSH Jump Host, or restrict source IPs explicitly.\n\n### --- DEFAULT DROP (Explicit rule on eth0) --- ###\n# Drop everything else arriving on the WAN interface.\n# This keeps the chain readable and allows logging if desired later.\napply_rule -A INPUT -i eth0 -j DROP\n\n### --- HARDEN DEFAULT POLICIES --- ###\n# Now that rules are loaded, enforce default deny.\niptables  -P INPUT DROP\niptables  -P FORWARD DROP\niptables  -P OUTPUT ACCEPT  # Requirement: \"server may make any outgoing connections\"\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n### --- VERIFICATION --- ###\necho \"--- IPv4 Rules ---\"\n# [dropped] iptables -L -v -n --line-numbers\necho \"\"\necho \"--- IPv6 Rules ---\"\n# [dropped] ip6tables -L -v -n --line-numbers\n\n### --- PERSISTENCE (Manual Step) --- ###\n# This script applies rules to the running kernel only.\n# To survive reboot, save them using your distribution's method:\n#\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent):\n#   netfilter-persistent save\n#   # OR manually:\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#\n# RHEL/CentOS/Fedora (iptables-services):\n#   service iptables save\n#   service ip6tables save\n#\n# Generic Systemd (if using iptables-restore units):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   # Ensure systemd unit 'iptables-restore.service' exists and is enabled.\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

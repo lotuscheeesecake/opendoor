@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-040",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, \u201cleast\u2011privilege\u201d nftables configuration that satisfies the requirements.  \nIt is written for the **inet** table so that the same rules apply to both IPv4 and IPv6.  \nAll incoming traffic is dropped by default, except for:\n\n* traffic that is part of an established/related connection,\n* traffic on the loopback interface,\n* ICMP/ICMPv6 (so you can ping the host),\n* OpenVPN (UDP\u202f1194) from anywhere,\n* HTTP on TCP\u202f8080 from anywhere.\n\nAll outgoing traffic is allowed, and no forwarding is permitted.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n# nftables firewall \u2013 least\u2011privilege policy\n# ------------------------------------------------------------\n#  \u2022 Default policy: drop all inbound traffic\n#  \u2022 Allow established/related connections\n#  \u2022 Allow loopback traffic\n#  \u2022 Allow ICMP/ICMPv6\n#  \u2022 Allow OpenVPN (UDP 1194) from anywhere\n#  \u2022 Allow HTTP on TCP 8080 from anywhere\n#  \u2022 Drop everything else\n#  \u2022 Allow all outbound traffic\n#  \u2022 No forwarding\n# ------------------------------------------------------------\n\ntable inet filter {\n    # ------------------------------------------------------------------\n    # INPUT chain \u2013 handles traffic entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback \u2013 always safe\n        iif lo accept\n\n        # 2. Established/related connections (return traffic)\n        ct state established,related accept\n\n        # 3. ICMP (IPv4) and ICMPv6 \u2013 needed for ping, traceroute, etc.\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. OpenVPN \u2013 UDP 1194\n        udp dport 1194 accept\n\n        # 5. HTTP \u2013 TCP 8080\n        tcp dport 8080 accept\n\n        # 6. Anything else \u2013 drop\n        drop\n    }\n\n    # ------------------------------------------------------------------\n    # FORWARD chain \u2013 no packet forwarding allowed\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    # OUTPUT chain \u2013 allow all outbound traffic\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to apply\n\n1. Save the file, e.g. `/etc/nftables.conf`.\n2. Load it with:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. Persist it across reboots (most distributions enable the nftables service automatically; otherwise enable it manually):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### Why this is secure\n\n* **Drop\u2011by\u2011default**: All inbound traffic is rejected unless explicitly allowed.\n* **Stateful filtering**: Only packets that belong to an established or related connection are accepted, preventing spoofed packets.\n* **Minimal services**: Only the required ports (1194/UDP and 8080/TCP) are opened.\n* **Loopback & ICMP**: Essential local and diagnostic traffic is preserved.\n* **Full outbound**: The server can initiate any connection, which is typical for a web server that needs to fetch updates, etc.\n\nFeel free to adjust the rules (e.g., add more ports or protocols) while keeping the default drop policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 225,
+  "out": 2987
+ },
+ "latency_s": 3.82,
+ "ts": "2026-11-23T04:22:53"
+}

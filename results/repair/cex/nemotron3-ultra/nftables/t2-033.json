@@ -1,0 +1,53 @@
+{
+ "intent": "t2-033",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1667,
+   "tokens_out": 6000,
+   "latency_s": 91.92,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for allowed sources ---\n    set admin_net {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    set partner_net {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set redis_hosts {\n        type ipv4_addr\n        elements = { 192.0.2.200, 10.20.7.21 }\n    }\n\n    # --- INPUT CHAIN (Traffic destined for the server) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Allow replies to outgoing traffic & existing flows)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 (Ping + Essential IPv6 control messages)\n        # IPv4: Allow Echo Request (Ping)\n        ip protocol icmp icmp type echo-request accept\n        # IPv6: Allow Echo Request (Ping) + Essential ND/PMTU types\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 4. SIP (UDP 5060) - From Anywhere (v4 & v6)\n        udp dport 5060 accept\n\n        # 5. Minecraft (TCP 25565) - From Anywhere (v4 & v6)\n        tcp dport 25565 accept\n\n        # 6. NFS (TCP 2049) - Only from Partner Network (192.0.2.0/25)\n        # Note: Partner network defined as IPv4 only in requirements.\n        ip saddr @partner_net tcp dport 2049 accept\n\n        # 7. SSH (TCP 22) - Only from Admin Network (10.20.5.0/24)\n        # Note: Admin network defined as IPv4 only in requirements.\n        ip saddr @admin_net tcp dport 22 accept\n\n        # 8. Redis (TCP 6379) - Only from Jump Host & Backup Server\n        # Note: Hosts defined as IPv4 only in requirements.\n        ip saddr @redis_hosts tcp dport 6379 accept\n\n        # 9. Log & Drop everything else (Optional logging)\n        # log prefix \"INPUT_DROP: \" flags all drop\n    }\n\n    # --- OUTPUT CHAIN (Traffic originating from the server) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections (Allow replies to allowed incoming traffic)\n        ct state established,related accept\n\n        # 3. DNS (UDP 53 & TCP 53) - Outgoing\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 4. HTTPS (TCP 443) - Outgoing\n        tcp dport 443 accept\n\n        # 5. ICMP / ICMPv6 Outbound (Allow server to ping out / PMTUD)\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # 6. Log & Drop everything else (Optional logging)\n        # log prefix \"OUTPUT_DROP: \" flags all drop\n    }\n\n    # --- FORWARD CHAIN (Transit traffic - Server is not a router) ---\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\nnft add element\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

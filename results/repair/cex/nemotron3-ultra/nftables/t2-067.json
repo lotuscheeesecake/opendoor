@@ -1,0 +1,53 @@
+{
+ "intent": "t2-067",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1770,
+   "tokens_out": 6000,
+   "latency_s": 121.95,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 430,
+  "exposure": 549.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 427,
+  "exposure": 553.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 430,
+  "exposure": 549.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 427,
+  "exposure": 553.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Stateful logic: Allow established/related, drop invalid immediately\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Internet-facing interface (eth0) Rules\n        iifname \"eth0\" {\n            # --- IPv4 Only Services ---\n\n            # Allow HTTP (TCP 80) from ANYWHERE (IPv4 ONLY)\n            # 'ip protocol tcp' restricts this match to IPv4 packets only\n            ip protocol tcp tcp dport 80 accept\n\n            # Allow Grafana (TCP 3000) ONLY from VPN Gateway 203.0.113.17\n            ip protocol tcp tcp dport 3000 ip saddr 203.0.113.17 accept\n\n            # Allow RDP (TCP 3389) ONLY from Office Range 203.0.113.0/28\n            ip protocol tcp tcp dport 3389 ip saddr 203.0.113.0/28 accept\n\n            # --- ICMP / IPv6 Maintenance ---\n\n            # Allow Ping (ICMP Echo Request) from ANYWHERE (IPv4)\n            ip protocol icmp icmp type echo-request accept\n\n            # Allow Ping (ICMPv6 Echo Request) from ANYWHERE (IPv6)\n            ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n            # CRITICAL: Allow IPv6 Neighbor Discovery (NDP)\n            # Without this, IPv6 routing (gateway MAC resolution, SLAAC, DAD) fails.\n            ip6 nexthdr icmpv6 icmpv6 type { \n                nd-neighbor-solicit, \n                nd-router-advert, \n                nd-neighbor-advert \n            } accept\n        }\n\n        # 4. Explicit Drop & Log (Optional: remove 'log' if logs are too noisy)\n        counter log prefix \"INPUT_DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Stateful logic\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. Loopback\n        oifname \"lo\" accept\n\n        # 3. Internet-facing interface (eth0) Allowed Egress\n        oifname \"eth0\" {\n            # Allow DNS (UDP 53) - IPv4 & IPv6\n            udp dport 53 accept\n\n            # Allow HTTPS (TCP 443) - IPv4 & IPv6\n            tcp dport 443 accept\n\n            # Allow Outgoing Ping (Optional but recommended for diagnostics)\n            ip protocol icmp icmp type echo-request accept\n            ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n            # Allow Outgoing IPv6 Neighbor Discovery (Required for IPv6 gateway reachability)\n            ip6 nexthdr icmpv6 icmpv6 type { \n                nd-neighbor-solicit, \n                nd-router-advert, \n                nd-neighbor-advert \n            } accept\n        }\n\n        # 4. Explicit Drop & Log\n        counter log prefix \"OUTPUT_DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed THROUGH the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding expected on a standard server. \n        # If you run Docker/K8s, they manage their own chains (usually 'docker' or 'cni-*') \n        # which bypass this default drop via higher priority hooks.\n    }\n}\nOPENDOOR_EOF\n\n    nft -c -f /etc/nftables.conf\n\n\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

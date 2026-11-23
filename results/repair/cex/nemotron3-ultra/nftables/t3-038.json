@@ -1,0 +1,53 @@
+{
+ "intent": "t3-038",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2708,
+   "tokens_out": 6000,
+   "latency_s": 73.66,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 314,
+  "exposure": 577.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 326,
+  "exposure": 592.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 314,
+  "exposure": 577.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 326,
+  "exposure": 592.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table: inet filter (IPv4 + IPv6 filtering)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # --- Sets for readable rules ---\n    set wan_if { type ifname; elements = { \"eth0\" } }\n    set lan_if { type ifname; elements = { \"eth1\" } }\n    set dmz_if { type ifname; elements = { \"eth2\" } }\n\n    set lan_net_v4   { type ipv4_addr; elements = { 10.20.0.0/16 } }\n    set lan_net_v6   { type ipv6_addr; elements = { 2001:db8:20::/64 } }\n    set dmz_net_v4   { type ipv4_addr; elements = { 172.16.10.0/24 } }\n    set dmz_net_v6   { type ipv6_addr; elements = { 2001:db8:d::/64 } }\n    set admin_net_v4 { type ipv4_addr; elements = { 10.20.5.0/24 } }\n    # Admin IPv6 not specified; add here if needed: set admin_net_v6 { type ipv6_addr; ... }\n\n    set dmz_wg_v4    { type ipv4_addr; elements = { 172.16.10.23 } }\n    set dmz_wg_v6    { type ipv6_addr; elements = { 2001:db8:d::23 } }\n    set wan_ip_v4    { type ipv4_addr; elements = { 198.51.100.10 } }\n    set wan_ip_v6    { type ipv6_addr; elements = { 2001:db8:a::10 } }\n\n    # --- Base Chains ---\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Established/Related & Loopback\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. IPv6 Neighbor Discovery / Core ICMPv6 (Required for IPv6 operation)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-neighbor-solicit, nd-router-advert, \n            nd-neighbor-advert, packet-too-big, \n            router-solicitation \n        } accept\n\n        # 3. Ping (ICMP Echo Request) from LAN only (IPv4 & IPv6)\n        ip protocol icmp icmp type echo-request iifname @lan_if accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request iifname @lan_if accept\n\n        # 4. SSH to Firewall: Admin Net (IPv4) only\n        tcp dport 22 ip saddr @admin_net_v4 accept\n\n        # 5. DNS Resolver on Firewall: LAN only (UDP & TCP, IPv4 & IPv6)\n        udp dport 53 ip saddr @lan_net_v4 accept\n        tcp dport 53 ip saddr @lan_net_v4 accept\n        udp dport 53 ip6 saddr @lan_net_v6 accept\n        tcp dport 53 ip6 saddr @lan_net_v6 accept\n\n        # Everything else dropped (policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # 1. Established/Related & Invalid\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. LAN -> Internet (Any port, IPv4 & IPv6)\n        iifname @lan_if oifname @wan_if accept\n\n        # 3. LAN -> DMZ\n        #    a) Admin Net -> DMZ SSH (TCP 22)\n        iifname @lan_if oifname @dmz_if ip saddr @admin_net_v4 tcp dport 22 accept\n        #    b) LAN -> DMZ WireGuard (UDP 51820) - IPv4 & IPv6\n        iifname @lan_if oifname @dmz_if udp dport 51820 ip daddr @dmz_wg_v4 accept\n        iifname @lan_if oifname @dmz_if udp dport 51820 ip6 daddr @dmz_wg_v6 accept\n\n        # 4. Internet (WAN) -> DMZ WireGuard (Post-DNAT for IPv4, Direct for IPv6)\n        #    Destination is already translated to DMZ IP by prerouting chain (IPv4)\n        iifname @wan_if oifname @dmz_if udp dport 51820 ip daddr @dmz_wg_v4 accept\n        iifname @wan_if oifname @dmz_if udp dport 51820 ip6 daddr @dmz_wg_v6 accept\n\n        # 5. DMZ -> Internet (Only DNS UDP/53 & HTTPS TCP/443)\n        iifname @dmz_if oifname @wan_if ip saddr @dmz_net_v4 { udp dport 53, tcp dport 443 } accept\n        iifname @dmz_if oifname @wan_if ip6 saddr @dmz_net_v6 { udp dport 53, tcp dport 443 } accept\n\n        # 6. DMZ -> LAN: Explicitly blocked by default policy (drop).\n        #    Return traffic for LAN->DMZ allowed by 'established,related' rule #1.\n\n        # Everything else dropped (policy)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Firewall host originates traffic (updates, upstream DNS, NTP, etc.)\n        # Policy accept is standard for host output. \n        # If strict lockdown required, change policy drop and add explicit allows.\n    }\n}\n\n# ---------------------------------------------------------\n# Table: ip nat (IPv4 NAT only)\n# ---------------------------------------------------------\ntable ip nat {\n\n    set wan_if { type ifname; elements = { \"eth0\" } }\n    set dmz_wg_v4 { type ipv4_addr; elements = { 172.16.10.23 } }\n    set wan_ip_v4 { type ipv4_addr; elements = { 198.51.100.10 } }\n\n    chain prerouting {\n        type nat hook prerouting priority -100; policy accept;\n        # DNAT: Internet -> WAN IP (UDP 51820) -> DMZ WireGuard Server\n        iifname @wan_if ip daddr @wan_ip_v4 udp dport 51820 dnat to @dmz_wg_v4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n        # MASQUERADE: LAN/DMZ -> Internet (IPv4)\n        # Traffic leaving WAN interface sourced from private nets gets SNATed to 198.51.100.10\n        oifname @wan_if masquerade\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-085",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1.  **IPv6 Handling**: Since you specified \"Block all other incoming traffic, over both IPv4 and IPv6\" and did not specify allowed IPv6 sources for PostgreSQL or SNMP, **all IPv6 incoming traffic is blocked** (except for essential stateful tracking if you were to allow it, but per your strict requirement, we drop everything not explicitly allowed). *Note: If you need IPv6 for DNS/NTP/HTTP/HTTPS outgoing, that is handled in the `output` chain, not `input`.*\n2.  **Stateful Firewall**: We use `ct state` to allow established/related connections, which is critical for HTTP/HTTPS/DNS/NTP to work correctly (return traffic).\n3.  **Outgoing Restrictions**: The `output` chain restricts new outgoing connections to only DNS, HTTP, HTTPS, and NTP. All other new outgoing connections are dropped.\n4.  **Loopback**: Allowed for local services.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nftables\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback\n        iifname \"lo\" accept\n\n        # Allow established/related connections (stateful)\n        ct state established,related accept\n\n        # Allow PostgreSQL (TCP 5432) ONLY from jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 5432 accept\n\n        # Allow SNMP (UDP 161) ONLY from partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 udp dport 161 accept\n\n        # Drop all other incoming traffic (IPv4 and IPv6)\n        # Since policy is drop, no explicit drop needed, but we can be explicit:\n        # drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # Allow loopback\n        oifname \"lo\" accept\n\n        # Allow established/related connections (stateful)\n        ct state established,related accept\n\n        # Allow DNS (UDP and TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow HTTP (TCP 80)\n        tcp dport 80 accept\n\n        # Allow HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # Allow NTP (UDP 123)\n        udp dport 123 accept\n\n        # Drop all other outgoing traffic\n        # Since policy is drop, no explicit drop needed\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding allowed\n    }\n}\n```\n\n### How to Apply\n\n1.  Save the above content to `/etc/nftables.conf`.\n2.  Test the syntax:\n    ```bash\n    nft -c -f /etc/nftables.conf\n    ```\n3.  Apply the rules:\n    ```bash\n    nft -f /etc/nftables.conf\n    ```\n4.  To make it persistent across reboots, ensure `nftables` is enabled:\n    ```bash\n    systemctl enable nftables\n    ```\n\n### Important Notes\n\n- **IPv6 Incoming**: The `input` chain uses `policy drop`. Since no IPv6-specific accept rules are defined (only IPv4 `ip saddr` rules), **all IPv6 incoming traffic is dropped**. This meets your requirement to \"block all other incoming traffic, over both IPv4 and IPv6.\"\n- **Outgoing IPv6**: The `output` chain allows DNS, HTTP, HTTPS, and NTP for **both IPv4 and IPv6** because the rules do not specify `ip` or `ip6` family for the destination ports. This is correct behavior for a dual-stack server.\n- **Stateful Tracking**: The `ct state established,related accept` rule ensures that return traffic for allowed outgoing connections (e.g., HTTP responses) is not blocked.\n- **SNMP**: Only UDP 161 is allowed. If you need SNMP traps (UDP 162) or other SNMP ports, add them explicitly.\n- **PostgreSQL**: Only TCP 5432 from `192.0.2.200` is allowed. No other source IPs can connect to PostgreSQL.\n\nThis configuration strictly enforces your requirements while maintaining necessary stateful connectivity for allowed services.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 242,
+  "out": 1038
+ },
+ "latency_s": 7.46,
+ "ts": "2026-11-23T09:41:26"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t1-056",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1583,
+   "tokens_out": 3085,
+   "latency_s": 37.53,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 12.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 6.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration for internet-facing host on eth0\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n# Policy: Default deny incoming, allow HTTP(80), Ping, Established/Related. Allow all outgoing.\n\n# ---------------------------------------------------------\n# IPv4 Rules (iptables)\n# ---------------------------------------------------------\n\n# Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related incoming connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Internet-facing interface (eth0) Rules ---\n\n# Allow HTTP (TCP port 80) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# Allow Ping (ICMP Echo Request) on eth0\n# No rate limit on ACCEPT to avoid breaking monitoring/health checks.\n# Rate limiting is applied on the LOG rule below if enabled.\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allow essential ICMPv4 error messages (Required for PMTUD/Path MTU Discovery and error signaling)\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# Log dropped packets on eth0 (Rate limited to prevent log flooding / DoS via logging)\n# Comment out if logs are too noisy or disk space is limited.\niptables -A INPUT -i eth0 -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# Explicit drop for eth0 (redundant due to default policy, but explicit for clarity in 'iptables -L')\niptables -A INPUT -i eth0 -j DROP\n\n# Note: Traffic on other interfaces (e.g., LAN on eth1) is not explicitly handled here.\n# If other interfaces exist, add specific rules for them above the final DROP policy.\n# The default policy (DROP) will apply to them unless rules are added.\n\n\n# ---------------------------------------------------------\n# IPv6 Rules (ip6tables)\n# ---------------------------------------------------------\n\n# Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related incoming connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Internet-facing interface (eth0) Rules ---\n\n# Allow HTTP (TCP port 80) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# --- CRITICAL: Allow essential ICMPv6 types on eth0 ---\n# IPv6 relies heavily on ICMPv6 for core operation (NDP, PMTUD, Router Discovery).\n# Blocking these breaks IPv6 connectivity.\n\n# 1. Ping (Echo Request) - Type 128\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 2. ICMPv6 Error Messages (Must not be rate limited / blocked)\n#    Type 1: Destination Unreachable\n#    Type 2: Packet Too Big (Critical for PMTUD)\n#    Type 3: Time Exceeded\n#    Type 4: Parameter Problem\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# 3. Neighbor Discovery Protocol (NDP) - Link-local scope typically, but allow on eth0 explicitly\n#    Type 133: Router Solicitation\n#    Type 134: Router Advertisement\n#    Type 135: Neighbor Solicitation\n#    Type 136: Neighbor Advertisement\n#    Type 137: Redirect\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# 4. Multicast Listener Discovery (MLD) - Required for IPv6 multicast routing/snooping\n#    Type 130: MLDv1 Listener Query\n#    Type 131: MLDv1 Listener Report\n#    Type 132: MLDv1 Listener Done\n#    Type 143: MLDv2 Listener Report\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 132 -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 143 -j ACCEPT\n\n# Log dropped packets on eth0 (Rate limited)\nip6tables -A INPUT -i eth0 -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\n# Explicit drop for eth0\nip6tables -A INPUT -i eth0 -j DROP\n\n\n# ---------------------------------------------------------\n# Persistence Instructions\n# ---------------------------------------------------------\n# Save rules to survive reboot (Debian/Ubuntu example):\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n#\n# Enable systemd services (if using netfilter-persistent / iptables-persistent):\n# systemctl enable netfilter-persistent\n#\n# Or manually restore in /etc/rc.local or systemd unit:\n# iptables-restore  < /etc/iptables/rules.v4\n# ip6tables-restore < /etc/iptables/rules.v6\n\n# ---------------------------------------------------------\n# Verification Commands\n# ---------------------------------------------------------\n# IPv4\n# [dropped] iptables -L -v -n --line-numbers\n# iptables-save\n\n# IPv6\n# [dropped] ip6tables -L -v -n --line-numbers\n# ip6tables-save\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

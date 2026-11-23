@@ -1,0 +1,71 @@
+{
+ "intent": "t2-008",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1356,
+   "tokens_out": 2361,
+   "latency_s": 43.28,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1184,
+   "tokens_out": 6000,
+   "latency_s": 74.82,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets: Define allowed source networks for easy management\n    # ---------------------------------------------------------\n    set mysql_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set pgsql_allowed {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # ---------------------------------------------------------\n    # Input Chain: Traffic destined FOR the server\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # ICMPv4: Allow only error messages required for PMTUD/Path MTU (Fragmentation Needed)\n        # and general unreachables/time-exceeded. Block echo-request (ping).\n        ip protocol icmp icmp type { \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # ICMPv6: Allow Neighbor Discovery (essential for IPv6 link-layer operation),\n        # Router Discovery, and critical error messages (Packet Too Big, etc.).\n        # Block echo-request (ping).\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-neighbor-solicit, nd-neighbor-advert, \n            nd-router-solicit, nd-router-advert, \n            nd-redirect, \n            packet-too-big, \n            parameter-problem, \n            time-exceeded,\n            destination-unreachable\n        } accept\n\n        # 2. Service Rules (New Connections Only)\n        # Minecraft (TCP 25565) - Allow from Anywhere (v4 & v6)\n        tcp dport 25565 ct state new accept\n\n        # MySQL (TCP 3306) - Only from Partner Network (IPv4 Only)\n        ip saddr @mysql_allowed tcp dport 3306 ct state new accept\n\n        # PostgreSQL (TCP 5432) - Only from VPN Gateway (IPv4 Only)\n        ip saddr @pgsql_allowed tcp dport 5432 ct state new accept\n    }\n\n    # ---------------------------------------------------------\n    # Output Chain: Traffic FROM the server\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        oifname \"lo\" accept\n\n        # 2. Allowed Outbound Protocols (New Connections)\n        # DNS (UDP 53 & TCP 53)\n        udp dport 53 ct state new accept\n        tcp dport 53 ct state new accept\n\n        # HTTPS (TCP 443)\n        tcp dport 443 ct state new accept\n    }\n\n    # ---------------------------------------------------------\n    # Forward Chain: Traffic passing THROUGH the server\n    # (Not a router, so default DROP)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

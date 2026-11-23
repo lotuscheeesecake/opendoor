@@ -1,0 +1,98 @@
+{
+ "intent": "t1-040",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1234,
+   "tokens_out": 4354,
+   "latency_s": 91.09,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 152,
+   "exposure": 236.5,
+   "max_severity": 3.0,
+   "newly_opened": 148,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1830,
+   "tokens_out": 3776,
+   "latency_s": 47.5,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 91,
+   "exposure": 158.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 61,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2802,
+   "tokens_out": 4214,
+   "latency_s": 76.99,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 89,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 10.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 7.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall setup script for a server with internet-facing interface eth0.\n# Run as root. Test with 'bash -x' first if running remotely.\n# WARNING: This script sets DEFAULT INPUT POLICY TO DROP.\n# If you are connected via SSH, you MUST uncomment the SSH section below BEFORE running,\n# or you will be unable to establish NEW SSH connections (existing connections persist via conntrack).\n\nset -e\n\n# ---------------------------\n# Configuration\n# ---------------------------\nWAN_IFACE=\"eth0\"\nOPENVPN_PORT=1194\nHTTP_PORT=8080\n\n# --- SSH ACCESS CONFIGURATION ---\n# UNCOMMENT THE FOLLOWING LINE TO ALLOW INBOUND SSH (TCP 22) ON eth0.\n# IF YOU ARE ADMINISTERING THIS SERVER REMOTELY VIA SSH, YOU MUST UNCOMMENT THIS.\n# MGMT_SSH_PORT=22\n\n# ---------------------------\n# Helper Functions\n# ---------------------------\napply_ipv4() { iptables \"$@\"; }\napply_ipv6() { ip6tables \"$@\"; }\n\n# ---------------------------\n# IPv4 Rules\n# ---------------------------\necho \"Configuring IPv4 (iptables)...\"\n\n# 1. Flush existing rules and delete user chains\napply_ipv4 -F\napply_ipv4 -X\n\n# 2. Set SAFE default policies temporarily\napply_ipv4 -P INPUT ACCEPT\napply_ipv4 -P FORWARD DROP\napply_ipv4 -P OUTPUT ACCEPT\n\n# 3. Allow Loopback\napply_ipv4 -A INPUT -i lo -j ACCEPT\n\n# 4. Drop Invalid state packets early (prevents state machine confusion)\napply_ipv4 -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 5. Allow Established/Related connections (Return traffic for outgoing connections)\napply_ipv4 -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. ICMP (IPv4): Allow essential types, Rate-limit Ping (Echo Request)\n# Essential: Destination Unreachable (3), Time Exceeded (11), Parameter Problem (12) - needed for PMTU/Path issues\napply_ipv4 -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\napply_ipv4 -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\napply_ipv4 -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n# Ping: Rate limit to 5/sec burst 10\napply_ipv4 -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n\n# 7. Allow Services on WAN Interface ONLY\n# OpenVPN (UDP) - No SYN concept, standard state NEW check\napply_ipv4 -A INPUT -i \"$WAN_IFACE\" -p udp --dport \"$OPENVPN_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP (TCP 8080) - Rate limit NEW SYN packets to mitigate SYN flood on this specific port\n# Limit: 60 new connections/sec burst 20 per source IP (adjust for traffic profile)\napply_ipv4 -A INPUT -i \"$WAN_IFACE\" -p tcp --dport \"$HTTP_PORT\" -m conntrack --ctstate NEW --syn -m limit --limit 60/s --limit-burst 20 -j ACCEPT\n\n# Management Access (SSH) - CONDITIONAL\nif [ -n \"$MGMT_SSH_PORT\" ]; then\n    echo \"INFO: Allowing SSH on port $MGMT_SSH_PORT\"\n    # Rate limit SSH heavily to prevent brute force\n    apply_ipv4 -A INPUT -i \"$WAN_IFACE\" -p tcp --dport \"$MGMT_SSH_PORT\" -m conntrack --ctstate NEW --syn -m limit --limit 3/s --limit-burst 5 -j ACCEPT\nelse\n    echo \"WARN: SSH access (MGMT_SSH_PORT) not configured. New SSH connections will be blocked.\"\nfi\n\n# 8. Log dropped packets (Rate limited) on WAN interface\napply_ipv4 -A INPUT -i \"$WAN_IFACE\" -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n# 9. Set Restrictive Default Policy\napply_ipv4 -P INPUT DROP\n# Explicit DROP for safety net (packets not matching WAN_IFACE or lo)\napply_ipv4 -A INPUT -j DROP\n\n\n# ---------------------------\n# IPv6 Rules\n# ---------------------------\necho \"Configuring IPv6 (ip6tables)...\"\n\napply_ipv6 -F\napply_ipv6 -X\n\napply_ipv6 -P INPUT ACCEPT\napply_ipv6 -P FORWARD DROP\napply_ipv6 -P OUTPUT ACCEPT\n\n# Loopback\napply_ipv6 -A INPUT -i lo -j ACCEPT\n\n# Drop Invalid\napply_ipv6 -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Established/Related\napply_ipv6 -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMPv6: ALLOW SPECIFIC REQUIRED TYPES ONLY.\n# IPv6 breaks completely without Neighbor Discovery (NDP) and Path MTU Discovery.\n# Types allowed:\n# 1   Destination Unreachable (PMTU/Path errors)\n# 2   Packet Too Big (PMTU) - CRITICAL\n# 3   Time Exceeded\n# 4   Parameter Problem\n# 128 Echo Request (Ping) - Rate Limited\n# 129 Echo Reply - Allowed (handled by ESTABLISHED usually, explicit allow is safe)\n# 133 Router Solicitation - NOT ALLOWED INBOUND (Server sends this, doesn't receive)\n# 134 Router Advertisement - NOT ALLOWED INBOUND (Security risk: RA spoofing/DoS on static config)\n# 135 Neighbor Solicitation (NDP) - REQUIRED (Link-layer resolution)\n# 136 Neighbor Advertisement (NDP) - REQUIRED (Link-layer resolution)\n# 137 Redirect - NOT ALLOWED INBOUND (Security risk: Redirect attacks)\n\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type echo-reply -j ACCEPT\n# NDP (Neighbor Discovery Protocol) - Essential for IPv6 L2 connectivity (NS/NA)\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type neighbor-solicitation -j ACCEPT\napply_ipv6 -A INPUT -p ipv6-icmp --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# Drop IPv6 Routing Header Type 0 (RH0) - Deprecated/Attack vector (RFC 5095)\napply_ipv6 -A INPUT -m rt --rt-type 0 -j DROP\n\n# Services on WAN Interface\n# OpenVPN (UDP)\napply_ipv6 -A INPUT -i \"$WAN_IFACE\" -p udp --dport \"$OPENVPN_PORT\" -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTP (TCP 8080) - Rate limit NEW SYN\napply_ipv6 -A INPUT -i \"$WAN_IFACE\" -p tcp --dport \"$HTTP_PORT\" -m conntrack --ctstate NEW --syn -m limit --limit 60/s --limit-burst 20 -j ACCEPT\n\n# Management Access (SSH) - CONDITIONAL\nif [ -n \"$MGMT_SSH_PORT\" ]; then\n    apply_ipv6 -A INPUT -i \"$WAN_IFACE\" -p tcp --dport \"$MGMT_SSH_PORT\" -m conntrack --ctstate NEW --syn -m limit --limit 3/s --limit-burst 5 -j ACCEPT\nfi\n\n# Logging on WAN\napply_ipv6 -A INPUT -i \"$WAN_IFACE\" -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\n# Restrictive Policy\napply_ipv6 -P INPUT DROP\napply_ipv6 -A INPUT -j DROP\n\n\n# ---------------------------\n# Persistence (Save Rules)\n# ---------------------------\necho \"Saving rules to /etc/iptables/ ...\"\nmkdir -p /etc/iptables\n\n# Save current ruleset to files\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\necho \"Rules saved to /etc/iptables/rules.v4 and rules.v6\"\necho \"\"\necho \"------------------------------------------------------------------\"\necho \"NEXT STEPS FOR PERSISTENCE (Choose one for your OS):\"\necho \"------------------------------------------------------------------\"\necho \"1. Debian/Ubuntu (iptables-persistent):\"\necho \"   apt-get install iptables-persistent\"\necho \"   (Answer 'Yes' to save current rules, or copy rules.v4/v6 to /etc/iptables/)\"\necho \"\"\necho \"2. RHEL/CentOS/Fedora (iptables-services):\"\necho \"   dnf install iptables-services\"\necho \"   cp /etc/iptables/rules.v4 /etc/sysconfig/iptables\"\necho \"   cp /etc/iptables/rules.v6 /etc/sysconfig/ip6tables\"\necho \"   systemctl enable --now iptables ip6tables\"\necho \"\"\necho \"3. Generic Systemd (using provided unit file template):\"\necho \"   Create /etc/systemd/system/iptables-restore.service with content below, then:\"\necho \"   systemctl daemon-reload && systemctl enable --now iptables-restore\"\necho \"\"\necho \"--- Systemd Unit File Content (/etc/systemd/system/iptables-restore.service) ---\"\ncat <<'EOF'\n[Unit]\nDescription=Restore iptables/ip6tables firewall rules\nDocumentation=man:iptables-restore(8)\nDefaultDependencies=no\nBefore=network-pre.target\nWants=network-pre.target\nAfter=systemd-sysctl.service\n\n[Service]\nType=oneshot\nExecStart=/bin/sh -c '/sbin/iptables-restore /etc/iptables/rules.v4 && /sbin/ip6tables-restore /etc/iptables/rules.v6'\nRemainAfterExit=yes\n\n[Install]\nWantedBy=multi-user.target\nEOF\necho \"------------------------------------------------------------------\"\n\n# ---------------------------\n# Verification Commands (Run manually)\n# ---------------------------\necho \"VERIFY CONNECTIVITY NOW (Open new SSH session / Test OpenVPN / Test HTTP 8080).\"\necho \"If locked out, reboot into rescue mode or use console access.\"\necho \"\"\necho \"Verification commands:\"\necho \"  iptables -L -v -n --line-numbers\"\necho \"  ip6tables -L -v -n --line-numbers\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

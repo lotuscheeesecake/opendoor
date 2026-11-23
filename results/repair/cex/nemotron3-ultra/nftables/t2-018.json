@@ -1,0 +1,71 @@
+{
+ "intent": "t2-018",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1437,
+   "tokens_out": 2390,
+   "latency_s": 27.01,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 1083,
+   "tokens_out": 6000,
+   "latency_s": 85.7,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined for the server itself)\n    # Default Policy: DROP (Block all other incoming)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # Essential Infrastructure & State\n        iifname \"lo\" accept comment \"Allow loopback\"\n        ct state established,related accept comment \"Allow established/related connections\"\n        ct state invalid drop comment \"Drop invalid state packets\"\n\n        # IPv6 Neighbor Discovery Protocol (NDP) - REQUIRED for IPv6 link-layer operation\n        # Restricted to link-local source addresses (fe80::/10) on physical interfaces\n        iifname { \"eth0\", \"eth1\" } ip6 nexthdr icmpv6 icmpv6 type { \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert,\n            nd-router-solicit,\n            nd-redirect\n        } ip6 saddr fe80::/10 accept comment \"Allow IPv6 NDP (link-local)\"\n\n        # ---------------------------------------------------------\n        # Explicit Allow Rules (Requirements)\n        # ---------------------------------------------------------\n\n        # Prometheus Node Exporter (TCP 9100)\n        # Source: Office Public Range 203.0.113.0/28\n        # Interface: eth0 (Internet facing)\n        tcp dport 9100 ip saddr 203.0.113.0/28 iifname \"eth0\" accept comment \"Prometheus from Office Public Range\"\n\n        # RDP / Remote Desktop (TCP 3389)\n        # Source A: Backup Server 10.20.7.21 (Internal LAN)\n        # Interface: eth1 (Internal)\n        tcp dport 3389 ip saddr 10.20.7.21 iifname \"eth1\" accept comment \"RDP from Backup Server (LAN)\"\n\n        # Source B: Partner Network 192.0.2.0/25 (Internet)\n        # Interface: eth0 (Internet facing)\n        tcp dport 3389 ip saddr 192.0.2.0/25 iifname \"eth0\" accept comment \"RDP from Partner Network\"\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic routed through the server)\n    # Default Policy: DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic originating from the server)\n    # Default Policy: ACCEPT (Server may make any outgoing connections)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

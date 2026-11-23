@@ -1,0 +1,98 @@
+{
+ "intent": "t2-019",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1342,
+   "tokens_out": 4675,
+   "latency_s": 56.6,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 160,
+   "exposure": 265.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1304,
+   "tokens_out": 3085,
+   "latency_s": 53.82,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 160,
+   "exposure": 265.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 1323,
+   "tokens_out": 3842,
+   "latency_s": 45.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 160,
+   "exposure": 265.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 265.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 163,
+  "exposure": 266.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 265.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 163,
+  "exposure": 266.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. Drop invalid state packets early (cleanup)\n        ct state invalid drop\n\n        # 4. Allow ICMPv4 (Ping) from anywhere\n        ip protocol icmp icmp type echo-request accept\n\n        # 5. Allow ICMPv6 (Ping + Critical IPv6 Control Messages)\n        # IPv6 *requires* NDP (Router/Neighbor Solicitation/Advertisement)\n        # and Path MTU Discovery (Packet Too Big) to function correctly.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,           # Ping\n            destination-unreachable,# Path MTU / Port unreachable\n            packet-too-big,         # Path MTU Discovery (Critical)\n            time-exceeded,          # TTL exceeded\n            parameter-problem,      # Header errors\n            router-solicitation,    # NDP (RS)\n            router-advertisement,   # NDP (RA)\n            neighbor-solicitation,  # NDP (NS)\n            neighbor-advertisement  # NDP (NA)\n        } accept\n\n        # 6. Allow MySQL (TCP 3306) ONLY from Partner Network 192.0.2.0/25 (IPv4)\n        # Explicitly match 'ct state new' to ensure only new connections are authorized here.\n        # 'ip saddr' restricts this rule to IPv4 packets implicitly.\n        # 'tcp dport' restricts to TCP protocol and destination port 3306.\n        ip saddr 192.0.2.0/25 tcp dport 3306 ct state new accept\n\n        # 7. Explicit final drop (redundant with 'policy drop' but makes logic visible in 'nft list ruleset')\n        # log prefix \"nft_drop_in: \" limit rate 5/minute\n        drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic ROUTED THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules defined; server is not a router.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic ORIGINATING FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections.\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

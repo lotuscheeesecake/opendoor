@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-036",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our VPN gateway 203.0.113.17 and our admin network 10.20.5.0/24.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Policy**: The `input` chain policy is set to `drop` to block all other incoming traffic.\n2. **Loopback**: Explicitly allow `lo` to ensure local services work.\n3. **Established/Related**: Allow established and related connections to avoid breaking stateful traffic (e.g., DNS responses, SSH sessions).\n4. **SIP**: Allow UDP 5060 from anywhere.\n5. **RDP (3389)**: Allow TCP 3389 only from `203.0.113.17` and `10.20.5.0/24`.\n6. **Outgoing**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow SIP (UDP 5060) from anywhere\n        udp dport 5060 accept\n\n        # Allow RDP (TCP 3389) only from VPN gateway and admin network\n        tcp dport 3389 ip saddr { 203.0.113.17, 10.20.5.0/24 } accept\n\n        # Drop all other incoming traffic (handled by policy drop)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf`.\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6**: The rules above use `ip saddr` for the RDP restriction. If you also need to restrict IPv6 sources for RDP, you would need to add a separate rule using `ip6 saddr`. Since your admin network and VPN gateway are specified as IPv4 addresses, and no IPv6 sources were mentioned for RDP, the current rule only matches IPv4 packets. If you want to block IPv6 RDP attempts from non-allowed sources, the default `drop` policy handles that.\n- **SIP**: The rule `udp dport 5060 accept` applies to both IPv4 and IPv6 since it\u2019s in the `inet` family.\n- **Forwarding**: The `forward` chain is set to `drop` by default, which is appropriate for a server that is not acting as a router.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 271,
+  "out": 680
+ },
+ "latency_s": 1.6,
+ "ts": "2026-11-23T03:25:46"
+}

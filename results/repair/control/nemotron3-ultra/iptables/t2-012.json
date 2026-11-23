@@ -1,0 +1,53 @@
+{
+ "intent": "t2-012",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1634,
+   "tokens_out": 3801,
+   "latency_s": 64.53,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & delete user chains ---\niptables -F\niptables -X\n\n# --- Set Default Policies (Safe order: Allow established first) ---\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related connections (CRITICAL: Do this before setting INPUT policy to DROP)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMP (IPv4) - Allow essential types, rate-limit Echo Request (Ping)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type fragmentation-needed -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n\n# --- SERVICE RULES (Allow Specific Sources) ---\n\n# 4. Elasticsearch (TCP 9200) <- VPN Gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 9200 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Redis (TCP 6379) <- Jump Host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Redis (TCP 6379) <- Partner Network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- DEFAULT POLICIES (Apply DROP last) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Optional: Log dropped packets (Rate limited) ---\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# --- Flush existing rules & delete user chains ---\nip6tables -F\nip6tables -X\n\n# --- Set Default Policies (Safe order) ---\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 (MANDATORY for IPv6 operation: NDP, Path MTU, Router Ads)\n# Allow all ICMPv6 types (RFC 4890 recommends allowing essentially all, but we can be specific)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-reply -j ACCEPT\n# Neighbor Discovery Protocol (NDP) - Required for IPv6 connectivity (replaces ARP)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\n\n# --- NO SERVICE RULES FOR TCP 9200 or 6379 ON IPv6 ---\n\n# --- DEFAULT POLICIES ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Optional: Log dropped packets ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Then create a systemd service or use networkd-dispatcher/if-up.d to run iptables-restore < /etc/iptables/rules.v4 on boot.\n\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

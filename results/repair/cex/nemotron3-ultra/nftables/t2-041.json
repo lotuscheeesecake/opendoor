@@ -1,0 +1,80 @@
+{
+ "intent": "t2-041",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1442,
+   "tokens_out": 1687,
+   "latency_s": 15.12,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 1213,
+   "tokens_out": 4802,
+   "latency_s": 76.7,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 2
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    set office_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set allowed_out_tcp {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    set allowed_out_udp {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n\n    # --- INPUT CHAIN ---\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # IPv6 Neighbor Discovery Protocol (NDP) - REQUIRED for IPv6 connectivity\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            nd-redirect\n        } accept\n\n        # ICMPv4 Essentials (Error reporting only, NO echo-request/ping)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # ICMPv6 Essentials (Error reporting & PMTUD, NO echo-request/ping)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 2. Authorized Services (Restricted to Office IPv4 Range)\n        tcp dport 22  ip saddr @office_v4 accept               # SSH\n        tcp dport 9200 ip saddr @office_v4 accept              # Elasticsearch\n\n        # 3. Implicit Drop via policy drop\n    }\n\n    # --- FORWARD CHAIN ---\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding required for a standalone server.\n    }\n\n    # --- OUTPUT CHAIN ---\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        oifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Replies to allowed outbound / established flows\n        ct state invalid drop\n\n        # ICMP/ICMPv6 Outbound\n        # IPv4: Ping, Error reporting\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Ping, Error reporting, PMTUD, AND NDP (Router/Neighbor Solicitation/Advertisement)\n        # NDP types are required for the host to resolve gateway MAC addresses and maintain connectivity.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 2. Allowed Outbound Connections (New connections only)\n        # Use meta l4proto to match both IPv4 and IPv6 transport headers in 'inet' table\n        meta l4proto udp ct state new udp dport @allowed_out_udp accept   # DNS (UDP 53)\n        meta l4proto tcp ct state new tcp dport @allowed_out_tcp accept   # HTTPS (TCP 443)\n\n        # 3. Implicit Drop via policy drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

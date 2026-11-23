@@ -1,0 +1,53 @@
+{
+ "intent": "t1-052",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 930,
+   "tokens_out": 6000,
+   "latency_s": 124.16,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6 dual-stack)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    \n    # --- INPUT CHAIN ---\n    # Default policy: DROP (Block all other incoming traffic)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful firewall core)\n        #    Allows return traffic for outgoing connections initiated by the server.\n        ct state established,related accept\n\n        # 3. Allow ICMP / ICMPv6 (Ping + essential control messages)\n        #    'icmp type echo-request' covers IPv4 ping.\n        #    'icmpv6 type { echo-request, nd-neighbor-solicit, nd-router-advert, packet-too-big }' \n        #    covers IPv6 ping + NDP (required for IPv6 connectivity) + PMTUD.\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, nd-neighbor-solicit, nd-router-advert, packet-too-big } accept\n\n        # 4. Allow SSH (TCP 22) from anywhere\n        tcp dport 22 accept\n\n        # 5. Log dropped packets (Optional but highly recommended for debugging)\n        #    Rate limited to 5 logs/sec to prevent log flooding.\n        limit rate 5/second log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # --- FORWARD CHAIN ---\n    # Default policy: DROP (This server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # --- OUTPUT CHAIN ---\n    # Default policy: ACCEPT (The server may make any outgoing connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n\n    nft -c /etc/nftables.conf\n\n\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

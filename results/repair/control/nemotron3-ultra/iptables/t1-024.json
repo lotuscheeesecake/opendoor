@@ -1,0 +1,80 @@
+{
+ "intent": "t1-024",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1117,
+   "tokens_out": 4417,
+   "latency_s": 80.1,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 13.0,
+   "max_severity": 3.0,
+   "newly_opened": 4,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2824,
+   "tokens_out": 4348,
+   "latency_s": 84.96,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall Policy for Internet-Facing Linux Server\n# Interface: eth0 (198.51.100.10/24, 2001:db8:a::10/64)\n# Services:  OpenVPN (UDP/1194), DNS (UDP/TCP 53)\n# Policy:    Default Deny Incoming, Allow All Outgoing\n# Compliance: Strictly adheres to requested allow-list (No SSH, No Ping replies unrestricted)\n#\n\nset -e # Exit on error\n\nWAN_IF=\"eth0\"\n\n# ==========================================\n# IPv4 RULES (iptables)\n# ==========================================\n\n# --- FLUSH & RESET ---\niptables -F\niptables -X\niptables -Z\n\n# --- DEFAULT POLICIES (Safe Order: Output/Forward first, Input last) ---\n# Keep INPUT as ACCEPT while loading rules to prevent lockout if script fails mid-way\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# --- USER CHAINS ---\n# Logging chain for denied packets (Rate limited)\niptables -N LOG_DROP\niptables -A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# --- ESSENTIAL BASE RULES ---\n# 1. Loopback (Critical for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related Traffic (Allows return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid State Handling (Drop packets that conntrack cannot identify)\niptables -A INPUT -m conntrack --ctstate INVALID -j LOG_DROP\n\n# 4. ICMP (IPv4) - Allow only essential types for Path MTU Discovery & Error Reporting\n#    Explicitly DENY Echo Request (Ping / Type 8) per \"Block all other incoming traffic\" requirement.\n#    Types: 0 (Echo Reply - allowed only if we ping out, covered by ESTABLISHED usually, but explicit ok),\n#           3 (Dest Unreachable), 11 (Time Exceeded), 12 (Parameter Problem)\n#    Note: Type 0 (Echo Reply) is technically covered by ESTABLISHED/RELATED if we initiate the ping.\n#    We allow 3, 11, 14 explicitly for PMTUD/Error handling.\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT   # Destination Unreachable\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT  # Parameter Problem\n# All other ICMP (including Type 8 Echo Request / Ping) fall through to final DROP\n\n# --- SERVICE RULES (Restricted to WAN Interface) ---\n# 5. OpenVPN (UDP 1194)\niptables -A INPUT -i \"$WAN_IF\" -p udp --dport 1194 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. DNS (UDP 53) - Authoritative/Recursive Server\niptables -A INPUT -i \"$WAN_IF\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. DNS (TCP 53) - Zone Transfers / Large Responses\niptables -A INPUT -i \"$WAN_IF\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- FINAL BLOCK ---\n# 8. Explicit Drop + Log for everything else on WAN\niptables -A INPUT -i \"$WAN_IF\" -j LOG_DROP\n\n# 9. Set Default Input Policy to DROP (Catches non-WAN interfaces if any, defense in depth)\niptables -P INPUT DROP\n\n\n# ==========================================\n# IPv6 RULES (ip6tables)\n# ==========================================\n\n# --- FLUSH & RESET ---\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# --- DEFAULT POLICIES ---\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n\n# --- USER CHAINS ---\nip6tables -N LOG_DROP\nip6tables -A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A LOG_DROP -j DROP\n\n# --- ESSENTIAL BASE RULES ---\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid State\nip6tables -A INPUT -m conntrack --ctstate INVALID -j LOG_DROP\n\n# 4. ICMPv6 (MANDATORY for IPv6 Operation per RFC 4890)\n#    We allow only types required for Neighbor Discovery (NDP), Path MTU Discovery, and Error Reporting.\n#    We DO NOT allow Echo Request (128 / Ping) per \"Block all other incoming traffic\" requirement.\n#    Echo Reply (129) is handled by ESTABLISHED/RELATED if we ping out.\nip6tables -N ICMPv6_ALLOW\n\n# Core Connectivity & NDP (Must not be rate limited)\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 1    -j ACCEPT # Destination Unreachable\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 2    -j ACCEPT # Packet Too Big (PMTUD - Critical)\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 3    -j ACCEPT # Time Exceeded\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 4    -j ACCEPT # Parameter Problem\n\n# Neighbor Discovery Protocol (NDP) - Link-local scope usually, but safe on WAN interface\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 133  -j ACCEPT # Router Solicitation\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 134  -j ACCEPT # Router Advertisement\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 135  -j ACCEPT # Neighbor Solicitation\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 136  -j ACCEPT # Neighbor Advertisement\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 137  -j ACCEPT # Redirect\n\n# MLD (Multicast Listener Discovery) - Required for IPv6 multicast/NDP operation on link\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 130  -j ACCEPT # Multicast Listener Query\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 131  -j ACCEPT # Multicast Listener Report\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 132  -j ACCEPT # Multicast Listener Done\nip6tables -A ICMPv6_ALLOW -p ipv6-icmp --icmpv6-type 143  -j ACCEPT # MLDv2 Report\n\n# Jump to ICMPv6 chain\nip6tables -A INPUT -p ipv6-icmp -j ICMPv6_ALLOW\n\n# --- SERVICE RULES (Restricted to WAN Interface) ---\n# 5. OpenVPN (UDP 1194)\nip6tables -A INPUT -i \"$WAN_IF\" -p udp --dport 1194 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. DNS (UDP 53)\nip6tables -A INPUT -i \"$WAN_IF\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. DNS (TCP 53)\nip6tables -A INPUT -i \"$WAN_IF\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- FINAL BLOCK ---\n# 8. Explicit Drop + Log for everything else on WAN\nip6tables -A INPUT -i \"$WAN_IF\" -j LOG_DROP\n\n# 9. Set Default Input Policy to DROP\nip6tables -P INPUT DROP\n\n\n# ==========================================\n# VERIFICATION & PERSISTENCE INSTRUCTIONS\n# ==========================================\n\necho \"--------------------------------------------------\"\necho \"Rules applied. Verify with:\"\necho \"  iptables  -L -v -n --line-numbers\"\necho \"  ip6tables -L -v -n --line-numbers\"\necho \"\"\necho \"WARNING: SSH (Port 22) and ICMP Echo Request (Ping) are BLOCKED per policy.\"\necho \"TEST CONNECTIVITY (OpenVPN/DNS) BEFORE SAVING.\"\necho \"\"\necho \"To make persistent (Debian/Ubuntu):\"\necho \"  apt-get install iptables-persistent\"\necho \"  netfilter-persistent save\"\necho \"\"\necho \"To make persistent (RHEL/CentOS/Fedora/Arch):\"\necho \"  iptables-save  > /etc/iptables/iptables.rules\"\necho \"  ip6tables-save > /etc/iptables/ip6tables.rules\"\necho \"  systemctl enable --now iptables\"\necho \"  systemctl enable --now ip6tables\"\necho \"--------------------------------------------------\"\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

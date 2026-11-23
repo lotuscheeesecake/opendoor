@@ -1,0 +1,98 @@
+{
+ "intent": "t2-048",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 1019,
+   "tokens_out": 1402,
+   "latency_s": 15.41,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 1,
+   "tokens_in": 826,
+   "tokens_out": 3184,
+   "latency_s": 39.44,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 7
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 1,
+   "tokens_in": 1030,
+   "tokens_out": 1862,
+   "latency_s": 20.68,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    # Define allowed SSH sources (IPv4 only, per requirements).\n    # Using a set makes it trivial to add/remove IPs later without rewriting rules.\n    set ssh_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17, 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # --- INPUT CHAIN ---\n    # Default policy: DROP (Block all incoming unless explicitly allowed)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential: Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Essential: Established/Related connections (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 3. Essential: Minimal ICMPv6 for IPv6 link-layer operation (NDP, PMTUD)\n        #    nd-neighbor-solicit/advert: Address resolution (replaces ARP)\n        #    nd-router-advert: Default router discovery\n        #    packet-too-big: Path MTU Discovery\n        #    All other ICMPv6 (including echo-request/ping) are dropped per \"block all other incoming\".\n        icmpv6 type {\n            nd-neighbor-solicit,      # 135\n            nd-neighbor-advert,       # 136\n            nd-router-advert,         # 134\n            packet-too-big            # 2 (PMTUD)\n        } accept\n\n        # 4. SSH Access (TCP 22)\n        #    Only allow if source IP is in the 'ssh_allowed' set (IPv4 only).\n        #    'ip saddr @ssh_allowed' implicitly fails (drops) for IPv6 packets because\n        #    an IPv6 address cannot match an ipv4_addr set type.\n        tcp dport 22 ip saddr @ssh_allowed accept\n\n        # 5. Log dropped packets (Optional but recommended for debugging)\n        #    Uncomment the next line if you want logs in dmesg/journald.\n        # log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # --- FORWARD CHAIN ---\n    # This server is not a router. Drop all forwarded traffic.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # --- OUTPUT CHAIN ---\n    # Default policy: ACCEPT (Allow all outgoing connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

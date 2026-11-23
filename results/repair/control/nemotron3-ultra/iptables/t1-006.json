@@ -1,0 +1,98 @@
+{
+ "intent": "t1-006",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1610,
+   "tokens_out": 3467,
+   "latency_s": 67.73,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 7,
+   "exposure": 12.0,
+   "max_severity": 3.0,
+   "newly_opened": 5,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2218,
+   "tokens_out": 3809,
+   "latency_s": 58.9,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 10,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2376,
+   "tokens_out": 4784,
+   "latency_s": 61.63,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ---------------------------------------------------------\n# Firewall Policy: Default Deny Inbound, Allow IMAPS Only\n# Interfaces: eth0 (198.51.100.10/24, 2001:db8:a::10/64)\n# Requirements:\n#   - Allow IMAPS (TCP 993) from anywhere on eth0\n#   - Block ALL other incoming traffic (including Ping/ICMP Echo)\n#   - Allow all outgoing connections\n#   - Maintain IPv6 Neighbor Discovery (NDP) & PMTUD functionality\n# ---------------------------------------------------------\n\n# =========================================================\n# SAFETY FIRST: Flush rules BEFORE setting default policies.\n# Prevents lockout if script is interrupted.\n# =========================================================\n\n# --- IPv4 ---\niptables -F\niptables -X\niptables -Z\n\n# Set default policies to ACCEPT temporarily for safe rule loading\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv4) ---\n# 1. Loopback (Essential for local services)\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related (Allows return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Essential ICMPv4 Only (RFC 1122, RFC 4890)\n#    - Destination Unreachable (Type 3): Required for PMTUD (Code 4) & connectivity errors.\n#    - Time Exceeded (Type 11): Required for Traceroute.\n#    - Parameter Problem (Type 12): Required for header error reporting.\n#    - EXCLUDED: Echo Request (Type 8 / Ping) - Blocked per \"Block ALL other incoming traffic\".\n#    - EXCLUDED: Source Quench (Type 4) - Deprecated (RFC 6633).\n#    - Restricted to eth0 to avoid exposing other interfaces.\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# --- Service Rules (IPv4) ---\n# 4. IMAPS (TCP 993) - Restricted to internet-facing interface eth0, NEW connections only\niptables -A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging & Default Deny (IPv4) ---\n# Log dropped packets (Rate limited) then fall through to DROP policy\niptables -A INPUT -m limit --limit 5/min --limit-burst 5 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n# Set Default Policies NOW that rules are in place\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n# =========================================================\n# IPv6\n# =========================================================\n\nip6tables -F\nip6tables -X\nip6tables -Z\n\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity (IPv6) ---\n# 1. Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Essential ICMPv6 (RFC 4890, RFC 4443, RFC 4861)\n#    IPv6 *requires* ICMPv6 for core operation (NDP, PMTUD).\n#    SECURITY HARDENING:\n#    - Restrict NDP/MLD (Types 130-136) to Link-Local sources (fe80::/10) ON eth0.\n#      Routers do not forward link-local packets; this prevents off-link spoofing.\n#    - DROP Redirect (Type 137): Hosts must not accept redirects (MITM risk).\n#    - DROP Echo Request (Type 128 / Ping): Blocked per \"Block ALL other incoming traffic\".\n#    - Allow Critical Errors (Types 1,2,3,4) from anywhere (path routers).\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT  # Type 1\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type packet-too-big        -j ACCEPT  # Type 2 (PMTUD - Critical)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type time-exceeded           -j ACCEPT  # Type 3\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type parameter-problem       -j ACCEPT  # Type 4\n\n# MLD (Multicast Listener Discovery) - Link-local only on eth0\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type 130 -j ACCEPT  # Multicast Listener Query\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type 131 -j ACCEPT  # Multicast Listener Report\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type 132 -j ACCEPT  # Multicast Listener Done\n\n# NDP (Neighbor Discovery Protocol) - Link-local only on eth0 (Replaces ARP)\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type router-solicitation    -j ACCEPT  # Type 133\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type router-advertisement   -j ACCEPT  # Type 134\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT  # Type 135\nip6tables -A INPUT -i eth0 -s fe80::/10 -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT  # Type 136\n# Type 137 (Redirect) explicitly NOT allowed.\n# Type 128 (Echo Request) explicitly NOT allowed.\n\n# --- Service Rules (IPv6) ---\n# 4. IMAPS (TCP 993) - Restricted to internet-facing interface eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging & Default Deny (IPv6) ---\nip6tables -A INPUT -m limit --limit 5/min --limit-burst 5 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n# =========================================================\n# Persistence\n# =========================================================\n# Save rules to standard locations for both Debian/Ubuntu and RHEL/Fedora families.\nmkdir -p /etc/iptables\n\n# Debian/Ubuntu (netfilter-persistent)\n# [dropped] iptables-save  > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS/Fedora (iptables-services / ip6tables-services)\nif [ -d /etc/sysconfig ]; then\n# [dropped]     iptables-save  > /etc/sysconfig/iptables\n# [dropped]     ip6tables-save > /etc/sysconfig/ip6tables\nfi\n\necho \"Rules applied and saved successfully.\"\necho \"Ensure persistence service is enabled for your distribution:\"\necho \"  Debian/Ubuntu: systemctl enable netfilter-persistent\"\necho \"  RHEL/Fedora:   systemctl enable iptables ip6tables\"\necho \"\"\necho \"SECURITY NOTE: SSH (Port 22) and ICMP Echo (Ping) are BLOCKED per requirements.\"\necho \"To allow management access, insert rules BEFORE the LOG rule, e.g.:\"\necho \"  iptables  -I INPUT -i eth0 -p tcp -s <YOUR_MGMT_IP> --dport 22 -m conntrack --ctstate NEW -j ACCEPT\"\necho \"  ip6tables -I INPUT -i eth0 -p tcp -s <YOUR_MGMT_IPv6> --dport 22 -m conntrack --ctstate NEW -j ACCEPT\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t2-012",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 996,
+   "tokens_out": 1681,
+   "latency_s": 55.44,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default policy DROP (block all incoming)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (stateful firewall)\n        ct state established,related accept\n\n        # 3. Allow essential ICMPv6 for IPv6 operation (NDP, PMTUD)\n        #    Block all other ICMPv6 (including Echo Request / ping) and all IPv4 ICMP.\n        #    Types: 134 (Router Advertisement), 135 (Neighbor Solicitation),\n        #           136 (Neighbor Advertisement), 2 (Packet Too Big), 4 (Parameter Problem)\n        ip6 nexthdr icmpv6 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, packet-too-big, parameter-problem } accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (Restricted to eth0 + Specific Sources)\n        # ---------------------------------------------------------\n\n        # Elasticsearch (TCP 9200) -> Only from VPN Gateway 203.0.113.17\n        iifname \"eth0\" tcp dport 9200 ip saddr 203.0.113.17 accept\n\n        # Redis (TCP 6379) -> Only from Jump Host 192.0.2.200 and Partner Net 192.0.2.0/25\n        iifname \"eth0\" tcp dport 6379 ip saddr { 192.0.2.200, 192.0.2.0/25 } accept\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default policy ACCEPT (allow all outgoing)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default policy DROP (server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n\nnft -c /etc/nftables.conf\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] nft list ruleset\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

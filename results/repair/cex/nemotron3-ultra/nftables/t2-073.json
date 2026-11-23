@@ -1,0 +1,89 @@
+{
+ "intent": "t2-073",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2075,
+   "tokens_out": 3769,
+   "latency_s": 61.94,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 414,
+   "exposure": 538.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 2035,
+   "tokens_out": 5360,
+   "latency_s": 83.08,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 489,
+   "exposure": 619.0,
+   "max_severity": 3.0,
+   "newly_opened": 230,
+   "closed": 155,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 8,
+   "tokens_in": 2154,
+   "tokens_out": 6000,
+   "latency_s": 78.1,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 414,
+  "exposure": 538.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 425,
+  "exposure": 543.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 489,
+  "exposure": 619.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 500,
+  "exposure": 624.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    # Allowed outbound destination ports (TCP)\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS(TCP), HTTP, HTTPS\n    }\n\n    # Allowed outbound destination ports (UDP)\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53, 123 }      # DNS(UDP), NTP\n    }\n\n    # Office LAN (Internal) - IPv4\n    set office_lan_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    # Office LAN (Internal) - IPv6\n    set office_lan_v6 {\n        type ipv6_addr\n        elements = { fd00:20::/64 }\n    }\n\n    # Admin Network (Subset of Office) - IPv4\n    set admin_net_v4 {\n        type ipv4_addr\n        elements = { 10.20.5.0/24 }\n    }\n\n    # Admin Network (Subset of Office) - IPv6\n    # Assuming standard ULA delegation for the /24 subnet equivalent within the /64\n    set admin_net_v6 {\n        type ipv6_addr\n        elements = { fd00:20:5::/64 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined TO the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Essential for connectivity, PMTUD, NDP)\n        #    Rate limit ping replies to prevent flooding\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } limit rate 5/second accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } limit rate 5/second accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (Internal Interface eth1 ONLY)\n        # ---------------------------------------------------------\n\n        # Elasticsearch (TCP 9200) -> Only from Office LAN (10.20.0.0/16, fd00:20::/64)\n        # Explicitly bind to eth1 to prevent exposure on eth0 (internet)\n        iifname \"eth1\" tcp dport 9200 ip saddr @office_lan_v4 accept\n        iifname \"eth1\" tcp dport 9200 ip6 saddr @office_lan_v6 accept\n\n        # NFS (TCP 2049) -> Only from Admin Network (10.20.5.0/24, fd00:20:5::/64)\n        # Explicitly bind to eth1\n        iifname \"eth1\" tcp dport 2049 ip saddr @admin_net_v4 accept\n        iifname \"eth1\" tcp dport 2049 ip6 saddr @admin_net_v6 accept\n\n        # ---------------------------------------------------------\n        # EXPLICIT DROP FOR INTERNET-FACING INTERFACE (eth0) SERVICES\n        # Redundant with 'policy drop' but ensures logging/counting if enabled\n        # and guarantees no implicit accepts via other mechanisms.\n        # ---------------------------------------------------------\n        # iifname \"eth0\" tcp dport { 9200, 2049, 22, 23, 445 } drop\n        # (Not strictly necessary due to policy drop, but kept commented for reference)\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow Loopback\n        oifname \"lo\" accept\n\n        # 2. Drop invalid state packets\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 Outbound\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept\n\n        # ---------------------------------------------------------\n        # ALLOWED OUTBOUND DESTINATIONS (Stateless NEW connections)\n        # ---------------------------------------------------------\n\n        # DNS (UDP 53), NTP (UDP 123)\n        udp dport @allowed_udp_out ct state new accept\n\n        # DNS (TCP 53), HTTP (TCP 80), HTTPS (TCP 443)\n        tcp dport @allowed_tcp_out ct state new accept\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Transit traffic - Drop by default)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state invalid drop\n        # No forwarding rules defined; server is not a router.\n    }\n}\nEOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

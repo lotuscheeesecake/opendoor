@@ -1,0 +1,80 @@
+{
+ "intent": "t1-051",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 958,
+   "tokens_out": 4128,
+   "latency_s": 71.68,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 3,
+   "exposure": 6.5,
+   "max_severity": 3.0,
+   "newly_opened": 2,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2109,
+   "tokens_out": 3248,
+   "latency_s": 45.5,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 0,
+   "fixed": 9
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 2,
+  "exposure": 6.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 1,
+  "exposure": 3.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration script for Linux server\n# Interface: eth0 (Internet-facing)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n# Policy: Allow MQTT/TLS (8883) IN, Block ALL other IN, Allow ALL OUT.\n\nset -e\n\n### IPv4 Rules ###\necho \"Configuring IPv4 (iptables)...\"\n\n# 1. Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# 2. Create baseline chains (Policy ACCEPT temporarily to prevent lockout during script execution)\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback traffic (Critical for local services)\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow Established/Related traffic (Return traffic for outgoing connections)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Drop Invalid packets early (Cleanup/State consistency)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 6. Allow Essential ICMPv4 (Path MTU Discovery, Error reporting)\n# Restricted to internet-facing interface (eth0)\n# Type 3: Destination Unreachable (incl. Fragmentation Needed/Code 4 for PMTUD)\n# Type 11: Time Exceeded\n# Type 12: Parameter Problem\n# NOTE: Echo Request (Type 8 / Ping) is deliberately BLOCKED per \"Block all other incoming traffic\".\niptables -A INPUT -i eth0 -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type 12 -j ACCEPT\n\n# 7. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\niptables -A INPUT -i eth0 -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Set Default Policies (Deny In/Forward, Allow Out)\n# Applied AFTER rules are loaded to avoid race conditions/lockout.\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n### IPv6 Rules ###\necho \"Configuring IPv6 (ip6tables)...\"\n\n# 1. Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# 2. Create baseline chains (Policy ACCEPT temporarily)\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback traffic\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow Established/Related traffic\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Drop Invalid packets\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 6. Allow Essential ICMPv6 (MANDATORY for IPv6 operation)\n# IPv6 breaks completely without Neighbor Discovery (NDP) and Router Discovery.\n# Restricted to internet-facing interface (eth0).\n# Type 1: Destination Unreachable\n# Type 2: Packet Too Big (PMTUD) - CRITICAL\n# Type 3: Time Exceeded\n# Type 4: Parameter Problem\n# Type 133: Router Solicitation\n# Type 134: Router Advertisement\n# Type 135: Neighbor Solicitation (NDP) - CRITICAL\n# Type 136: Neighbor Advertisement (NDP) - CRITICAL\n# NOTE: Echo Request (128), Echo Reply (129), MLD (143) are BLOCKED per \"Block all other incoming traffic\".\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 1    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 2    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 3    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 4    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 133  -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 134  -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 135  -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 136  -j ACCEPT\n\n# 7. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Set Default Policies (Deny In/Forward, Allow Out)\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n### Verification ###\necho \"--------------------------------------------------\"\necho \"IPv4 Rules:\"\n# [dropped] iptables -nvL --line-numbers\necho \"--------------------------------------------------\"\necho \"IPv6 Rules:\"\n# [dropped] ip6tables -nvL --line-numbers\necho \"--------------------------------------------------\"\necho \"Firewall rules applied successfully.\"\necho \"To make persistent:\"\necho \"  Debian/Ubuntu: apt-get install iptables-persistent && netfilter-persistent save\"\necho \"  RHEL/Fedora:   dnf install iptables-services && systemctl enable --now iptables ip6tables && service iptables save && service ip6tables save\"\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

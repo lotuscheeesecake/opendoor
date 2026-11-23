@@ -1,0 +1,98 @@
+{
+ "intent": "t2-025",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2130,
+   "tokens_out": 4304,
+   "latency_s": 46.66,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 508,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 6,
+   "tokens_in": 1779,
+   "tokens_out": 1755,
+   "latency_s": 23.77,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 8,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 8,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1219,
+   "tokens_out": 5583,
+   "latency_s": 103.01,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 426,
+   "exposure": 532.5,
+   "max_severity": 3.0,
+   "newly_opened": 426,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 8
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 514,
+  "exposure": 624.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 514,
+  "exposure": 625.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 426,
+  "exposure": 532.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 439,
+  "exposure": 548.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for Outbound Ports (Cleaner management)\n    # ---------------------------------------------------------\n    set tcp_out_allowed {\n        type inet_service; flags interval;\n        elements = { 53, 80, 443 }\n    }\n\n    set udp_out_allowed {\n        type inet_service; flags interval;\n        elements = { 53, 123 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback\n        iifname \"lo\" accept\n\n        # 2. Established/Related (Stateful core)\n        ct state established,related accept\n\n        # 3. Essential ICMPv6 (NDP, PMTUD, Errors) - REQUIRED for IPv6 connectivity\n        icmpv6 type {\n            nd-neighbor-solicit, nd-neighbor-advert,\n            nd-router-advert, nd-router-solicit,\n            packet-too-big, time-exceeded, param-problem,\n            echo-request\n        } accept\n\n        # 4. Essential ICMPv4 (PMTUD, Errors)\n        icmp type {\n            destination-unreachable, time-exceeded,\n            parameter-problem, echo-request\n        } accept\n\n        # 5. SMTP (TCP 25) - Allow from ANYWHERE (Internet + LAN, IPv4 + IPv6)\n        tcp dport 25 ct state new accept\n\n        # 6. MongoDB (TCP 27017) - ONLY from Office LAN IPv4 (10.20.0.0/16)\n        # Requirement specifies office LAN 10.20.0.0/16. IPv6 (fd00:20::/64) not authorized.\n        iifname \"eth1\" tcp dport 27017 ip saddr 10.20.0.0/16 ct state new accept\n\n        # 7. PostgreSQL (TCP 5432) - ONLY from Monitoring Server (10.20.9.4)\n        iifname \"eth1\" tcp dport 5432 ip saddr 10.20.9.4 ct state new accept\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. No forward rules.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback\n        oifname \"lo\" accept\n\n        # 2. Established/Related (Replies to allowed inbound + outbound)\n        ct state established,related accept\n\n        # 3. Essential ICMPv6 (NDP, PMTUD, Errors) - REQUIRED for IPv6 connectivity\n        icmpv6 type {\n            nd-neighbor-solicit, nd-neighbor-advert,\n            nd-router-advert, nd-router-solicit,\n            packet-too-big, time-exceeded, param-problem,\n            echo-request\n        } accept\n\n        # 4. Essential ICMPv4 (PMTUD, Errors)\n        icmp type {\n            destination-unreachable, time-exceeded,\n            parameter-problem, echo-request\n        } accept\n\n        # 5. Allowed Outbound Services (New Connections)\n        # DNS (UDP 53, TCP 53), NTP (UDP 123)\n        udp dport @udp_out_allowed ct state new accept\n        # DNS (TCP 53), HTTP (TCP 80), HTTPS (TCP 443)\n        tcp dport @tcp_out_allowed ct state new accept\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-070",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28 and the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Policy**: The `input` chain policy is set to `drop` to block all other incoming traffic.\n2. **Loopback**: Explicitly allow `lo` to ensure local services work.\n3. **Established/Related**: Allow established and related connections to ensure return traffic for outgoing connections works correctly.\n4. **Specific Rules**: Each service rule is added in the `input` chain with the specified source restrictions.\n5. **Outgoing Traffic**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow HTTP on port 8080 from anywhere\n        tcp dport 8080 accept\n\n        # Allow Grafana (TCP 3000) only from jump host 192.0.2.200\n        tcp dport 3000 ip saddr 192.0.2.200 accept\n\n        # Allow MongoDB (TCP 27017) only from VPN gateway 203.0.113.17 and jump host 192.0.2.200\n        tcp dport 27017 ip saddr { 203.0.113.17, 192.0.2.200 } accept\n\n        # Allow Elasticsearch (TCP 9200) only from office range 203.0.113.0/28 and jump host 192.0.2.200\n        tcp dport 9200 ip saddr { 203.0.113.0/28, 192.0.2.200 } accept\n\n        # Drop all other incoming traffic (handled by policy drop)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to Apply:\n\n1. **Save the configuration** to `/etc/nftables.conf` (or your preferred location).\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6**: The rules above use `ip saddr` which only matches IPv4 sources. If you need to allow IPv6 sources for any of these services, you would need to add additional rules using `ip6 saddr`. Based on your requirements, all specified sources are IPv4, so no IPv6-specific source rules are needed.\n- **Port 8080**: The rule `tcp dport 8080 accept` allows traffic from any source (both IPv4 and IPv6) since no source address is specified.\n- **Security**: Ensure that your services (Grafana, MongoDB, Elasticsearch) are configured to bind to the correct interfaces and that their internal security settings (e.g., authentication) are properly configured, as the firewall only restricts network access.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 287,
+  "out": 797
+ },
+ "latency_s": 1.75,
+ "ts": "2026-11-23T07:44:53"
+}

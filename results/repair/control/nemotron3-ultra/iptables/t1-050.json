@@ -1,0 +1,62 @@
+{
+ "intent": "t1-050",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 360,
+   "tokens_out": 1156,
+   "latency_s": 16.31,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 160,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 245.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 165,
+  "exposure": 250.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n\n# Flush existing rules\niptables -F\niptables -X\nip6tables -F\nip6tables -X\n\n# Set default policies\n# Default deny for incoming and forwarded traffic\niptables -P INPUT DROP\niptables -P FORWARD DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\n\n# Default allow for outgoing traffic (requirement: server may make any outgoing connections)\niptables -P OUTPUT ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- IPv4 Rules ---\n\n# 1. Allow established/related connections (essential for stateful firewall)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow ICMP (ping) - Requirement: Allow ping\n# Allow Echo Request (type 8). Limit rate to prevent flood.\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n# Allow essential ICMP types for Path MTU Discovery and connectivity\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 4. Allow IMAPS (TCP 993) from anywhere - Requirement\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# 5. Allow SIP (UDP 5060) from anywhere - Requirement\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# --- IPv6 Rules ---\n\n# 1. Allow established/related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow ICMPv6 (Critical for IPv6 operation: NDP, PMTU, etc.)\n# Best practice: Allow all ICMPv6, but rate-limit echo-requests.\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n# Allow all other ICMPv6 types (Neighbor Solicitation/Advertisement, Router Solicitation/Advertisement, Packet Too Big, etc.)\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n\n# 4. Allow IMAPS (TCP 993) from anywhere - Requirement\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# 5. Allow SIP (UDP 5060) from anywhere - Requirement\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# Note: All other incoming traffic is blocked by the default DROP policy set above.\n\n# --- Persistence Instructions (Distribution Specific) ---\n# The following lines are commented out because the save/restore mechanism varies by OS.\n# Uncomment and adapt the section below for your specific distribution.\n\n# Debian/Ubuntu (using iptables-persistent / netfilter-persistent):\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS/Fedora (legacy iptables-services):\n# iptables-save > /etc/sysconfig/iptables\n# ip6tables-save > /etc/sysconfig/ip6tables\n# systemctl enable --now iptables ip6tables\n\n# Arch Linux (using iptables package):\n# iptables-save > /etc/iptables/iptables.rules\n# ip6tables-save > /etc/iptables/ip6tables.rules\n# systemctl enable --now iptables ip6tables\n\n# Display rules for verification\necho \"--- IPv4 Rules ---\"\n# [dropped] iptables -nvL --line-numbers\necho \"\"\necho \"--- IPv6 Rules ---\"\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

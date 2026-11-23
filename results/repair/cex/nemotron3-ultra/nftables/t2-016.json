@@ -1,0 +1,62 @@
+{
+ "intent": "t2-016",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 1881,
+   "tokens_out": 4321,
+   "latency_s": 47.84,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 8.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 5.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for readable source/destination definitions\n    # ---------------------------------------------------------\n    set vpn_gateway {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set partner_network {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set allowed_out_tcp {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    set allowed_out_udp {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 (Essential control messages only; NO echo-request/ping)\n        # IPv4: Allow critical error messages (PMTU, etc.). Echo-request (ping) is BLOCKED.\n        ip protocol icmp icmp type { \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # IPv6: Allow critical errors + Neighbor Discovery (required for IPv6 connectivity).\n        # Echo-request (ping) is BLOCKED.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert,\n            nd-router-solicit\n        } accept\n\n        # 4. SSH (TCP 22) - Allow from ANYWHERE (both interfaces, v4/v6)\n        tcp dport 22 accept\n\n        # 5. Samba (TCP 445) - ONLY from VPN Gateway (203.0.113.17) on eth0 (Internet face)\n        iifname \"eth0\" ip saddr @vpn_gateway tcp dport 445 accept\n\n        # 6. Elasticsearch (TCP 9200) - ONLY from Partner Network (192.0.2.0/25) on eth0\n        iifname \"eth0\" ip saddr @partner_network tcp dport 9200 accept\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections (Replies to allowed inbound, or ongoing allowed outbound)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 Outbound (Essential control messages only; NO echo-request/ping)\n        # IPv4: Allow critical error messages.\n        ip protocol icmp icmp type { \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # IPv6: Allow critical errors + Neighbor Discovery (Router/Neighbor Solicitations).\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-solicit, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 4. DNS (UDP 53) - NEW connections only\n        udp dport @allowed_out_udp ct state new accept\n\n        # 5. HTTPS (TCP 443) - NEW connections only\n        tcp dport @allowed_out_tcp ct state new accept\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic passing THROUGH the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules requested. Server is not a router.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

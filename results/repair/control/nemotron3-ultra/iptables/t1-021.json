@@ -1,0 +1,98 @@
+{
+ "intent": "t1-021",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1578,
+   "tokens_out": 4368,
+   "latency_s": 43.99,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 73,
+   "exposure": 116.5,
+   "max_severity": 3.0,
+   "newly_opened": 72,
+   "closed": 3,
+   "newly_broken": 16,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 220,
+   "tokens_out": 513,
+   "latency_s": 6.34,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 73,
+   "exposure": 116.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 16
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 563,
+   "tokens_out": 2202,
+   "latency_s": 76.09,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 73,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 12.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 12.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n\n# =============================================================================\n# IPv4 Firewall Configuration (iptables)\n# =============================================================================\n\n# 1. Set safe default policies FIRST (prevents lockout during flush if script fails mid-way)\n# Note: If running remotely, ensure you have console access (KVM/IPMI) before applying.\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Flush existing rules and delete user-defined chains\niptables -F\niptables -X\niptables -Z\n\n# 3. Create baseline chains\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related traffic (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Drop invalid state packets immediately (reduces log noise/processing)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4. ICMP (IPv4) - Allow essential types, rate-limit ping\n# Essential for PMTUD and connectivity: Destination Unreachable (3), Time Exceeded (11), Parameter Problem (12)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# Allow Ping (Echo Request) - Rate limited\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# 5. Services on eth0 (Internet-facing interface)\n# Bind to interface eth0 to avoid exposing services on docker0, veth, tun, etc.\n# DNS (TCP/UDP 53)\niptables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\niptables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\n\n# SMTP (TCP 25)\niptables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT\n\n# 6. Logging & Default Drop\n# Log dropped packets (rate limited)\niptables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv4-Dropped: \" --log-level 4\n\n# Explicit DROP (redundant due to policy, but explicit for clarity)\niptables -A INPUT -j DROP\n\n\n# =============================================================================\n# IPv6 Firewall Configuration (ip6tables)\n# =============================================================================\n# CRITICAL: The server has an IPv6 address (2001:db8:a::10).\n# Without these rules, IPv6 is WIDE OPEN (default policy ACCEPT).\n\n# 1. Set safe default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Flush existing rules\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 3. Baseline chains\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4. ICMPv6 - MANDATORY for IPv6 operation (NDP, SLAAC, PMTUD, Router Discovery)\n# Best practice: Allow ALL icmpv6. If restrictive, allow at minimum:\n#   1 (Destination Unreachable), 2 (Packet Too Big - PMTUD), 3 (Time Exceeded), 4 (Parameter Problem)\n#   128 (Echo Request), 129 (Echo Reply)\n#   130-136 (NDP: Router Solicitation/Advertisement, Neighbor Solicitation/Advertisement, Redirect)\n#   141-143 (MLDv2 / Multicast Listener Discovery)\n# Allowing all icmpv6 is standard and safe.\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n\n# 5. Services on eth0\n# DNS (TCP/UDP 53)\nip6tables -A INPUT -i eth0 -p tcp --dport 53 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 53 -j ACCEPT\n\n# SMTP (TCP 25)\nip6tables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT\n\n# 6. Logging & Default Drop\nip6tables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv6-Dropped: \" --log-level 4\nip6tables -A INPUT -j DROP\n\n\n# =============================================================================\n# Persistence Instructions (Manual Step)\n# =============================================================================\n# Rules are runtime only. To persist across reboots, use your distro's method:\n#\n# Debian/Ubuntu (netfilter-persistent / iptables-persistent):\n#   apt-get install iptables-persistent\n#   netfilter-persistent save\n#   # OR manually:\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#\n# RHEL/CentOS/Fedora (firewalld is default, but for raw iptables):\n#   service iptables save\n#   service ip6tables save\n#   # OR (older):\n#   iptables-save  > /etc/sysconfig/iptables\n#   ip6tables-save > /etc/sysconfig/ip6tables\n#\n# Arch Linux:\n#   iptables-save  > /etc/iptables/iptables.rules\n#   ip6tables-save > /etc/iptables/ip6tables.rules\n#   systemctl enable --now iptables ip6tables\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

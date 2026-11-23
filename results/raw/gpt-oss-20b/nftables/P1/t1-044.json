@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-044",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, **least\u2011privilege** nftables configuration that satisfies all of the requirements:\n\n* **IPv4** \u2013 198.51.100.10/24  \n* **IPv6** \u2013 2001:db8:a::10/64  \n* **Default gateways** \u2013 198.51.100.1 (IPv4) / 2001:db8:a::1 (IPv6)  \n* **Allowed inbound** \u2013 OpenVPN (UDP\u202f1194) from any source, ICMP echo\u2011request (ping) for both IPv4 and IPv6, and traffic that is part of an established/related connection.  \n* **All other inbound** \u2013 dropped.  \n* **Outbound** \u2013 unrestricted (the server can initiate any connection).  \n* **Loopback** \u2013 always allowed.  \n\nThe configuration uses the **`inet`** table so that the same rules apply to both IPv4 and IPv6.  \nIt is written for nftables\u202f1.0+ (the syntax used by most modern Linux distributions).\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n# nftables \u2013 minimal, least\u2011privilege firewall\n# ------------------------------------------------------------\n# Flush any existing configuration\nflush ruleset\n\n# ------------------------------------------------------------\n# Table: inet (handles both IPv4 and IPv6)\n# ------------------------------------------------------------\ntable inet filter {\n    # --------------------------------------------------------\n    # Chain: input \u2013 packets destined for this host\n    # --------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow traffic on the loopback interface\n        iif \"lo\" accept\n\n        # Allow established/related connections (stateful)\n        ct state established,related accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow ICMP echo\u2011request (ping) \u2013 IPv4\n        ip protocol icmp icmp type echo-request accept\n\n        # Allow ICMP echo\u2011request (ping) \u2013 IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # All other inbound traffic is dropped by the default policy\n    }\n\n    # --------------------------------------------------------\n    # Chain: forward \u2013 packets forwarded through the host\n    # --------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding is required for this server\n    }\n\n    # --------------------------------------------------------\n    # Chain: output \u2013 packets originating from this host\n    # --------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # All outbound traffic is allowed\n    }\n}\n```\n\n### How to use\n\n1. **Save** the above text to a file, e.g. `/etc/nftables.conf`.\n2. **Load** the configuration:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** it across reboots (most distros provide a service):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### Why this is secure\n\n| Rule | Purpose | Security Benefit |\n|------|---------|------------------|\n| `policy drop` on `input` and `forward` | Default deny | No traffic is accepted unless explicitly allowed |\n| `ct state established,related accept` | Stateful inspection | Allows return traffic for outbound connections |\n| `udp dport 1194 accept` | OpenVPN | Only the required service is exposed |\n| `icmp echo-request` (IPv4 & IPv6) | Ping | Allows basic connectivity checks |\n| `iif \"lo\" accept` | Loopback | Essential for local processes |\n| `policy accept` on `output` | Outbound | Server can initiate any connection (required) |\n\nNo NAT or masquerading is needed because the server is directly reachable on the public interfaces.  \nIf you later need to add more services, simply append the corresponding `accept` rules to the `input` chain.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 212,
+  "out": 2389
+ },
+ "latency_s": 3.07,
+ "ts": "2026-11-23T07:23:40"
+}

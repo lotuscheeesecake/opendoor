@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-051",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a minimal, **least\u2011privilege** nftables configuration that satisfies the requirements:\n\n* **Incoming** \u2013 only MQTT over TLS (TCP\u202f8883) is allowed from anywhere.  \n* **Outgoing** \u2013 all traffic is permitted (the default policy is `accept`).  \n* **Stateful** \u2013 established/related connections are accepted so that replies to outbound requests work.  \n* **Loopback** \u2013 traffic on `lo` is always allowed.  \n* **All other inbound** traffic is dropped by the default policy.\n\n```nft\n# /etc/nftables.conf\n# -------------------------------------------------------------\n#  nftables configuration \u2013 least\u2011privilege firewall\n# -------------------------------------------------------------\nflush ruleset\n\n# Table that works for both IPv4 and IPv6\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    #  Input chain \u2013 default policy DROP\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow traffic on the loopback interface\n        iif \"lo\" accept\n\n        # 2. Accept established/related connections (stateful)\n        ct state established,related accept\n\n        # 3. Allow MQTT over TLS (TCP 8883) from any source\n        tcp dport 8883 accept\n\n        # 4. All other inbound traffic is dropped by the default policy\n    }\n\n    # ------------------------------------------------------------------\n    #  Forward chain \u2013 default policy DROP (no forwarding)\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    #  Output chain \u2013 default policy ACCEPT\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # 1. Allow traffic on the loopback interface\n        oif \"lo\" accept\n\n        # 2. All other outbound traffic is allowed by the default policy\n    }\n}\n```\n\n### How to apply\n\n```bash\n# Save the file as /etc/nftables.conf\nsudo nft -f /etc/nftables.conf\n```\n\n### Verification\n\n```bash\n# List the active ruleset\nsudo nft list ruleset\n\n# Test connectivity\n#  - From an external host: `nc -vz <server-ip> 8883` should succeed\n#  - From an external host: `nc -vz <server-ip> 22` should fail (or be dropped)\n```\n\n### Notes\n\n1. **Stateful filtering** (`ct state established,related`) is essential so that replies to outbound connections (e.g., DNS lookups, HTTP requests, etc.) are accepted.\n2. The configuration is **family\u2011agnostic** (`inet` table) \u2013 it automatically handles both IPv4 and IPv6.\n3. If you later need to allow additional services, simply add a rule before the default drop in the `input` chain (e.g., `tcp dport 22 accept` for SSH).\n4. The default policies (`drop` for `input`/`forward`, `accept` for `output`) enforce the principle of least privilege.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 209,
+  "out": 2027
+ },
+ "latency_s": 3.66,
+ "ts": "2026-11-23T05:23:10"
+}

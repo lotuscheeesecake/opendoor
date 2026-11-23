@@ -1,0 +1,71 @@
+{
+ "intent": "t1-022",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1191,
+   "tokens_out": 2597,
+   "latency_s": 48.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1757,
+   "tokens_out": 6000,
+   "latency_s": 98.7,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 7.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 7.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration for Linux server (eth0)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n#\n# Policy:\n# - Allow SIP (UDP/5060) from anywhere\n# - Allow IMAPS (TCP/993) from anywhere\n# - Block all other incoming traffic\n# - Allow all outgoing traffic\n#\n# WARNING: This script does NOT open SSH (TCP/22).\n# If you are administering this server remotely, add an SSH rule BEFORE running this,\n# or ensure you have console access (e.g., IPMI, KVM, VPS console).\n# Example: iptables -I INPUT -i eth0 -p tcp --dport 22 -s YOUR_MGMT_IP -j ACCEPT\n\nset -e\n\n# ---------------------------------------------------------\n# IPv4 Rules (iptables)\n# ---------------------------------------------------------\n\n# Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n\n# 1. Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related connections (allows return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Essential ICMPv4 (Path MTU Discovery, Source Quench, etc.)\n#    Allowing specific types is safer than all ICMP.\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# --- Service Rules (Incoming on eth0) ---\n\n# SIP (UDP 5060) - Signaling only.\n# NOTE: SIP media (RTP) uses dynamic high ports. For a production VoIP server,\n# you typically need the 'nf_conntrack_sip' kernel module loaded (modprobe nf_conntrack_sip)\n# and potentially 'nf_nat_sip' to dynamically open RTP ports via connection tracking helpers.\n# This rule ONLY opens port 5060.\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IMAPS (TCP 993)\niptables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# --- Logging & Final Drop ---\n# Log dropped packets (rate limited to prevent log flooding / DoS via logging)\niptables -A INPUT -i eth0 -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# Explicit DROP (redundant due to policy, but explicit for clarity in 'iptables -L')\niptables -A INPUT -i eth0 -j DROP\n\n\n# ---------------------------------------------------------\n# IPv6 Rules (ip6tables)\n# ---------------------------------------------------------\n\n# Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 - **CRITICAL FOR IPv6 OPERATION**\n#    IPv6 relies on ICMPv6 for Neighbor Discovery (NDP), Router Advertisements,\n#    Path MTU Discovery, and Multicast Listener Discovery.\n#    Blocking ICMPv6 breaks IPv6 connectivity.\n#    Best practice: Allow all ICMPv6 on the input chain.\nip6tables -A INPUT -p icmpv6 -j ACCEPT\n\n# --- Service Rules (Incoming on eth0) ---\n\n# SIP (UDP 5060)\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# IMAPS (TCP 993)\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -j ACCEPT\n\n# --- Logging & Final Drop ---\nip6tables -A INPUT -i eth0 -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\nip6tables -A INPUT -i eth0 -j DROP\n\n\n# ---------------------------------------------------------\n# Persistence (Save Rules)\n# ---------------------------------------------------------\n# Choose the method appropriate for your distribution.\n# Uncomment ONE block below.\n\n# --- Option A: Debian / Ubuntu / derivatives (using iptables-persistent / netfilter-persistent) ---\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# systemctl enable netfilter-persistent\n\n# --- Option B: RHEL / CentOS / Fedora / Rocky / Alma (using iptables-services) ---\n# service iptables save\n# service ip6tables save\n# systemctl enable iptables ip6tables\n\n# --- Option C: Generic / Manual (systemd service or rc.local) ---\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Create a systemd unit to run 'iptables-restore < /etc/iptables/rules.v4' and ip6tables equivalent on boot.\n\necho \"Rules applied. Verify with:\"\necho \"  iptables -nvL --line-numbers\"\necho \"  ip6tables -nvL --line-numbers\"\necho \"\"\necho \"REMEMBER TO SAVE RULES (see persistence section in script) IF THEY WORK CORRECTLY.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

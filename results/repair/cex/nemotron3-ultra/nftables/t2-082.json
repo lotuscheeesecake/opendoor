@@ -1,0 +1,62 @@
+{
+ "intent": "t2-082",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 1921,
+   "tokens_out": 3065,
+   "latency_s": 72.12,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 2
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Variables for clean rules)\n    # ---------------------------------------------------------\n    set ssh_allowed_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 192.0.2.0/25 }\n    }\n\n    set rdp_allowed_ips {\n        type ipv4_addr\n        elements = { 10.20.9.4 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS, HTTP, HTTPS\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53, 123 }      # DNS, NTP\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined TO the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential: Established/Related traffic (allows replies to outgoing conn)\n        ct state established,related accept\n\n        # 2. Essential: Loopback interface\n        iif \"lo\" accept\n\n        # 3. Essential: ICMPv6 Neighbor Discovery Protocol (NDP) - REQUIRED for IPv6 link-layer operation\n        # Only permit NDP types; drop echo-request (ping), errors, etc. per \"block all other incoming\"\n        meta nfproto ipv6 icmpv6 type {\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (Explicit Allows)\n        # ---------------------------------------------------------\n\n        # HTTPS (TCP 443) - IPv4 ONLY from anywhere (any interface)\n        meta nfproto ipv4 tcp dport 443 accept\n\n        # SSH (TCP 22) - Only from Jump Host & Partner Network (IPv4) on internet interface\n        iif \"eth0\" meta nfproto ipv4 ip saddr @ssh_allowed_ips tcp dport 22 accept\n\n        # RDP (TCP 3389) - Only from Monitoring Server (Internal LAN IPv4)\n        iif \"eth1\" ip saddr @rdp_allowed_ips tcp dport 3389 accept\n\n        # All other traffic implicitly dropped by policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Traffic passing THROUGH the server)\n    # Default Policy: DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic originating FROM the server)\n    # Default Policy: DROP (Strict Egress Filtering)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential: Established/Related traffic\n        ct state established,related accept\n\n        # 2. Essential: Loopback\n        oif \"lo\" accept\n\n        # 3. Essential: IPv6 Neighbor Discovery Protocol (NDP) Outbound\n        # Required for IPv6 connectivity (Router Solicitation, NS/NA)\n        meta nfproto ipv6 icmpv6 type {\n            nd-router-solicit, nd-router-advert,\n            nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n\n        # ---------------------------------------------------------\n        # EGRESS ALLOW LIST (Requirement: DNS, HTTP/S, NTP only)\n        # Applies to BOTH IPv4 and IPv6\n        # ---------------------------------------------------------\n\n        # TCP: DNS (53), HTTP (80), HTTPS (443)\n        meta l4proto tcp tcp dport @allowed_out_tcp_ports accept\n\n        # UDP: DNS (53), NTP (123)\n        meta l4proto udp udp dport @allowed_out_udp_ports accept\n\n        # All other traffic implicitly dropped by policy\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

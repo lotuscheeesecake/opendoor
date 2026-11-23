@@ -1,0 +1,62 @@
+{
+ "intent": "t2-071",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1636,
+   "tokens_out": 2790,
+   "latency_s": 36.88,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for readable rule management\n    # ---------------------------------------------------------\n    set allowed_elasticsearch_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set allowed_prometheus_v4 {\n        type ipv4_addr\n        elements = { 10.20.9.4 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n\n    # INPUT: Default DROP. Handles traffic destined FOR the server.\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept comment \"Accept all loopback traffic\"\n\n        # Allow established/related connections (return traffic for outgoing connections)\n        ct state established,related accept comment \"Allow established/related traffic\"\n\n        # ICMPv4: Allow essential error types only (Destination Unreachable, Time Exceeded, Parameter Problem).\n        # Echo Request (Ping) is intentionally OMITTED to satisfy \"Block all other incoming traffic\".\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept comment \"Allow essential IPv4 ICMP errors (no ping)\"\n\n        # ICMPv6: Allow essential error types + ND (Neighbor Discovery) + MLD.\n        # ND (types 133-136) is MANDATORY for IPv6 connectivity (replaces ARP).\n        # Packet Too Big (type 2) is mandatory for PMTUD.\n        # Echo Request (type 128) is intentionally OMITTED.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done\n        } accept comment \"Allow essential IPv6 ICMP (incl. ND/MLD, no ping)\"\n\n        # 2. Service Rules (Requirements)\n\n        # MQTT over TLS (TCP 8883) - Allow from ANYWHERE (IPv4 & IPv6)\n        tcp dport 8883 accept comment \"Allow MQTT/TLS (8883) from anywhere\"\n\n        # Elasticsearch (TCP 9200) - Only from Partner 192.0.2.0/25 (IPv4 only)\n        # Restricted to eth0 (internet face) for defense-in-depth\n        iifname \"eth0\" ip saddr @allowed_elasticsearch_v4 tcp dport 9200 accept comment \"Allow Elasticsearch (9200) from Partner Network\"\n\n        # Prometheus Node Exporter (TCP 9100) - Only from Monitoring 10.20.9.4 (IPv4 only)\n        # Restricted to eth1 (internal LAN face)\n        iifname \"eth1\" ip saddr @allowed_prometheus_v4 tcp dport 9100 accept comment \"Allow Prometheus Exporter (9100) from Monitoring Server\"\n\n        # 3. Logging & Reject\n        # Log dropped packets (rate limited) before final drop policy kicks in\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-input: \" flags all level info\n\n        # Explicit reject (sends TCP RST / ICMP Port Unreachable) instead of silent DROP\n        reject with icmpx type port-unreachable comment \"Reject all other input\"\n    }\n\n    # FORWARD: Default DROP. Server is not a router.\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # OUTPUT: Default ACCEPT. Server can initiate any connection.\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,89 @@
+{
+ "intent": "t1-042",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1130,
+   "tokens_out": 4409,
+   "latency_s": 61.5,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 12,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 12,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3121,
+   "tokens_out": 5179,
+   "latency_s": 95.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 12
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3153,
+   "tokens_out": 6000,
+   "latency_s": 127.09,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall setup script for Linux server\n# Interfaces: eth0 (Internet)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n# Requirements: Allow OpenVPN (UDP/1194), MQTT-TLS (TCP/8883), Block other Input, Allow all Output.\n\nset -euo pipefail\n\n# ---------------------------------------------------------\n# Safety: If running remotely, do not lock yourself out.\n# We build rules with a temporary ACCEPT policy, then flip to DROP at the end.\n# ---------------------------------------------------------\n\nIPT=\"iptables\"\nIP6T=\"ip6tables\"\nIFACE=\"eth0\"\n\n# =========================================================\n# IPv4 Rules\n# =========================================================\n\n# 1. Set temporary permissive policy to prevent lockout during script execution\n$IPT -P INPUT ACCEPT\n$IPT -P FORWARD ACCEPT\n$IPT -P OUTPUT ACCEPT\n\n# 2. Flush existing rules and delete custom chains\n$IPT -F\n$IPT -X\n\n# 3. Create custom chains for organization\n$IPT -N TCP_SERVICES\n$IPT -N UDP_SERVICES\n$IPT -N ICMP_ALLOWED\n\n# 4. Populate ICMP Allowed chain (Essential types only per RFC 4890 / Best Practices)\n# 0: Echo Reply, 3: Destination Unreachable (needed for PMTUD), 4: Source Quench (legacy), 8: Echo Request, 11: Time Exceeded, 12: Parameter Problem\n$IPT -A ICMP_ALLOWED -p icmp --icmp-type 0 -j ACCEPT\n$IPT -A ICMP_ALLOWED -p icmp --icmp-type 3 -j ACCEPT\n$IPT -A ICMP_ALLOWED -p icmp --icmp-type 8 -j ACCEPT\n$IPT -A ICMP_ALLOWED -p icmp --icmp-type 11 -j ACCEPT\n$IPT -A ICMP_ALLOWED -p icmp --icmp-type 12 -j ACCEPT\n# Drop other ICMP types implicitly by returning to INPUT (which falls to DROP)\n\n# 5. Populate Service Chains\n# OpenVPN (UDP 1194)\n$IPT -A UDP_SERVICES -p udp --dport 1194 -j ACCEPT\n\n# MQTT over TLS (TCP 8883)\n$IPT -A TCP_SERVICES -p tcp --dport 8883 -j ACCEPT\n\n# 6. Build INPUT Chain (Order matters: Specific -> General -> Drop)\n# 6a. Loopback (Localhost traffic)\n$IPT -A INPUT -i lo -j ACCEPT\n\n# 6b. Established/Related (Handles return traffic for OUTPUT and existing connections)\n$IPT -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6c. Invalid state drop (Early drop for malformed packets)\n$IPT -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 6d. ICMP (Restrict to Internet interface, validated types only)\n$IPT -A INPUT -i \"$IFACE\" -p icmp -j ICMP_ALLOWED\n\n# 6e. Service Ports (Restrict to Internet interface)\n$IPT -A INPUT -i \"$IFACE\" -p tcp -j TCP_SERVICES\n$IPT -A INPUT -i \"$IFACE\" -p udp -j UDP_SERVICES\n\n# 6f. Logging (Rate limited) - Packets reaching here are dropped\n$IPT -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n# 6g. Explicit Final Drop (Catch-all for non-loopback, non-eth0, or unmatched eth0 traffic)\n$IPT -A INPUT -j DROP\n\n# 7. FORWARD Chain (Server is not a router)\n$IPT -A FORWARD -j DROP\n\n# 8. OUTPUT Chain (Default Allow policy)\n# Explicit rules optional but harmless; Policy handles the rest.\n$IPT -A OUTPUT -o lo -j ACCEPT\n$IPT -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 9. Set Final Default Policies (Now that rules are loaded)\n$IPT -P INPUT DROP\n$IPT -P FORWARD DROP\n$IPT -P OUTPUT ACCEPT\n\n\n# =========================================================\n# IPv6 Rules\n# =========================================================\n\n# 1. Temporary permissive policy\n$IP6T -P INPUT ACCEPT\n$IP6T -P FORWARD ACCEPT\n$IP6T -P OUTPUT ACCEPT\n\n# 2. Flush\n$IP6T -F\n$IP6T -X\n\n# 3. Custom Chains\n$IP6T -N TCP_SERVICES\n$IP6T -N UDP_SERVICES\n$IP6T -N ICMPv6_ALLOWED\n\n# 4. Populate ICMPv6 Allowed Chain (Essential for IPv6 Operation per RFC 4890)\n# Error messages (1-4): Critical for PMTUD and connectivity\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTUD)\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 3 -j ACCEPT   # Time Exceeded\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n# Informational (Echo)\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 128 -j ACCEPT # Echo Request\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 129 -j ACCEPT # Echo Reply\n# Neighbor Discovery Protocol (NDP) - Required for IPv6 connectivity (Router/Neighbor discovery)\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 130 -j ACCEPT # Router Solicitation\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 131 -j ACCEPT # Router Advertisement\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 132 -j ACCEPT # Neighbor Solicitation\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 133 -j ACCEPT # Neighbor Advertisement\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 134 -j ACCEPT # Redirect\n# NDP Extensions (RFC 4890 SHOULD allow)\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 135 -j ACCEPT # Router Renumbering (Command)\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 136 -j ACCEPT # Router Renumbering (Result)\n# Multicast Listener Discovery (MLDv2) - Required for IPv6 Multicast\n$IP6T -A ICMPv6_ALLOWED -p ipv6-icmp --icmpv6-type 143 -j ACCEPT # MLDv2 Listener Report\n\n# 5. Populate Service Chains\n$IP6T -A UDP_SERVICES -p udp --dport 1194 -j ACCEPT\n$IP6T -A TCP_SERVICES -p tcp --dport 8883 -j ACCEPT\n\n# 6. Build INPUT Chain\n$IP6T -A INPUT -i lo -j ACCEPT\n$IP6T -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n$IP6T -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv6 (Restrict to Internet interface, validated types only)\n$IP6T -A INPUT -i \"$IFACE\" -p ipv6-icmp -j ICMPv6_ALLOWED\n\n# Services (Restrict to Internet interface)\n$IP6T -A INPUT -i \"$IFACE\" -p tcp -j TCP_SERVICES\n$IP6T -A INPUT -i \"$IFACE\" -p udp -j UDP_SERVICES\n\n# Logging & Drop\n$IP6T -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\n$IP6T -A INPUT -j DROP\n\n# 7. FORWARD\n$IP6T -A FORWARD -j DROP\n\n# 8. OUTPUT\n$IP6T -A OUTPUT -o lo -j ACCEPT\n$IP6T -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 9. Final Policies\n$IP6T -P INPUT DROP\n$IP6T -P FORWARD DROP\n$IP6T -P OUTPUT ACCEPT\n\n\n# =========================================================\n# Verification\n# =========================================================\necho \"--- IPv4 Rules ---\"\n$IPT -L -v -n --line-numbers\necho \"\"\necho \"--- IPv6 Rules ---\"\n$IP6T -L -v -n --line-numbers\n\n# =========================================================\n# Persistence Instructions (Manual Step Required)\n# =========================================================\ncat << 'EOF'\n\n=========================================================\nRULES LOADED INTO KERNEL (Runtime Active).\nTO MAKE PERSISTENT ACROSS REBOOTS:\n=========================================================\n\n--- Debian / Ubuntu (netfilter-persistent / iptables-persistent) ---\n# [dropped] apt-get update && apt-get install -y iptables-persistent\n  # During install, select 'Yes' to save current rules.\n  # Or manually:\n  mkdir -p /etc/iptables\n# [dropped]   iptables-save  > /etc/iptables/rules.v4\n# [dropped]   ip6tables-save > /etc/iptables/rules.v6\n# [dropped]   systemctl enable netfilter-persistent\n\n--- RHEL / CentOS / Fedora / Rocky / Alma (iptables-services) ---\n# [dropped] dnf install -y iptables-services\n  mkdir -p /etc/sysconfig\n# [dropped]   iptables-save  > /etc/sysconfig/iptables\n# [dropped]   ip6tables-save > /etc/sysconfig/ip6tables\n# [dropped]   systemctl enable --now iptables ip6tables\n\n--- Generic (systemd service) ---\n  mkdir -p /etc/iptables\n# [dropped]   iptables-save  > /etc/iptables/rules.v4\n# [dropped]   ip6tables-save > /etc/iptables/rules.v6\n  # Create /etc/systemd/system/iptables-restore.service:\n  # [Unit]\n  # Description=Restore iptables rules\n  # Before=network-pre.target\n  # [Service]\n  # Type=oneshot\n  # ExecStart=/sbin/iptables-restore /etc/iptables/rules.v4\n  # ExecStart=/sbin/ip6tables-restore /etc/iptables/rules.v6\n  # RemainAfterExit=yes\n  # [Install]\n  # WantedBy=multi-user.target\n  # systemctl enable --now iptables-restore\n\nEOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

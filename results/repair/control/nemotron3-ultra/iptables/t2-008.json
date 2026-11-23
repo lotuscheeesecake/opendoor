@@ -1,0 +1,53 @@
+{
+ "intent": "t2-008",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1804,
+   "tokens_out": 4447,
+   "latency_s": 56.49,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- 1. Reset & Set Default Policies (DENY ALL) ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- 2. Essential Infrastructure & State Handling ---\n# Loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections (CRITICAL: allows return traffic for outgoing DNS/HTTPS and incoming Minecraft/MySQL/Postgres)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMP (Ping, Path MTU Discovery, etc.) - Allow essential types\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/s -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# --- 3. INCOMING SERVICE RULES (INPUT Chain) ---\n\n# Minecraft (TCP 25565) - Allow from ANYWHERE (IPv4)\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# MySQL (TCP 3306) - Allow ONLY from Partner Network 192.0.2.0/25\niptables -A INPUT -p tcp --dport 3306 -s 192.0.2.0/25 -j ACCEPT\n\n# PostgreSQL (TCP 5432) - Allow ONLY from VPN Gateway 203.0.113.17\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.17 -j ACCEPT\n\n# --- 4. OUTGOING TRAFFIC RULES (OUTPUT Chain) ---\n# Policy is DROP. Only allow DNS (UDP/TCP 53) and HTTPS (TCP 443) NEW connections.\n# Return traffic is handled by the ESTABLISHED,RELATED rule above.\n\n# DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# DNS (TCP 53) - Used for large responses/zone transfers\niptables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. Optional: Logging for Debugging (Packets hitting default DROP) ---\niptables -A INPUT  -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\n\n# --- 1. Reset & Set Default Policies (DENY ALL) ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- 2. Essential Infrastructure & State Handling ---\n# Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMPv6 - MUST ALLOW ALL for Neighbor Discovery (NDP), Router Solicitation/Advertisement, Packet Too Big\nip6tables -A INPUT  -p icmpv6 -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 -j ACCEPT\n\n# --- 3. INCOMING SERVICE RULES (INPUT Chain) ---\n\n# Minecraft (TCP 25565) - Allow from ANYWHERE (IPv6)\nip6tables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# (No MySQL/Postgres rules needed for IPv6 per your requirements)\n\n# --- 4. OUTGOING TRAFFIC RULES (OUTPUT Chain) ---\n\n# DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# DNS (TCP 53)\nip6tables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. Optional: Logging ---\nip6tables -A INPUT  -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\n\n# IPv4\n# [dropped] iptables -L -v -n --line-numbers\n\n# IPv6\n# [dropped] ip6tables -L -v -n --line-numbers\n\n# Usually uses firewalld or nftables by default.\n# If using iptables-services:\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# Or:\n# [dropped] iptables-save > /etc/sysconfig/iptables\n# [dropped] ip6tables-save > /etc/sysconfig/ip6tables\n\n    # Example: Allow SSH from your specific admin IP 203.0.113.50\n    iptables -A INPUT -p tcp --dport 22 -s 203.0.113.50 -j ACCEPT\n    ip6tables -A INPUT -p tcp --dport 22 -s 2001:db8:admin::/64 -j ACCEPT\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

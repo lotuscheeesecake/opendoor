@@ -1,0 +1,80 @@
+{
+ "intent": "t1-049",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 906,
+   "tokens_out": 2466,
+   "latency_s": 70.31,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1699,
+   "tokens_out": 3700,
+   "latency_s": 62.61,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 7.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 10.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ---------------------------------------------------------\n# Firewall Policy for eth0 (Internet Facing)\n# IPv4: 198.51.100.10/24 | GW: 198.51.100.1\n# IPv6: 2001:db8:a::10/64 | GW: 2001:db8:a::1\n# Policy: Default Deny Incoming, Allow Outgoing, Allow TCP/8080\n# ---------------------------------------------------------\n# WARNING: This script FLUSHES ALL EXISTING RULES (including Docker, Kubernetes, etc.).\n# Run only on a fresh server or ensure you have backed up existing rules (iptables-save).\n# ---------------------------------------------------------\n\n# =========================================================\n# IPv4 Rules (iptables)\n# =========================================================\n\n# --- Flush & Reset ---\niptables -F\niptables -X\niptables -Z\n\n# --- Default Policies ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (Restricted to eth0) ---\n# 1. Loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related traffic on eth0 (replies to outgoing connections)\niptables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid packet cleanup on eth0 (drop packets conntrack cannot identify)\niptables -A INPUT -i eth0 -m conntrack --ctstate INVALID -j DROP\n\n# 4. ICMPv4 on eth0: Allow only *required* types for Path MTU Discovery & Error Reporting.\n#    Type 3 (Destination Unreachable), Type 4 (Parameter Problem), Type 11 (Time Exceeded).\n#    Type 8 (Echo Request / Ping) is BLOCKED to satisfy \"Block all other incoming traffic\".\niptables -A INPUT -i eth0 -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type 4 -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type 11 -j ACCEPT\n\n# --- Service Rules ---\n# Allow HTTP on TCP 8080 from anywhere (NEW connections only) on eth0\niptables -A INPUT -i eth0 -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging & Final Drop ---\n# Log dropped packets on eth0 (Rate limited: 5/min, burst 2)\niptables -A INPUT -i eth0 -m limit --limit 5/min --limit-burst 2 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# Explicit final drop for eth0 (redundant with policy, but explicit for clarity)\niptables -A INPUT -i eth0 -j DROP\n\n\n# =========================================================\n# IPv6 Rules (ip6tables)\n# =========================================================\n\n# --- Flush & Reset ---\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# --- Default Policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (Restricted to eth0) ---\n# 1. Loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related traffic on eth0\nip6tables -A INPUT -i eth0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid packet cleanup on eth0\nip6tables -A INPUT -i eth0 -m conntrack --ctstate INVALID -j DROP\n\n# 4. ICMPv6 on eth0: **CRITICAL** - IPv6 requires ICMPv6 for operation (NDP, PMTU, SLAAC).\n#    Allow ONLY the minimum required types (RFC 4890 / RFC 4443).\n#    Types:\n#      1  (Destination Unreachable)      - PMTU/Errors\n#      2  (Packet Too Big)               - PMTU Discovery (MANDATORY)\n#      3  (Time Exceeded)                - Traceroute/Errors\n#      4  (Parameter Problem)            - Header Errors\n#      133 (Router Solicitation)         - NDP (Host -> Router)\n#      134 (Router Advertisement)        - NDP (Router -> Host) - Required for GW reachability\n#      135 (Neighbor Solicitation)       - NDP (Address Resolution / DAD / NUD)\n#      136 (Neighbor Advertisement)      - NDP (Address Resolution / DAD / NUD)\n#\n#    BLOCKED (Security/Hardening):\n#      128 (Echo Request)                - Ping (Blocked per \"Block all other incoming\")\n#      129 (Echo Reply)                  - Covered by ESTABLISHED if we ping out\n#      141/142 (Inverse ND)              - Deprecated/Obsolete (RFC 3122)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 1    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 2    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 3    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 4    -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 133  -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 134  -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 135  -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type 136  -j ACCEPT\n\n# --- Service Rules ---\n# Allow HTTP on TCP 8080 from anywhere (NEW connections only) on eth0\nip6tables -A INPUT -i eth0 -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging & Final Drop ---\n# Log dropped packets on eth0 (Rate limited: 5/min, burst 2)\nip6tables -A INPUT -i eth0 -m limit --limit 5/min --limit-burst 2 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n\n# Explicit final drop for eth0\nip6tables -A INPUT -i eth0 -j DROP\n\n\n# =========================================================\n# Persistence Instructions (Manual Step)\n# =========================================================\n# Save rules to survive reboot:\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n#\n# Ensure 'iptables-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL/CentOS/Fedora)\n# is installed and enabled to restore these on boot.\n#\n# Verify applied rules:\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

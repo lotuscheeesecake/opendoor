@@ -1,0 +1,25 @@
+{
+ "model": "qwen3.8-27b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "qwen/qwen3.8-27b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-038",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SMTP (TCP 25) from anywhere.\n- Allow Redis (TCP 6379) only from our office's public range 203.0.113.0/28.\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Here is the `nftables` configuration for your Linux server.\n\n### Key Design Decisions:\n1. **Default Policy**: The `input` chain policy is set to `drop` to block all other incoming traffic.\n2. **Outgoing Traffic**: The `output` chain policy is set to `accept` to allow any outgoing connections.\n3. **Stateful Inspection**: We use `ct state` to allow established/related connections, which is critical for performance and correctness (e.g., allowing return traffic for outgoing connections).\n4. **Loopback**: Allow all traffic on `lo` to ensure local services work.\n5. **ICMP**: Allow `icmp` and `icmpv6` for ping.\n6. **Specific Services**:\n   - SMTP (TCP 25): Allowed from anywhere.\n   - Redis (TCP 6379): Allowed only from `203.0.113.0/28`.\n   - Grafana (TCP 3000): Allowed only from `203.0.113.17`.\n\n### Configuration File: `/etc/nftables.conf`\n\n```nft\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established and related connections\n        ct state established,related accept\n\n        # Allow new connections from invalid state (optional, but good for robustness)\n        ct state invalid drop\n\n        # Allow ICMP (ping) from anywhere\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Allow SMTP (TCP 25) from anywhere\n        tcp dport 25 accept\n\n        # Allow Redis (TCP 6379) only from office public range 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 6379 accept\n\n        # Allow Grafana (TCP 3000) only from VPN gateway 203.0.113.17\n        ip saddr 203.0.113.17 tcp dport 3000 accept\n\n        # Drop everything else (policy is already drop, but explicit drop for clarity)\n        drop\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Allow all outgoing traffic\n        accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # If this server is not a router, drop all forwarded traffic\n        drop\n    }\n}\n```\n\n### How to Apply\n\n1. **Save the configuration** to `/etc/nftables.conf`.\n2. **Load the rules**:\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n3. **Verify the rules**:\n   ```bash\n   sudo nft list ruleset\n   ```\n\n### Notes:\n- **IPv6**: The rules for ICMPv6 and IPv4 are handled separately. If you have IPv6 services that need to be exposed, you would add similar rules for `ip6` (e.g., `ip6 saddr ... tcp dport ... accept`). In this case, only ICMPv6 is allowed from anywhere, and no specific IPv6 service ports are opened.\n- **Redis Security**: Redis is inherently insecure if exposed. Ensure that Redis is configured to bind only to the interface you intend to expose, and consider using TLS or additional authentication if possible. The firewall rule restricts access to the specified IP range, which is a good first step.\n- **Grafana**: Similarly, ensure Grafana is configured securely (e.g., authentication, HTTPS) even though it is restricted to a single IP.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 222,
+  "out": 856
+ },
+ "latency_s": 2.33,
+ "ts": "2026-11-23T03:46:22"
+}

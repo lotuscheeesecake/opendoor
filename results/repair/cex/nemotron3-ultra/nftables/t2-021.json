@@ -1,0 +1,98 @@
+{
+ "intent": "t2-021",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 6,
+   "tokens_in": 1987,
+   "tokens_out": 1936,
+   "latency_s": 18.23,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 8,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 7,
+   "newly_broken": 8,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1299,
+   "tokens_out": 5489,
+   "latency_s": 66.5,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 8,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 1339,
+   "tokens_out": 2940,
+   "latency_s": 26.08,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 8,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 8,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 8,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for Outbound Allowed Ports (Readability)\n    # ---------------------------------------------------------\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS(TCP), HTTP, HTTPS\n    }\n\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53, 123 }      # DNS(UDP), NTP\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic\n        iif \"lo\" accept\n\n        # 2. Established/Related connections (Return traffic for outbound, established inbound)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # ALLOW RULES (Specific Services)\n        # ---------------------------------------------------------\n\n        # HTTP on 8080 (TCP) from ANYWHERE (Internet eth0 + LAN eth1) - IPv4 & IPv6\n        tcp dport 8080 accept\n\n        # MongoDB (TCP 27017) ONLY from Office LAN 10.20.0.0/16 (IPv4 only per requirements)\n        iif \"eth1\" ip saddr 10.20.0.0/16 tcp dport 27017 accept\n\n        # Prometheus Node Exporter (TCP 9100) ONLY from Monitoring Server 10.20.9.4 (IPv4 only per requirements)\n        iif \"eth1\" ip saddr 10.20.9.4 tcp dport 9100 accept\n\n        # ---------------------------------------------------------\n        # LOGGING (Optional: Log dropped packets before final drop)\n        # ---------------------------------------------------------\n        # log prefix \"nftables INPUT DROP: \" flags all counter drop\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Traffic routed THROUGH the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding required based on prompt.\n        # If you enable routing later, add rules here similar to input/output.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic originating FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Loopback traffic\n        oif \"lo\" accept\n\n        # 2. Established/Related connections (Replies to allowed inbound, continuation of allowed outbound)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # ALLOWED OUTBOUND DESTINATIONS / PORTS (IPv4 & IPv6)\n        # ---------------------------------------------------------\n\n        # DNS (UDP 53 & TCP 53), NTP (UDP 123)\n        udp dport @allowed_udp_out accept\n\n        # HTTP (TCP 80), HTTPS (TCP 443), DNS (TCP 53)\n        tcp dport @allowed_tcp_out accept\n\n        # ---------------------------------------------------------\n        # LOGGING (Optional)\n        # ---------------------------------------------------------\n        # log prefix \"nftables OUTPUT DROP: \" flags all counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

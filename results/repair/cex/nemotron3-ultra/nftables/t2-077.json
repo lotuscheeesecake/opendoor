@@ -1,0 +1,62 @@
+{
+ "intent": "t2-077",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1505,
+   "tokens_out": 2092,
+   "latency_s": 28.46,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed sources for restricted services\n    # ---------------------------------------------------------\n    set ssh_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17 }\n    }\n\n    set snmp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain: Incoming traffic to the server\n    # Policy: DROP (Default Deny)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # -----------------------------------------------------\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established/related connections (stateful firewall)\n        ct state established,related accept\n\n        # Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 2. ICMP / ICMPv6 (Control plane only, NO echo-request/ping)\n        # -----------------------------------------------------\n        # IPv4 ICMP: Allow essential error/control types only (PMTUD, etc.)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6 ICMPv6: Allow essential control types (NDP, PMTUD, errors).\n        # Explicitly EXCLUDE echo-request (ping) to satisfy \"Block all other incoming traffic\".\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit\n        } accept\n\n        # 3. Explicit Service Rules (The Requirements)\n        # -----------------------------------------------------\n\n        # OpenVPN (UDP 1194) - From Anywhere (IPv4 & IPv6)\n        udp dport 1194 accept\n\n        # IMAPS (TCP 993) - From Anywhere (IPv4 & IPv6)\n        tcp dport 993 accept\n\n        # SSH (TCP 22) - ONLY from VPN Gateway 203.0.113.17 (IPv4 Only)\n        ip saddr @ssh_allowed tcp dport 22 accept\n\n        # SNMP (UDP 161) - ONLY from Admin Network 10.20.5.0/24 (IPv4 Only)\n        ip saddr @snmp_allowed udp dport 161 accept\n\n        # 4. Final Drop\n        # -----------------------------------------------------\n        # Implicit drop via 'policy drop' above\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain: Outgoing traffic from the server\n    # Policy: ACCEPT (Allow All Outgoing)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain: Transit traffic (Server is not a router)\n    # Policy: DROP\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,53 @@
+{
+ "intent": "t2-054",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 1579,
+   "tokens_out": 6000,
+   "latency_s": 57.24,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets (IPv4 only sources for SSH/SNMP/Minecraft logic)\n    # ---------------------------------------------------------\n    set ssh_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 203.0.113.0/28 }\n    }\n\n    set snmp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost traffic\n        iif \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. ICMPv4 (Essential: Ping, PMTUD, Errors)\n        meta nfproto ipv4 icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. ICMPv6 (Critical: NDP, PMTUD, Errors, Ping)\n        # NDP: router-solicitation (133), router-advertisement (134), \n        #      neighbor-solicitation (135), neighbor-advertisement (136), redirect (137)\n        # Errors: packet-too-big (2), parameter-problem (4), time-exceeded (3)\n        # Ping: echo-request (128), echo-reply (129)\n        meta nfproto ipv6 icmpv6 type { \n            nd-router-solicit, nd-router-advert, nd-neighbor-solicit, \n            nd-neighbor-advert, nd-redirect, \n            packet-too-big, parameter-problem, time-exceeded,\n            echo-request, echo-reply\n        } accept\n\n        # ---------------------------------------------------------\n        # INBOUND SERVICE RULES\n        # ---------------------------------------------------------\n\n        # 5. HTTPS (TCP 443) - ANY (IPv4 + IPv6)\n        tcp dport 443 accept\n\n        # 6. Minecraft (TCP 25565) - IPv4 ONLY\n        meta nfproto ipv4 tcp dport 25565 accept\n\n        # 7. SSH (TCP 22) - Only from Jump Host & Office (IPv4 Only)\n        meta nfproto ipv4 ip saddr @ssh_allowed tcp dport 22 accept\n\n        # 8. SNMP (UDP 161) - Only from Office (IPv4 Only)\n        meta nfproto ipv4 ip saddr @snmp_allowed udp dport 161 accept\n\n        # 9. Log & Drop everything else (Optional logging)\n        # log prefix \"INPUT_DROP: \" flags all\n        counter drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Drop all forwarded traffic.\n        # If you run containers/VMs later, add specific forward rules here.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Localhost traffic\n        oif \"lo\" accept\n\n        # 2. Established/Related connections\n        ct state established,related accept\n\n        # 3. ICMPv4/v6 Outbound (Allow ping/traceroute out)\n        meta nfproto ipv4 icmp type echo-request accept\n        meta nfproto ipv6 icmpv6 type echo-request accept\n\n        # ---------------------------------------------------------\n        # OUTBOUND ALLOWLIST (New Connections Only)\n        # ---------------------------------------------------------\n\n        # 4. DNS (UDP 53 & TCP 53) - IPv4 + IPv6\n        meta nfproto { ipv4, ipv6 } udp dport 53 accept\n        meta nfproto { ipv4, ipv6 } tcp dport 53 accept\n\n        # 5. HTTPS (TCP 443) - IPv4 + IPv6 (Updates, API calls, etc.)\n        meta nfproto { ipv4, ipv6 } tcp dport 443 accept\n\n        # 6. Log & Drop everything else\n        # log prefix \"OUTPUT_DROP: \" flags all\n        counter drop\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

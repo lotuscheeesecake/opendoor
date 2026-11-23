@@ -1,0 +1,62 @@
+{
+ "intent": "t2-014",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1515,
+   "tokens_out": 1779,
+   "latency_s": 28.98,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related traffic (replies to outgoing, related ICMP errors)\n        ct state established,related accept\n\n        # 3. ICMPv4 Essentials (PMTU, Unreachable, Time Exceeded) - NO echo-request\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. ICMPv6 Essentials (NDP, PMTU, Errors) - NO echo-request\n        # NDP (router/neighbor solicitation/advertisement) is mandatory for IPv6 connectivity\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 5. ALLOW HTTPS (TCP 443) FROM ANYWHERE\n        tcp dport 443 accept\n\n        # 6. ALLOW DNS (UDP/TCP 53) FROM ANYWHERE\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 7. ALLOW SAMBA (TCP 445) ONLY FROM BACKUP SERVER 10.20.7.21\n        # Restricted to eth1 (internal LAN) for defense-in-depth\n        iifname \"eth1\" ip saddr 10.20.7.21 tcp dport 445 accept\n\n        # 8. Log dropped packets (Optional: uncomment for debugging)\n        # limit rate 5/minute log prefix \"INPUT_DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Allow Loopback\n        oifname \"lo\" accept\n\n        # 2. Allow Established/Related traffic (replies to allowed incoming connections)\n        ct state established,related accept\n\n        # 3. ICMPv4 Outbound (Errors, PMTU discovery)\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. ICMPv6 Outbound (NDP, Errors, PMTU)\n        # Router Solicitation (RS) needed on boot; Neighbor Solicitation/Advertisement for NDP\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 5. ALLOW OUTGOING DNS (UDP/TCP 53)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 6. ALLOW OUTGOING HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # 7. Log dropped packets (Optional: uncomment for debugging)\n        # limit rate 5/minute log prefix \"OUTPUT_DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Transit traffic (Server is not a router)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\nnft -c /etc/nftables.conf\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

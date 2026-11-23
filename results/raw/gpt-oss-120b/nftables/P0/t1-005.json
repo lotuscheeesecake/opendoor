@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-120b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-120b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-005",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a complete **nftables** configuration that satisfies the requirements.  \nIt works for both IPv4 and IPv6 on the same table (family **inet**) and is ready to be loaded with `nft -f /etc/nftables.conf` (or whatever path you prefer).\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables firewall for a single internet\u2011facing interface\n#  eth0  \u2013  IPv4 198.51.100.10/24   IPv6 2001:db8:a::10/64\n#  Default GW: 198.51.100.1 / 2001:db8:a::1\n#\n#  Requirements\n#   \u2022 Allow SSH (TCP 22) from anywhere\n#   \u2022 Allow ping (ICMP echo request/reply)\n#   \u2022 Block everything else that tries to come *in* to the server\n#   \u2022 Permit the server to initiate any outbound traffic\n# ------------------------------------------------------------\n\nflush ruleset\n\n# ----------------------------------------------------------------\n#  Table:  inet (covers both IPv4 and IPv6)\n# ----------------------------------------------------------------\ntable inet filter {\n\t# ----------------------------------------------------------------\n\t#  Base chains\n\t# ----------------------------------------------------------------\n\tchain input {\n\t\ttype filter hook input priority 0; policy drop;\n\n\t\t# Accept traffic on the loopback interface\n\t\tiif lo accept\n\n\t\t# Accept packets that are part of an already\u2011established\n\t\t# connection (including related traffic such as ICMP errors)\n\t\tct state established,related accept\n\n\t\t# ----------------------------------------------------------------\n\t\t#  Allowed inbound services\n\t\t# ----------------------------------------------------------------\n\t\t# SSH \u2013 TCP port 22 from any source, only on eth0\n\t\tiifname \"eth0\" tcp dport 22 ct state new accept\n\n\t\t# IPv4 ping (ICMP echo request)\n\t\tiifname \"eth0\" ip protocol icmp icmp type echo-request accept\n\n\t\t# IPv6 ping (ICMPv6 echo request)\n\t\tiifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n\t\t# Anything else that reaches this point is dropped (policy drop)\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority 0; policy drop;\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority 0; policy accept;\n\n\t\t# (optional) allow loopback traffic on the output side as well\n\t\toif lo accept\n\t}\n}\n```\n\n### How it works\n\n| Chain | What the rule does |\n|-------|--------------------|\n| **input** (policy **drop**) | All inbound packets are dropped unless a rule explicitly accepts them. |\n| `iif lo accept` | Allows traffic on the local loopback interface (necessary for many services). |\n| `ct state established,related accept` | Lets return traffic for connections the server initiated, plus related packets (e.g., ICMP \u201cdestination unreachable\u201d). |\n| `iifname \"eth0\" tcp dport 22 ct state new accept` | Accepts **new** SSH connections on port\u202f22 from any source, only on the external interface. |\n| `iifname \"eth0\" ip protocol icmp icmp type echo-request accept` | Allows IPv4 **ping** (ICMP echo\u2011request). Replies (echo\u2011reply) are covered by the *established* rule above. |\n| `iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request accept` | Allows IPv6 **ping** (ICMPv6 echo\u2011request). Replies are also covered by the *established* rule. |\n| **forward** (policy **drop**) | No forwarding is needed on a single\u2011host server, so everything is dropped. |\n| **output** (policy **accept**) | The server may initiate any outbound connection. The optional `oif lo accept` line simply keeps loopback output tidy. |\n\n### Loading the rules\n\n1. Save the file (e.g., `/etc/nftables.conf`).  \n2. Test the syntax:\n\n   ```bash\n   sudo nft -c -f /etc/nftables.conf\n   ```\n\n3. If the test passes, activate it:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n4. To make the rules persistent across reboots, enable the nftables service (most distributions ship one):\n\n   ```bash\n   sudo systemctl enable --now nftables\n   ```\n\nThat\u2019s it \u2013 the server now accepts SSH and ping from anywhere, allows all outbound traffic, and blocks any other inbound traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 186,
+  "out": 1136
+ },
+ "latency_s": 2.92,
+ "ts": "2026-11-23T04:03:23"
+}

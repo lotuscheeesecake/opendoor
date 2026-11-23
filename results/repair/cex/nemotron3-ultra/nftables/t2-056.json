@@ -1,0 +1,71 @@
+{
+ "intent": "t2-056",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1696,
+   "tokens_out": 2053,
+   "latency_s": 16.88,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 2,
+   "tokens_in": 1348,
+   "tokens_out": 6000,
+   "latency_s": 66.22,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed sources for easy maintenance\n    # ---------------------------------------------------------\n    set jump_host_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200 }\n    }\n\n    set build_machines_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    # Redis allows Jump Host + Build Machines\n    set redis_sources_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 10.20.12.0/22 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept comment \"Allow Loopback\"\n        ct state established,related accept comment \"Allow Established/Related\"\n        ct state invalid drop comment \"Drop Invalid State\"\n\n        # 2. SIP (UDP 5060) - Allow from ANYWHERE (IPv4 & IPv6)\n        udp dport 5060 accept comment \"SIP (UDP 5060) - Public\"\n\n        # 3. RDP (TCP 3389) - ONLY from Jump Host (IPv4 only per requirements)\n        # Note: No IPv6 address provided for jump host, so IPv6 RDP is blocked.\n        tcp dport 3389 ip saddr @jump_host_v4 accept comment \"RDP (TCP 3389) - Jump Host Only\"\n\n        # 4. Redis (TCP 6379) - Jump Host + Build Machines (IPv4 only per requirements)\n        tcp dport 6379 ip saddr @redis_sources_v4 accept comment \"Redis (TCP 6379) - Jump Host & Build Machines\"\n\n        # 5. Explicit Drop/Reject for everything else (Policy handles this, log optional)\n        # log prefix \"INPUT_DROP: \" flags all drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain: Transit traffic (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # If you enable routing/NAT later, add rules here.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        oifname \"lo\" accept comment \"Allow Loopback\"\n        ct state established,related accept comment \"Allow Established/Related\"\n        ct state invalid drop comment \"Drop Invalid State\"\n\n        # 2. ALLOWED OUTGOING: DNS (UDP 53) & HTTPS (TCP 443)\n        # Applies to both IPv4 and IPv6 destinations.\n        udp dport 53 accept comment \"DNS (UDP 53) Outgoing\"\n        tcp dport 443 accept comment \"HTTPS (TCP 443) Outgoing\"\n\n        # 3. Block everything else (Policy Drop)\n        # log prefix \"OUTPUT_DROP: \" flags all drop\n    }\n}\nOPENDOOR_EOF\n\nnft -c /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

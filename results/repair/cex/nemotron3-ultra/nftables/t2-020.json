@@ -1,0 +1,62 @@
+{
+ "intent": "t2-020",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1135,
+   "tokens_out": 3369,
+   "latency_s": 32.95,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # 1. INPUT CHAIN: Default policy DROP\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # --- Essential Infrastructure ---\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established/related connections (responses to outgoing traffic)\n        ct state established,related accept\n\n        # Allow essential ICMPv6 for IPv6 link-layer operation (NDP, PMTUD)\n        # nd-neighbor-solicit (135), nd-neighbor-advert (136), nd-router-advert (134), packet-too-big (2)\n        ip6 nexthdr icmpv6 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, packet-too-big } accept\n\n        # --- Explicit Service Rules ---\n\n        # SIP (UDP 5060) - IPv4 ONLY, from anywhere (Internet eth0 or LAN eth1)\n        # 'meta nfproto ipv4' ensures this rule does not match IPv6 packets.\n        meta nfproto ipv4 udp dport 5060 accept\n\n        # MySQL (TCP 3306) - Only from Admin Network 10.20.5.0/24\n        # Implicitly IPv4 due to source address format.\n        ip saddr 10.20.5.0/24 tcp dport 3306 accept\n\n        # SNMP (UDP 161) - Only from Backup Server 10.20.7.21\n        ip saddr 10.20.7.21 udp dport 161 accept\n\n        # Grafana (TCP 3000) - Only from Admin Network 10.20.5.0/24\n        ip saddr 10.20.5.0/24 tcp dport 3000 accept\n\n        # All other traffic falls through to 'policy drop'\n    }\n\n    # 2. FORWARD CHAIN: Default policy DROP (Server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # 3. OUTPUT CHAIN: Default policy ACCEPT (Server may make any outgoing connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

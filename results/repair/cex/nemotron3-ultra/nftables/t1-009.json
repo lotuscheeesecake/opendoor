@@ -1,0 +1,98 @@
+{
+ "intent": "t1-009",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 2,
+   "tokens_in": 983,
+   "tokens_out": 1289,
+   "latency_s": 15.54,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 13,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 4,
+   "tokens_in": 795,
+   "tokens_out": 2587,
+   "latency_s": 51.83,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 13
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 2,
+   "tokens_in": 832,
+   "tokens_out": 1231,
+   "latency_s": 28.86,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# Define the table (inet = dual stack IPv4/IPv6)\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow established/related connections (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 2. Allow loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Allow essential ICMPv6 (mandatory for IPv6 operation: NDP, PMTUD, etc.)\n        #    And essential ICMPv4 (PMTUD, diagnostics)\n        #    Note: echo-request (ping) and echo-reply are intentionally omitted\n        #    to satisfy \"Block all other incoming traffic\".\n        icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } accept\n        icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 4. Allow Minecraft (TCP 25565) from anywhere\n        tcp dport 25565 accept\n\n        # 5. Allow DNS (TCP & UDP 53) from anywhere\n        tcp dport 53 accept\n        udp dport 53 accept\n\n        # All other incoming traffic is dropped by default policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic ROUTED THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules defined (server is not a router).\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Default policy 'accept' allows all outgoing connections per requirements.\n    }\n}\nEOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

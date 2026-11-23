@@ -1,0 +1,53 @@
+{
+ "intent": "t2-044",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2246,
+   "tokens_out": 6000,
+   "latency_s": 90.22,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 537,
+  "exposure": 654.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 532,
+  "exposure": 648.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 537,
+  "exposure": 654.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 532,
+  "exposure": 648.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Named sets for easy management of IP lists)\n    # ---------------------------------------------------------\n    set mysql_allowed {\n        type ipv4_addr\n        elements = { 10.20.7.21, 10.20.9.4 }\n    }\n\n    set snmp_allowed {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set office_lan_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    set office_lan_v6 {\n        type ipv6_addr\n        elements = { fd00:20::/64 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. IPv6 Neighbor Discovery Protocol (NDP) - MANDATORY for IPv6 connectivity\n        #    Runs on link-local (fe80::/10) on eth0. Without this, IPv6 gateway/MAC resolution fails.\n        ip6 nexthdr icmpv6 icmpv6 type { nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert } accept\n\n        # 4. ICMPv6 Echo Request (Ping) - Rate limited\n        #    Handled by the general \"Ping from LAN\" rule below, but explicit link-local allow helps diagnostics.\n        #    (Covered by office_lan_v6 rule below).\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (INPUT)\n        # ---------------------------------------------------------\n\n        # Allow SIP (UDP 5060) from ANYWHERE (IPv4 & IPv6)\n        udp dport 5060 accept\n\n        # Allow MySQL (TCP 3306) ONLY from Backup/Monitoring (IPv4 only per spec)\n        tcp dport 3306 ip saddr @mysql_allowed accept\n\n        # Allow SNMP (UDP 161) ONLY from VPN Gateway (IPv4 only per spec)\n        udp dport 161 ip saddr @snmp_allowed accept\n\n        # Allow Ping (ICMP Echo Request) ONLY from Office LAN\n        # IPv4\n        icmp type echo-request ip saddr @office_lan_v4 accept\n        # IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request ip6 saddr @office_lan_v6 accept\n\n        # ---------------------------------------------------------\n        # LOGGING & DEFAULT DROP\n        # ---------------------------------------------------------\n        # Log dropped packets (rate limited to avoid log flood)\n        limit rate 5/minute burst 3 packets log prefix \"INPUT_DROP: \" flags all\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Drop all forwarded traffic.\n        # If forwarding is needed later, add rules here similar to input.\n        limit rate 5/minute burst 3 packets log prefix \"FWD_DROP: \" flags all\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Localhost traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections (Replies to allowed incoming, or outgoing allowed below)\n        ct state established,related accept\n\n        # 3. IPv6 Neighbor Discovery Protocol (NDP) - MANDATORY for Outgoing IPv6\n        #    Client side: Router Solicitation, Neighbor Solicitation/Advertisement\n        ip6 nexthdr icmpv6 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept\n\n        # 4. DHCPv6 Client (if eth0 uses DHCPv6 for address/prefix delegation)\n        #    Remove if using static IPv6 only.\n        udp sport 546 dport 547 oifname \"eth0\" accept\n\n        # ---------------------------------------------------------\n        # ALLOWED OUTGOING CONNECTIONS (New Connections Only)\n        # ---------------------------------------------------------\n\n        # DNS (UDP 53) - Standard resolution\n        udp dport 53 ct state new accept\n\n        # HTTPS (TCP 443) - Updates, APIs, Repos\n        tcp dport 443 ct state new accept\n\n        # ---------------------------------------------------------\n        # OPTIONAL: ICMP/ICMPv6 Error messages & PING OUT\n        # ---------------------------------------------------------\n        # Allow outgoing Ping (Echo Request) if you need to test connectivity from server\n        # icmp type echo-request ct state new accept\n        # ip6 nexthdr icmpv6 icmpv6 type echo-request ct state new accept\n\n        # Allow essential ICMPv6 errors (Packet Too Big, Time Exceeded, Param Problem)\n        # Critical for PMTUD and connection stability.\n        ip6 nexthdr icmpv6 icmpv6 type { packet-too-big, time-exceeded, parameter-problem } accept\n        # IPv4 ICMP Errors (Fragmentation needed, Time Exceeded)\n        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # ---------------------------------------------------------\n        # LOGGING & DEFAULT DROP\n        # ---------------------------------------------------------\n        limit rate 5/minute burst 3 packets log prefix \"OUTPUT_DROP: \" flags all\n    }\n}\nOPENDOOR_EOF\n\nnft add element inet filter mysql_allowed { 10.20.8.5 }\n\n    nft -c /etc/nftables.conf\n\n\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

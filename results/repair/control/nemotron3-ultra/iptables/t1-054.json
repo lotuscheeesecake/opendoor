@@ -1,0 +1,89 @@
+{
+ "intent": "t1-054",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 776,
+   "tokens_out": 3032,
+   "latency_s": 55.02,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1916,
+   "tokens_out": 5436,
+   "latency_s": 91.91,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2088,
+   "tokens_out": 6000,
+   "latency_s": 88.6,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# Firewall Policy for Linux Server (iptables / ip6tables)\n# Interface: eth0 (Internet-facing)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n# Policy: Default Deny In, Allow SSH In (Rate Limited), Allow All Out\n# ============================================================\n\n# ------------------------------------------------------------------\n# SAFETY FIRST: Set default policies to ACCEPT before flushing rules.\n# Prevents lockout if script is run remotely via SSH.\n# ------------------------------------------------------------------\niptables  -P INPUT ACCEPT\niptables  -P FORWARD ACCEPT\niptables  -P OUTPUT ACCEPT\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# ------------------------------------------------------------------\n# 1. CLEAN SLATE\n# ------------------------------------------------------------------\n# Flush all rules in filter table (default) and delete user chains\niptables  -F\niptables  -X\nip6tables -F\nip6tables -X\n\n# ------------------------------------------------------------------\n# 2. USER-DEFINED CHAINS (Logging & Rate Limiting)\n# ------------------------------------------------------------------\n# IPv4 Logging Chain (Rate limited to prevent log flooding / DoS)\niptables -N LOG_DROP\niptables -A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# IPv6 Logging Chain\nip6tables -N LOG_DROP\nip6tables -A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A LOG_DROP -j DROP\n\n# SSH Brute Force Protection Chain (IPv4)\n# Allows ~10 new connections/minute per source IP (burst 20).\n# Uses separate list name to avoid collision with IPv6.\niptables -N SSH_GUARD\niptables -A SSH_GUARD -m recent --name SSH_GUARD_V4 --update --seconds 60 --hitcount 11 -j LOG_DROP\niptables -A SSH_GUARD -m recent --name SSH_GUARD_V4 --set -j ACCEPT\n\n# SSH Brute Force Protection Chain (IPv6)\nip6tables -N SSH_GUARD\nip6tables -A SSH_GUARD -m recent --name SSH_GUARD_V6 --update --seconds 60 --hitcount 11 -j LOG_DROP\nip6tables -A SSH_GUARD -m recent --name SSH_GUARD_V6 --set -j ACCEPT\n\n# ------------------------------------------------------------------\n# 3. LOOPBACK (Essential for local services)\n# ------------------------------------------------------------------\niptables  -A INPUT  -i lo -j ACCEPT\niptables  -A OUTPUT -o lo -j ACCEPT\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# ------------------------------------------------------------------\n# 4. ESTABLISHED/RELATED TRAFFIC (Stateful Firewall Core)\n# ------------------------------------------------------------------\n# Allow return traffic for outgoing connections and related ICMP errors\niptables  -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Drop INVALID state packets silently (malformed, out-of-window, no conntrack entry).\n# Logging INVALID packets is a DoS vector (fills disk/logs).\niptables  -A INPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ------------------------------------------------------------------\n# 5. ICMP / ICMPv6 HANDLING (Restricted to eth0)\n# ------------------------------------------------------------------\n# IPv4: Allow only essential types on the external interface.\n# Types: 0=Echo Reply, 3=Dest Unreach (inc PMTUD), 8=Echo Request (Ping), 11=Time Exceeded, 12=Param Problem\niptables -A INPUT -i eth0 -p icmp --icmp-type 0  -j ACCEPT  # Echo Reply\niptables -A INPUT -i eth0 -p icmp --icmp-type 3  -j ACCEPT  # Destination Unreachable (Critical for PMTUD)\niptables -A INPUT -i eth0 -p icmp --icmp-type 8  -j ACCEPT  # Echo Request (Ping)\niptables -A INPUT -i eth0 -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded (Traceroute)\niptables -A INPUT -i eth0 -p icmp --icmp-type 12 -j ACCEPT  # Parameter Problem\n# All other IPv4 ICMP types (Redirect 5, Timestamp 13/14, Addr Mask 17/18) fall to DROP policy.\n\n# IPv6: ICMPv6 is MANDATORY for operation (NDP, RA, PMTUD, MLD).\n# Allow ALL ICMPv6 on eth0. Kernel handles rate limiting for NDP/RA.\n# We explicitly rate-limit Echo Request (128) to prevent ping floods, allow rest unrestricted.\nip6tables -A INPUT -i eth0 -p ipv6-icmp --icmpv6-type 128 -m limit --limit 10/s --limit-burst 20 -j ACCEPT  # Echo Request (Rate Limited)\nip6tables -A INPUT -i eth0 -p ipv6-icmp -j ACCEPT  # All other ICMPv6 (NDP, RA, PMTUD, MLD, etc.)\n\n# ------------------------------------------------------------------\n# 6. SSH ACCESS (TCP 22) WITH RATE LIMITING (Restricted to eth0)\n# ------------------------------------------------------------------\n# New connections to port 22 jump to SSH_GUARD chain (Rate Limit -> Log/Drop or Accept)\niptables  -A INPUT -i eth0 -p tcp --dport 22 -m conntrack --ctstate NEW -j SSH_GUARD\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -m conntrack --ctstate NEW -j SSH_GUARD\n\n# ------------------------------------------------------------------\n# 7. DEFAULT POLICIES (Enforce Default Deny)\n# ------------------------------------------------------------------\n# INPUT: DROP everything not explicitly allowed above.\n# FORWARD: DROP (Server is not a router).\n# OUTPUT: ACCEPT (Server may make any outgoing connections).\niptables  -P INPUT   DROP\niptables  -P FORWARD DROP\niptables  -P OUTPUT  ACCEPT\n\nip6tables -P INPUT   DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT  ACCEPT\n\n# ------------------------------------------------------------------\n# 8. PERSISTENCE (Save Rules)\n# ------------------------------------------------------------------\n# Uncomment the lines below after verifying connectivity.\n# Requires 'iptables-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL/CentOS/Fedora).\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n\necho \"----------------------------------------------------------\"\necho \"Firewall rules applied successfully.\"\necho \"Verify with:\"\necho \"  iptables  -L -v -n --line-numbers\"\necho \"  ip6tables -L -v -n --line-numbers\"\necho \"\"\necho \"IMPORTANT: Test SSH access from a SEPARATE terminal before closing this one.\"\necho \"To make persistent (Debian/Ubuntu): apt install iptables-persistent\"\necho \"To make persistent (RHEL/CentOS):   systemctl enable iptables ip6tables\"\necho \"----------------------------------------------------------\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

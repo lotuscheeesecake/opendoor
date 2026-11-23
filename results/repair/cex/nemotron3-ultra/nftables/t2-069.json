@@ -1,0 +1,53 @@
+{
+ "intent": "t2-069",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 1667,
+   "tokens_out": 6000,
+   "latency_s": 95.55,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential baseline\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Invalid packets\n\n        # 2. IPv6 Neighbor Discovery (MANDATORY for IPv6 to work)\n        # Allows Router Advertisements, Neighbor Solicitation/Advertisement on eth0/eth1\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert, \n            nd-redirect \n        } accept\n\n        # 3. Services: Internet-facing (eth0) & LAN (eth1)\n        \n        # Allow HTTP on TCP 8080 from ANYWHERE (IPv4 + IPv6)\n        tcp dport 8080 accept\n\n        # Allow HTTPS (TCP 443) from ANYWHERE over IPv4 ONLY\n        meta nfproto ipv4 tcp dport 443 accept\n\n        # 4. Services: LAN Only (eth1) - Restricted by Source IP\n        \n        # SNMP (UDP 161) from Admin Net (10.20.5.0/24) and Backup Server (10.20.7.21)\n        iifname \"eth1\" udp dport 161 ip saddr { 10.20.5.0/24, 10.20.7.21 } accept\n\n        # NFS (TCP 2049) from Office LAN (10.20.0.0/16)\n        iifname \"eth1\" tcp dport 2049 ip saddr 10.20.0.0/16 accept\n\n        # Ping (ICMP Echo Request) from Office LAN (IPv4 10.20.0.0/16, IPv6 fd00:20::/64)\n        iifname \"eth1\" ip protocol icmp icmp type echo-request ip saddr 10.20.0.0/16 accept\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request ip6 saddr fd00:20::/64 accept\n\n        # 5. Logging (Optional: uncomment to log dropped packets)\n        # log prefix \"FW_DROP_IN: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic routed through the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules requested; default drop.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential baseline\n        oifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Replies to allowed inbound / established outbound\n        ct state invalid drop                                  # Invalid packets\n\n        # 2. Allowed Outbound Protocols (New connections only)\n        \n        # DNS (UDP 53 and TCP 53)\n        meta l4proto { udp, tcp } th dport 53 accept\n\n        # HTTP (TCP 80) and HTTPS (TCP 443)\n        tcp dport { 80, 443 } accept\n\n        # NTP (UDP 123)\n        udp dport 123 accept\n\n        # 3. Logging (Optional: uncomment to log blocked outbound)\n        # log prefix \"FW_DROP_OUT: \" flags all\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

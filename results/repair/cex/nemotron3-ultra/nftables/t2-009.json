@@ -1,0 +1,98 @@
+{
+ "intent": "t2-009",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 4,
+   "tokens_in": 1265,
+   "tokens_out": 1084,
+   "latency_s": 9.38,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 13,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 3,
+   "tokens_in": 1065,
+   "tokens_out": 5200,
+   "latency_s": 87.81,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 4,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 13
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 4,
+   "tokens_in": 1284,
+   "tokens_out": 1759,
+   "latency_s": 20.87,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default Deny\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. ICMPv4 (Essential: Dest Unreach, Time Exceeded, Param Problem)\n        # Echo Request (ping) intentionally omitted per requirements.\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 3. ICMPv6 (Essential for IPv6 operation: ND, RA, PMTUD)\n        # Echo Request (ping) intentionally omitted per requirements.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # ---------------------------------------------------------\n        # 4. Services: Allow from Anywhere (IPv4 + IPv6)\n        # ---------------------------------------------------------\n        # SIP (UDP 5060)\n        udp dport 5060 accept\n\n        # Minecraft (TCP 25565)\n        tcp dport 25565 accept\n\n        # ---------------------------------------------------------\n        # 5. Services: Restricted to Specific IPv4 Sources\n        # ---------------------------------------------------------\n        # MySQL (TCP 3306) - Build Machines 10.20.12.0/22\n        ip saddr 10.20.12.0/22 tcp dport 3306 accept\n\n        # SNMP (UDP 161) - Office LAN 10.20.0.0/16\n        ip saddr 10.20.0.0/16 udp dport 161 accept\n\n        # Elasticsearch (TCP 9200) - Partner 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 9200 accept\n\n        # ---------------------------------------------------------\n        # 6. Logging (Optional: Log dropped packets before implicit drop)\n        # ---------------------------------------------------------\n        # log prefix \"nft-drop-in: \" limit rate 5/minute\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default Allow\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Optional: Fast-path established/related (policy accept covers new too)\n        ct state established,related accept\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default Deny (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

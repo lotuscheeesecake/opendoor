@@ -1,0 +1,53 @@
+{
+ "intent": "t2-007",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2120,
+   "tokens_out": 4586,
+   "latency_s": 60.68,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- Essential \"Housekeeping\" Chains (Optional but recommended) ---\n# Create a chain for allowed inbound services for readability\niptables -N ALLOWED_IN\niptables -N ALLOWED_OUT\n\n# --- INPUT Chain (Incoming Traffic) ---\n\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related connections (REQUIRED for replies to outbound & active inbound)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow ICMP (Ping, Path MTU Discovery, etc.) - Rate limited\niptables -A INPUT -p icmp -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n\n# 4. SNMP (UDP 161) - VPN Gateway (203.0.113.17) + Office (203.0.113.0/28)\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.0/28 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. MySQL (TCP 3306) - Office Range Only (203.0.113.0/28)\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 203.0.113.0/28 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Elasticsearch (TCP 9200) - Partner Network (192.0.2.0/25)\niptables -A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.0/25 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. Log & Drop everything else (Optional logging)\niptables -A INPUT -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\n# Default Policy DROP handles the rest\n\n\n# --- OUTPUT Chain (Outgoing Traffic) ---\n\n# 1. Allow Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related (Replies to allowed INBOUND + Replies to allowed OUTBOUND)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow DNS (UDP 53) - New connections\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) - New connections\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. (Optional) Allow DHCP Client if interface uses DHCP (You have static IPs, so likely not needed)\niptables -A OUTPUT -o eth0 -p udp --sport 68 --dport 67 -j ACCEPT\n\n# 6. Log & Drop everything else\niptables -A OUTPUT -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\n# Default Policy DROP handles the rest\n\n# --- Flush existing rules & Set Default Policies ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- INPUT Chain (Incoming IPv6) ---\n\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ALLOW ALL ICMPv6 (CRITICAL for IPv6 operation: NDP, RA, RS, PMTUD)\n# Do NOT rate limit this heavily or NDP will fail.\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n\n# 4. (Optional) Allow DHCPv6 Client (if using SLAAC/DHCPv6 for address config)\nip6tables -A INPUT -i eth0 -p udp --sport 547 --dport 546 -j ACCEPT\n\n# 5. NO SERVICE PORTS OPEN (SNMP/MySQL/ES) because no IPv6 sources provided.\n#    If you have IPv6 sources, add rules here:\nip6tables -A INPUT -i eth0 -p udp --dport 161 -s 2001:db8:vpn::/64 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Log & Drop\nip6tables -A INPUT -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\n\n\n# --- OUTPUT Chain (Outgoing IPv6) ---\n\n# 1. Allow Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ALLOW ALL ICMPv6 (Required for outgoing Neighbor Solicitations, etc.)\nip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT\n\n# 4. Allow DNS (UDP 53)\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow HTTPS (TCP 443)\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Allow DHCPv6 Client (UDP 546) - Required if using IPv6 autoconfig\nip6tables -A OUTPUT -o eth0 -p udp --sport 546 --dport 547 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. Log & Drop\nip6tables -A OUTPUT -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\n\n# IPv4\n# [dropped] iptables -nvL --line-numbers\n# IPv6\n# [dropped] ip6tables -nvL --line-numbers\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# systemctl restart netfilter-persistent\n\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# OR\n# [dropped] iptables-save > /etc/sysconfig/iptables\n# [dropped] ip6tables-save > /etc/sysconfig/ip6tables\n\n    iptables -I INPUT -i eth0 -p tcp --dport 22 -s YOUR_MANAGEMENT_IP -m conntrack --ctstate NEW -j ACCEPT\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}
