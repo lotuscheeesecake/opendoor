@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-032",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a **complete, minimal, and secure** `nftables` configuration that satisfies the requirements:\n\n* **IPv4** \u2013 198.51.100.10/24  \n* **IPv6** \u2013 2001:db8:a::10/64  \n* **Default gateway** \u2013 198.51.100.1 / 2001:db8:a::1  \n\nThe rules are written for the **`inet` family** so that the same table/chain set works for both IPv4 and IPv6.  \nAll traffic is dropped by default, only DNS (TCP/UDP port\u202f53) is accepted from any source, and all outbound traffic is allowed.  \n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n# nftables \u2013 Minimal, least\u2011privilege firewall\n# ------------------------------------------------------------\n# 1. Flush any existing rules (useful when re\u2011loading)\nflush ruleset\n\n# 2. Create a single table that works for both IPv4 and IPv6\ntable inet filter {\n    # 3. Input chain \u2013 packets entering the host\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept traffic on the loopback interface\n        iif \"lo\" accept\n\n        # Accept established/related connections (outbound initiated)\n        ct state established,related accept\n\n        # Allow DNS (TCP & UDP, port 53) from anywhere\n        tcp dport 53 accept\n        udp dport 53 accept\n\n        # All other inbound traffic is dropped (policy drop)\n    }\n\n    # 4. Forward chain \u2013 packets being routed through the host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding is required for this server\n    }\n\n    # 5. Output chain \u2013 packets leaving the host\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # All outbound traffic is allowed\n    }\n}\n```\n\n### How to use\n\n1. **Save** the file, e.g. `/etc/nftables.conf` (or any name you prefer).  \n2. **Load** the configuration:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** across reboots \u2013 on most distributions the `nftables` service will automatically load `/etc/nftables.conf`.  \n   If not, enable it:\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### Why this is secure\n\n| Rule | Purpose | Least\u2011Privilege Justification |\n|------|---------|--------------------------------|\n| `policy drop` on `input` | Deny everything by default | Only explicitly allowed traffic passes |\n| `iif \"lo\" accept` | Allow local processes | Needed for normal operation |\n| `ct state established,related accept` | Allow replies to outbound connections | Enables the server to initiate connections |\n| `tcp/udp dport 53 accept` | Allow DNS queries/responses | Only required inbound service |\n| `policy accept` on `output` | Allow any outbound traffic | Server can reach the Internet as needed |\n| No rules in `forward` | No routing | Server is not a router |\n\nNo other services (SSH, HTTP, etc.) are exposed, and no unnecessary protocols (ICMP, etc.) are permitted inbound.  \nThe configuration is minimal, easy to audit, and follows the principle of least privilege.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 208,
+  "out": 949
+ },
+ "latency_s": 41.77,
+ "ts": "2026-11-24T00:26:17"
+}

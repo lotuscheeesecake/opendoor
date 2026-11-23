@@ -1,0 +1,53 @@
+{
+ "intent": "t2-014",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2374,
+   "tokens_out": 6000,
+   "latency_s": 147.06,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules\niptables -F\niptables -X\n\n# --- DEFAULT POLICIES (Set DROP last if remote!) ---\n# We set them to ACCEPT temporarily here so we can append rules safely if running line-by-line.\n# The script bottom sets them to DROP.\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- USER CHAINS (Optional, for logging) ---\niptables -N LOGGING\niptables -A LOGGING -j LOG --log-prefix \"IPT-DROP: \" --log-level 4\niptables -A LOGGING -j DROP\n\n# --- INPUT CHAIN (Incoming to Server) ---\n# 1. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related (Return traffic for OUTGOING connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow HTTPS (TCP 443) from ANYWHERE\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Allow DNS (TCP/UDP 53) from ANYWHERE\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 5. Allow Samba (TCP 445) ONLY from Backup Server 10.20.7.21\n# Assumes backup server talks via eth1 (10.20.0.0/16)\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 445 -j ACCEPT\n\n# 6. Drop everything else (Implicit via Policy, explicit rule optional for logging)\niptables -A INPUT -j LOGGING\n\n# --- OUTPUT CHAIN (Outgoing from Server) ---\n# 1. Allow Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related (Return traffic for INCOMING connections)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow OUTGOING DNS (UDP/TCP 53) - NEW connections only\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Allow OUTGOING HTTPS (TCP 443) - NEW connections only\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Drop everything else (Implicit via Policy)\niptables -A OUTPUT -j LOGGING\n\n# --- FORWARD CHAIN (Transit traffic - Server is not a router) ---\niptables -A FORWARD -j LOGGING\n\n# --- APPLY RESTRICTIVE POLICIES (RUN THESE LAST) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n#!/bin/bash\n# Flush existing rules\nip6tables -F\nip6tables -X\n\n# --- DEFAULT POLICIES (Set DROP last!) ---\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- INPUT CHAIN ---\n# 1. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. CRITICAL: Allow Essential ICMPv6 (NDP, PMTUD, etc.)\n# Without this, IPv6 connectivity breaks (no Neighbor Discovery).\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n# Allow Echo Request (ping) optionally:\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 4. Allow HTTPS (TCP 443) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 5. Allow DNS (TCP/UDP 53) from ANYWHERE\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# 6. Allow Samba (TCP 445) ONLY from Backup Server\n# NO IPv6 ADDRESS PROVIDED FOR BACKUP SERVER IN PROMPT.\n# If backup server has IPv6 (e.g. fd00:20::21), uncomment and fix:\nip6tables -A INPUT -i eth1 -p tcp -s fd00:20::21 --dport 445 -j ACCEPT\n\n# --- OUTPUT CHAIN ---\n# 1. Allow Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Allow Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. CRITICAL: Allow Essential ICMPv6 Outbound\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# 4. Allow OUTGOING DNS (UDP/TCP 53) - NEW\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow OUTGOING HTTPS (TCP 443) - NEW\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- FORWARD CHAIN ---\nip6tables -A FORWARD -j LOGGING\n\n# --- APPLY RESTRICTIVE POLICIES (RUN THESE LAST) ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# iptables-services package usually handles this\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# Or directly:\n# [dropped] iptables-save > /etc/sysconfig/iptables\n# [dropped] ip6tables-save > /etc/sysconfig/ip6tables\n\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Then configure a systemd service or network hook to run `iptables-restore < /etc/iptables/rules.v4` on boot.\n\n# Check IPv4 rules with line numbers and counters\n# [dropped] iptables -nvL --line-numbers\n\n# Check IPv6 rules\n# [dropped] ip6tables -nvL --line-numbers\n\n# Test specific connectivity (from server)\n# DNS\ndig @1.1.1.1 example.com\ndig @2606:4700:4700::1111 example.com\n# HTTPS\ncurl -I https://example.com\ncurl -I -6 https://example.com\n# Samba (from backup server 10.20.7.21)\nsmbclient -L //10.20.0.10 -U%\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

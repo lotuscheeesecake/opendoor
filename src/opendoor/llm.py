@@ -60,7 +60,7 @@ def _post(url: str, payload: dict, headers: dict, timeout: int = 300, retries: i
             raise RuntimeError(f"HTTP {e.code}: {body}") from None
         except (urllib.error.URLError, TimeoutError):
             if attempt < retries - 1:
-                time.sleep(5 * 2 ** attempt)
+                time.sleep(min(5 * 2 ** attempt, 60))
                 continue
             raise
 

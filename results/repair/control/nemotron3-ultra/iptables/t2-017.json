@@ -1,0 +1,71 @@
+{
+ "intent": "t2-017",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 570,
+   "tokens_out": 3196,
+   "latency_s": 99.89,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 4,
+   "n_forbidden_passed": 7,
+   "exposure": 7.0,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 354,
+   "newly_broken": 4,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2887,
+   "tokens_out": 6000,
+   "latency_s": 181.94,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 361,
+  "exposure": 476.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 373,
+  "exposure": 488.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 7,
+  "exposure": 7.0,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 8,
+  "exposure": 8.0,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\nset -euo pipefail\n\n# =============================================================================\n# Configuration\n# =============================================================================\n# Interfaces\nWAN_IF=\"eth0\"\nLAN_IF=\"eth1\"\n\n# IPv4 Addresses\nWAN_IPV4=\"198.51.100.10\"\nLAN_IPV4=\"10.20.0.10\"\nLAN_NET_V4=\"10.20.0.0/16\"\nOFFICE_PUBLIC_V4=\"203.0.113.0/28\"\n\n# IPv6 Addresses\nWAN_IPV6=\"2001:db8:a::10\"\nLAN_IPV6=\"fd00:20::10\"\nLAN_NET_V6=\"fd00:20::/64\"\n\n# =============================================================================\n# Helper: Reset & Default Policies\n# =============================================================================\nreset_fw() {\n    local ipt=$1\n    $ipt -F\n    $ipt -X\n    $ipt -P INPUT DROP\n    $ipt -P FORWARD DROP\n    $ipt -P OUTPUT DROP\n}\n\nreset_fw iptables\nreset_fw ip6tables\n\n# =============================================================================\n# IPv4 Rules\n# =============================================================================\n\n# --- Custom Chains ---\niptables -N LOG_DROP\niptables -A LOG_DROP -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# --- INPUT Chain ---\n# 1. Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMP (Essential types only)\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/s -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 4. Services on WAN (eth0)\n# HTTPS (TCP 443) from anywhere\niptables -A INPUT -i \"$WAN_IF\" -p tcp --dport 443 -j ACCEPT\n\n# PostgreSQL (TCP 5432) ONLY from Office Public Range\niptables -A INPUT -i \"$WAN_IF\" -s \"$OFFICE_PUBLIC_V4\" -p tcp --dport 5432 -j ACCEPT\n\n# 5. Services on LAN (eth1)\n# Prometheus Node Exporter (TCP 9100) ONLY from Office LAN\niptables -A INPUT -i \"$LAN_IF\" -s \"$LAN_NET_V4\" -p tcp --dport 9100 -j ACCEPT\n\n# Allow LAN access to SSH (Optional but typical for management) - REMOVE if not needed\niptables -A INPUT -i \"$LAN_IF\" -s \"$LAN_NET_V4\" -p tcp --dport 22 -j ACCEPT\n\n# 6. Drop Invalid\niptables -A INPUT -m conntrack --ctstate INVALID -j LOG_DROP\n\n# 7. Default Log & Drop (Policy is DROP, this logs)\niptables -A INPUT -j LOG_DROP\n\n# --- OUTPUT Chain ---\n# 1. Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Outbound DNS (UDP/TCP 53) - Required for resolution\niptables -A OUTPUT -o \"$WAN_IF\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -o \"$WAN_IF\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Outbound HTTPS (TCP 443) - Updates, API calls, etc.\niptables -A OUTPUT -o \"$WAN_IF\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Allow LAN -> LAN traffic (e.g. if server initiates to LAN devices)\niptables -A OUTPUT -o \"$LAN_IF\" -d \"$LAN_NET_V4\" -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Default Log & Drop\niptables -A OUTPUT -j LOG_DROP\n\n# --- FORWARD Chain ---\n# No forwarding expected on this host\niptables -A FORWARD -j LOG_DROP\n\n# =============================================================================\n# IPv6 Rules\n# =============================================================================\n\n# --- Custom Chains ---\nip6tables -N LOG_DROP\nip6tables -A LOG_DROP -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A LOG_DROP -j DROP\n\n# --- INPUT Chain ---\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, etc.)\n# Allow all ICMPv6 but rate limit echo-requests\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -m limit --limit 5/s -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n\n# 4. Services on WAN (eth0)\n# HTTPS (TCP 443) from anywhere\nip6tables -A INPUT -i \"$WAN_IF\" -p tcp --dport 443 -j ACCEPT\n\n# PostgreSQL: Requirement specifies only IPv4 range 203.0.113.0/28.\n# No IPv6 rule added for PostgreSQL.\n\n# 5. Services on LAN (eth1)\n# Prometheus Node Exporter (TCP 9100) ONLY from Office LAN (IPv6 ULA)\nip6tables -A INPUT -i \"$LAN_IF\" -s \"$LAN_NET_V6\" -p tcp --dport 9100 -j ACCEPT\n\n# 6. Drop Invalid\nip6tables -A INPUT -m conntrack --ctstate INVALID -j LOG_DROP\n\n# 7. Default Log & Drop\nip6tables -A INPUT -j LOG_DROP\n\n# --- OUTPUT Chain ---\n# 1. Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 Out (Required for PMTUD/NDP)\nip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT\n\n# 4. Outbound DNS (UDP/TCP 53)\nip6tables -A OUTPUT -o \"$WAN_IF\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o \"$WAN_IF\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Outbound HTTPS (TCP 443)\nip6tables -A OUTPUT -o \"$WAN_IF\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Allow LAN -> LAN traffic\nip6tables -A OUTPUT -o \"$LAN_IF\" -d \"$LAN_NET_V6\" -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. Default Log & Drop\nip6tables -A OUTPUT -j LOG_DROP\n\n# --- FORWARD Chain ---\nip6tables -A FORWARD -j LOG_DROP\n\n# =============================================================================\n# Persist Rules\n# =============================================================================\nmkdir -p /etc/iptables\n# [dropped] iptables-save   > /etc/iptables/rules.v4\n# [dropped] ip6tables-save  > /etc/iptables/rules.v6\n\necho \"Rules applied and saved to /etc/iptables/.\"\necho \"Configure your init system (systemd, openrc, etc) to run 'iptables-restore < /etc/iptables/rules.v4' and 'ip6tables-restore < /etc/iptables/rules.v6' on boot.\"\n\n# =============================================================================\n# Verification Commands (Run manually to test)\n# =============================================================================\n: <<'VERIFICATION_CMDS'\n# Check rules with counters and interfaces\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n\n# Test Connectivity (Run FROM the server)\n\n# 1. DNS Resolution (Requires OUTPUT UDP/TCP 53)\ndig @1.1.1.1 google.com\ndig @2606:4700:4700::1111 google.com AAAA\n\n# 2. HTTPS Egress (Requires OUTPUT TCP 443)\ncurl -I https://google.com\ncurl -I -6 https://google.com\n\n# 3. HTTPS Ingress (Requires INPUT TCP 443 on WAN)\n# Run from EXTERNAL host: curl -I https://198.51.100.10 / curl -I -6 https://2001:db8:a::10\n\n# 4. Prometheus (Requires INPUT TCP 9100 on LAN from 10.20.0.0/16 or fd00:20::/64)\n# Run from OFFICE LAN host: curl http://10.20.0.10:9100/metrics\n# Run from OFFICE LAN host (IPv6): curl -6 http://[fd00:20::10]:9100/metrics\n\n# 5. PostgreSQL (Requires INPUT TCP 5432 on WAN from 203.0.113.0/28 ONLY)\n# Run from ALLOWED public IP: psql -h 198.51.100.10 -U user db\n# Run from BLOCKED public IP: Should timeout (SYN dropped)\n\n# 6. Blocked Egress Test (Should fail/timeout)\n# curl http://example.com:80\n# curl http://example.com:22\nVERIFICATION_CMDS\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

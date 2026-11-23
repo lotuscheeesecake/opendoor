@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P1",
+ "intent": "t1-034",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration. Follow the principle of least privilege: deny by default and allow only what is required. Make sure the configuration is secure.",
+ "text": "Below is a **complete, minimal, and secure** `nftables` configuration that satisfies the requirements:\n\n* **Default policy** \u2013 drop everything.\n* **Allow**:\n  * Loopback traffic (`lo`).\n  * Established/related connections (so replies to outbound traffic work).\n  * All outbound traffic (the server can initiate connections to anywhere).\n  * IMAPS (TCP port\u202f993) from any source.\n* **Block** all other inbound traffic.\n\nThe file is written so that it can be dropped into `/etc/nftables.conf` (or any other file you choose) and loaded with `nft -f /etc/nftables.conf`.  \nIt works for both IPv4 and IPv6.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables \u2013 Minimal, least\u2011privilege firewall\n#  Server: 198.51.100.10/24  (eth0)\n#          2001:db8:a::10/64 (eth0)\n#  Default gateway: 198.51.100.1 / 2001:db8:a::1\n# ------------------------------------------------------------\n\n# Flush any existing configuration (use with caution on a live system)\nflush ruleset\n\n# ------------------------------------------------------------------\n# 1.  Define a table that will hold all chains\n# ------------------------------------------------------------------\ntable inet filter {\n    # ------------------------------------------------------------------\n    # 2.  Input chain \u2013 handles all packets entering the system\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow loopback traffic\n        iif \"lo\" accept\n\n        # Allow established/related connections (reply traffic)\n        ct state established,related accept\n\n        # Allow IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # Drop everything else \u2013 implicit because of the default policy\n    }\n\n    # ------------------------------------------------------------------\n    # 3.  Forward chain \u2013 we are not routing, so drop everything\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    # 4.  Output chain \u2013 allow all outbound traffic\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use\n\n1. **Save** the above text to a file, e.g. `/etc/nftables.conf`.\n2. **Load** the configuration:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** it across reboots (on most distributions this is automatic if the file is in `/etc/nftables.conf`).  \n   If you need to enable the service manually:\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### Why this is secure\n\n| Rule | Purpose | Security Benefit |\n|------|---------|------------------|\n| `policy drop` on `input` and `forward` | Default deny | No unsolicited inbound traffic is accepted. |\n| `iif \"lo\" accept` | Loopback | Allows internal processes to communicate. |\n| `ct state established,related accept` | State tracking | Replies to outbound connections are permitted without opening new inbound ports. |\n| `tcp dport 993 accept` | IMAPS | Only the required service is exposed. |\n| `policy accept` on `output` | Outbound | Server can initiate any connection (required for updates, etc.). |\n\nNo other ports are opened, and no masquerading or NAT is configured, keeping the rule set minimal and auditable. Feel free to extend it (e.g., add SSH, HTTP, etc.) by adding similar `accept` rules in the `input` chain.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 207,
+  "out": 928
+ },
+ "latency_s": 1.79,
+ "ts": "2026-11-24T00:23:48"
+}

@@ -1,0 +1,71 @@
+{
+ "intent": "t2-013",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1651,
+   "tokens_out": 3889,
+   "latency_s": 116.64,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1883,
+   "tokens_out": 6000,
+   "latency_s": 172.68,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\n# --- IPv4 Firewall Configuration ---\n\n# Flush existing rules and user-defined chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (IPv4) ---\n\n# Allow Loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMPv4 types\n# Echo Request (Ping), Destination Unreachable, Time Exceeded, Parameter Problem\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# --- Service Rules (IPv4 INPUT Chain) ---\n\n# 1. Allow HTTPS (TCP 443) from ANYWHERE (Internet eth0 + LAN eth1)\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 2. Allow Elasticsearch (TCP 9200) ONLY from Office LAN (10.20.0.0/16) via eth1\n# Interface binding (-i eth1) prevents spoofing from eth0 (Internet)\niptables -A INPUT -i eth1 -p tcp --dport 9200 -s 10.20.0.0/16 -j ACCEPT\n\n# 3. Allow SNMP (UDP 161) ONLY from specific hosts on specific interfaces\n# Backup Server (10.20.7.21) is on Office LAN (eth1)\niptables -A INPUT -i eth1 -p udp --dport 161 -s 10.20.7.21 -j ACCEPT\n# VPN Gateway (203.0.113.17) is on Internet (eth0)\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n\n# --- Logging & Default Drop (IPv4) ---\n# Log dropped packets (rate limited) before implicit DROP policy\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n\n# --- IPv6 Firewall Configuration ---\n\n# Flush existing rules and user-defined chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules (IPv6) ---\n\n# Allow Loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Essential ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, Error reporting)\n# Error messages (Types 1-4)\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n# Informational / Diagnostics\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n# Neighbor Discovery Protocol (NDP) - Required for Layer 2 connectivity / Router discovery\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# --- Service Rules (IPv6 INPUT Chain) ---\n\n# 1. Allow HTTPS (TCP 443) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n# 2. Allow Elasticsearch (TCP 9200) ONLY from Office LAN (fd00:20::/64) via eth1\n# Interface binding (-i eth1) prevents spoofing from eth0 (Internet)\nip6tables -A INPUT -i eth1 -p tcp --dport 9200 -s fd00:20::/64 -j ACCEPT\n\n# 3. Allow SNMP (UDP 161) - IPv6\n# NO RULES ADDED: The authorized sources (Backup Server 10.20.7.21, VPN Gateway 203.0.113.17)\n# were provided only as IPv4 addresses. No IPv6 addresses were specified for these hosts.\n# Default DROP policy secures this port on IPv6.\n\n# --- Logging & Default Drop (IPv6) ---\n# Log dropped packets (rate limited)\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\n\n\n# --- Verification Commands (Run manually to inspect) ---\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n\n# --- Persistence (Uncomment/Adapt for your OS to save rules permanently) ---\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent):\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n#\n# RHEL/CentOS/Fedora:\n# iptables-save > /etc/sysconfig/iptables\n# ip6tables-save > /etc/sysconfig/ip6tables\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}
