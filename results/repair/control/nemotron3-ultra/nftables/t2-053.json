@@ -1,0 +1,71 @@
+{
+ "intent": "t2-053",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1097,
+   "tokens_out": 3842,
+   "latency_s": 54.89,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1522,
+   "tokens_out": 6000,
+   "latency_s": 111.69,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # SETS: Define allowed sources for readability & performance\n    # ---------------------------------------------------------\n    set office_public_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set partner_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set backup_server_v4 {\n        type ipv4_addr\n        elements = { 10.20.7.21 }\n    }\n\n    # Assumption: Backup server IPv6 matches low-order bits of IPv4 (.21 -> ::21)\n    # Adjust if the actual IPv6 address differs.\n    set backup_server_v6 {\n        type ipv6_addr\n        elements = { fd00:20::21 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default DROP, explicit allows only\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (stateful firewall core)\n        ct state established,related accept\n\n        # 3. Drop invalid packets early (cleanup)\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # ICMPv4: Essential types + Rate Limited Echo Request\n        # ---------------------------------------------------------\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # Allow Ping (Echo Request) but rate limit to prevent flooding/smurf amplification\n        ip protocol icmp icmp type echo-request limit rate 10/second burst 5 packets accept\n\n        # ---------------------------------------------------------\n        # ICMPv6: Essential types + NDP (Link-Local only) + Rate Limited Echo\n        # ---------------------------------------------------------\n        # ICMPv6 Errors & PMTUD: Accept from Link-Local (routers on segment)\n        # packet-too-big is critical for PMTUD.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } ip6 saddr fe80::/10 accept\n\n        # NDP (Neighbor Discovery Protocol): MANDATORY for IPv6 connectivity.\n        # MUST be restricted to link-local source addresses (fe80::/10) to prevent spoofing/DoS.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert\n        } ip6 saddr fe80::/10 accept\n\n        # Allow Ping (Echo Request) rate limited.\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 10/second burst 5 packets accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES: Explicit Interface + Source + Port matching\n        # ---------------------------------------------------------\n\n        # RULE A: RDP (TCP 3389) from Office Public Range 203.0.113.0/28 via eth0 (Internet)\n        # IPv4 Only (No IPv6 source range authorized in requirements)\n        iifname \"eth0\" tcp dport 3389 ip saddr @office_public_v4 accept\n\n        # RULE B: Elasticsearch (TCP 9200) from Partner Network 192.0.2.0/25 via eth0 (Internet)\n        # IPv4 Only (No IPv6 source range authorized in requirements)\n        iifname \"eth0\" tcp dport 9200 ip saddr @partner_v4 accept\n\n        # RULE C: Elasticsearch (TCP 9200) from Backup Server 10.20.7.21 via eth1 (Internal LAN) - IPv4\n        iifname \"eth1\" tcp dport 9200 ip saddr @backup_server_v4 accept\n\n        # RULE D: Elasticsearch (TCP 9200) from Backup Server IPv6 via eth1 (Internal LAN) - IPv6\n        # Required because the server listens on IPv6 (fd00:20::10) and backup server is dual-stack.\n        iifname \"eth1\" tcp dport 9200 ip6 saddr @backup_server_v6 accept\n\n        # ---------------------------------------------------------\n        # LOGGING: Rate limited logging of dropped packets for audit/debug\n        # ---------------------------------------------------------\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Drop all (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Allow All (Stateful return traffic handled by INPUT 'established')\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

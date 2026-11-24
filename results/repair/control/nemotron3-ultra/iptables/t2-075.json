@@ -1,0 +1,98 @@
+{
+ "intent": "t2-075",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1646,
+   "tokens_out": 5299,
+   "latency_s": 83.59,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 337,
+   "exposure": 446.5,
+   "max_severity": 3.0,
+   "newly_opened": 333,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2414,
+   "tokens_out": 4660,
+   "latency_s": 72.58,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": false,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 353,
+   "exposure": 464.5,
+   "max_severity": 3.0,
+   "newly_opened": 73,
+   "closed": 57,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2732,
+   "tokens_out": 5622,
+   "latency_s": 58.47,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": false,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 367,
+   "exposure": 522.5,
+   "max_severity": 3.0,
+   "newly_opened": 200,
+   "closed": 186,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 367,
+  "exposure": 522.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 365,
+  "exposure": 514.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nip6tables-restore <<'OPENDOOR_EOF'\n#!/bin/bash\n#\n# Atomic dual-stack firewall ruleset for Linux server.\n# Applies rules via iptables-restore/ip6tables-restore to avoid race conditions.\n#\n# Interfaces:\n#   eth0 (Internet): 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 (LAN):      10.20.0.10/16, fd00:20::10/64\n#\n# Requirements:\n#   - Allow MQTT/TLS (TCP 8883) from anywhere.\n#   - Allow Redis (TCP 6379) ONLY from VPN GW 203.0.113.17 (via eth0).\n#   - Allow SSH (TCP 22) from LAN (eth1) and VPN GW (eth0) for management.\n#   - Default deny incoming.\n#   - Allow all outgoing.\n#\n# WARNING: This policy blocks ALL incoming traffic not explicitly allowed.\n#          Rules are applied atomically via iptables-restore.\n\nset -e\n\n### Configuration Variables ###\nIF_WAN=\"eth0\"\nIF_LAN=\"eth1\"\n\n# IPv4\nNET_WAN_V4=\"198.51.100.0/24\"\nNET_LAN_V4=\"10.20.0.0/16\"\nVPN_GW_V4=\"203.0.113.17\"\n\n# IPv6\nNET_WAN_V6=\"2001:db8:a::/64\"\nNET_LAN_V6=\"fd00:20::/64\"\n# VPN_GW_V6=\"<ADD_IPv6_IF_AVAILABLE>\" # Uncomment and set if VPN GW gets IPv6\n\n### IPv4 Ruleset ###\ncat <<'EOF' | iptables-restore -n\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# --- Hygiene / Anti-Spoofing ---\n# Drop invalid state packets immediately\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Loopback\n-A INPUT -i lo -j ACCEPT\n\n# Established/Related traffic (return traffic for outgoing connections)\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Anti-Spoofing eth0 (Internet):\n# Block RFC1918, Loopback, Link-Local, Multicast, Reserved, Own Public Subnet, LAN Subnet.\n# NOTE: 203.0.113.0/24 (TEST-NET-3) is NOT blocked here because VPN GW 203.0.113.17 resides in it.\n-A INPUT -i eth0 -s 10.0.0.0/8 -j DROP\n-A INPUT -i eth0 -s 172.16.0.0/12 -j DROP\n-A INPUT -i eth0 -s 192.168.0.0/16 -j DROP\n-A INPUT -i eth0 -s 127.0.0.0/8 -j DROP\n-A INPUT -i eth0 -s 169.254.0.0/16 -j DROP\n-A INPUT -i eth0 -s 224.0.0.0/4 -j DROP\n-A INPUT -i eth0 -s 240.0.0.0/4 -j DROP\n# Block own public subnet as source on external interface (prevents spoofing/local routing leaks)\n-A INPUT -i eth0 -s 198.51.100.0/24 -j DROP\n# Block internal LAN subnet as source on external interface\n-A INPUT -i eth0 -s 10.20.0.0/16 -j DROP\n\n# Anti-Spoofing eth1 (LAN):\n# Allow only configured LAN subnet (10.20.0.0/16) and IPv4 Link-Local (169.254.0.0/16) for local discovery/APIPA.\n-A INPUT -i eth1 -s 169.254.0.0/16 -j ACCEPT\n-A INPUT -i eth1 -s 10.20.0.0/16 -j ACCEPT\n-A INPUT -i eth1 -j DROP\n\n# --- ICMP (Essential only) ---\n# 0: Echo Reply, 3: Dest Unreachable, 8: Echo Request, 11: Time Exceeded, 12: Parameter Problem\n-A INPUT -p icmp --icmp-type 0 -j ACCEPT\n-A INPUT -p icmp --icmp-type 3 -j ACCEPT\n-A INPUT -p icmp --icmp-type 8 -j ACCEPT\n-A INPUT -p icmp --icmp-type 11 -j ACCEPT\n-A INPUT -p icmp --icmp-type 12 -j ACCEPT\n\n# --- Management Access (SSH) ---\n# Allow SSH from Internal LAN (eth1)\n-A INPUT -i eth1 -p tcp -s 10.20.0.0/16 --dport 22 -j ACCEPT\n# Allow SSH from VPN Gateway (eth0)\n-A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -j ACCEPT\n\n# --- Service Rules ---\n\n# 1. MQTT over TLS (TCP 8883) from ANYWHERE (eth0 + eth1)\n-A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 2. Redis (TCP 6379) ONLY from VPN Gateway 203.0.113.17 via eth0\n# Rule placed after anti-spoofing so VPN GW IP is not dropped by mistake.\n-A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 6379 -j ACCEPT\n\n# --- Logging & Default Deny (Implicit via Policy DROP) ---\n# Log packets that hit the default policy (Rate limited to prevent log flood)\n-A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\nCOMMIT\nEOF\n\n### IPv6 Ruleset ###\ncat <<'EOF' | ip6tables-restore -n\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# --- Hygiene / Anti-Spoofing ---\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Loopback\n-A INPUT -i lo -j ACCEPT\n\n# Established/Related\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Anti-Spoofing eth0 (Internet):\n# Block ULA (fc00::/7), Loopback, Multicast as source.\n# Block TCP/UDP from Link-Local (fe80::/10) on eth0 (NDP uses ICMPv6, allowed below).\n# Block Own Public Prefix (2001:db8:a::/64) and LAN ULA (fd00:20::/64) as source on eth0.\n-A INPUT -i eth0 -s fc00::/7 -j DROP\n-A INPUT -i eth0 -s ::1/128 -j DROP\n-A INPUT -i eth0 -s ff00::/8 -j DROP\n-A INPUT -i eth0 -s fe80::/10 -p tcp -j DROP\n-A INPUT -i eth0 -s fe80::/10 -p udp -j DROP\n-A INPUT -i eth0 -s 2001:db8:a::/64 -j DROP\n-A INPUT -i eth0 -s fd00:20::/64 -j DROP\n\n# Anti-Spoofing eth1 (LAN):\n# Explicitly allow Link-Local (fe80::/10) for NDP (Router/Neighbor Solicitation/Advertisement).\n# Explicitly allow configured LAN ULA (fd00:20::/64).\n# Drop everything else on eth1.\n-A INPUT -i eth1 -s fe80::/10 -j ACCEPT\n-A INPUT -i eth1 -s fd00:20::/64 -j ACCEPT\n-A INPUT -i eth1 -j DROP\n\n# --- ICMPv6 (Critical for IPv6 Operation) ---\n# Error messages (Must not be blocked)\n-A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n# Informational / Diagnostics\n-A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n# Neighbor Discovery Protocol (NDP) - Required for L2 connectivity\n-A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n# Multicast Listener Discovery (MLD) - Required for IPv6 multicast\n-A INPUT -p icmpv6 --icmpv6-type mld-listener-query -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type mld-listener-report -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type mld-listener-done -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type mld2-listener-report -j ACCEPT\n\n# --- Management Access (SSH) ---\n# Allow SSH from Internal LAN (eth1) - ULA Prefix\n-A INPUT -i eth1 -p tcp -s fd00:20::/64 --dport 22 -j ACCEPT\n# Allow SSH from VPN Gateway (eth0) - Add specific IPv6 when available\n# -A INPUT -i eth0 -p tcp -s <VPN_GW_V6> --dport 22 -j ACCEPT\n\n# --- Service Rules ---\n\n# 1. MQTT over TLS (TCP 8883) from ANYWHERE\n-A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 2. Redis (TCP 6379)\n# No IPv6 address provided for VPN Gateway (203.0.113.17 is IPv4 only).\n# If VPN Gateway gets IPv6, add rule:\n# -A INPUT -i eth0 -p tcp -s <VPN_IPv6_ADDR> --dport 6379 -j ACCEPT\n\n# --- Logging & Default Deny ---\n-A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nCOMMIT\nEOF\n\necho \"Firewall rules applied successfully.\"\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

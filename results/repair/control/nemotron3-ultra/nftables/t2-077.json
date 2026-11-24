@@ -1,0 +1,98 @@
+{
+ "intent": "t2-077",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1283,
+   "tokens_out": 1950,
+   "latency_s": 35.21,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1349,
+   "tokens_out": 4146,
+   "latency_s": 82.61,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1530,
+   "tokens_out": 5117,
+   "latency_s": 64.54,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 5
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed sources for restricted services (IPv4 only per requirements)\n    # ---------------------------------------------------------\n    set ssh_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17 }\n    }\n\n    set snmp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain: Incoming traffic to the server\n    # Policy: DROP (Default Deny)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # -----------------------------------------------------\n        # Allow loopback traffic\n        iifname \"lo\" accept\n\n        # Allow established/related connections (stateful firewall)\n        ct state established,related accept\n\n        # Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 2. ICMP / ICMPv6 (Critical for operation, PMTUD, Neighbor Discovery)\n        # -----------------------------------------------------\n        # --- IPv4 ICMP ---\n        # Allow essential error types (PMTUD, etc.)\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        # Allow Echo Request (ping) with rate limiting\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # --- IPv6 ICMPv6 ---\n        # Allow core Neighbor Discovery (replaces ARP), Path MTU Discovery, and Error reporting.\n        # Explicitly DROP Router Advertisements (RA) and Redirects (security hardening: static config).\n        # Allow MLD (Multicast Listener Discovery) for link-local multicast operation.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        # Allow IPv6 Echo Request (ping) with rate limiting\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 3. Explicit Service Rules\n        # -----------------------------------------------------\n        # Match 'ct state new' to ensure we only accept valid connection initiations.\n\n        # OpenVPN (UDP 1194) - From Anywhere (Any Interface) - IPv4 & IPv6\n        udp dport 1194 ct state new accept\n\n        # IMAPS (TCP 993) - From Anywhere (Any Interface) - IPv4 & IPv6\n        tcp dport 993 ct state new accept\n\n        # SSH (TCP 22) - ONLY from VPN Gateway 203.0.113.17 on Internet (eth0) - IPv4 Only\n        iifname \"eth0\" ip saddr @ssh_allowed tcp dport 22 ct state new accept\n\n        # SNMP (UDP 161) - ONLY from Admin Network 10.20.5.0/24 on Internal LAN (eth1) - IPv4 Only\n        iifname \"eth1\" ip saddr @snmp_allowed udp dport 161 ct state new accept\n\n        # 4. Logging & Final Drop\n        # -----------------------------------------------------\n        # Log dropped packets (rate limited to avoid log floods)\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" drop\n        \n        # Implicit drop via 'policy drop' above\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain: Outgoing traffic from the server\n    # Policy: ACCEPT (Allow All Outgoing)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain: Transit traffic (Server is not a router)\n    # Policy: DROP\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

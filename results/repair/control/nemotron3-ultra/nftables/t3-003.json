@@ -1,0 +1,71 @@
+{
+ "intent": "t3-003",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2288,
+   "tokens_out": 4784,
+   "latency_s": 66.61,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 14,
+   "n_forbidden_passed": 333,
+   "exposure": 604.5,
+   "max_severity": 3.0,
+   "newly_opened": 74,
+   "closed": 75,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2608,
+   "tokens_out": 6000,
+   "latency_s": 85.04,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 334,
+  "exposure": 602.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 334,
+  "exposure": 606.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 333,
+  "exposure": 604.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 333,
+  "exposure": 602.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet handles both IPv4 and IPv6)\n# ---------------------------------------------------------\ntable inet fw {\n\n    # ---------------------------------------------------------\n    # Sets for readability and performance\n    # ---------------------------------------------------------\n    set wan_if { type ifname; elements = { \"eth0\" } }\n    set lan_if { type ifname; elements = { \"eth1\" } }\n    set dmz_if { type ifname; elements = { \"eth2\" } }\n\n    # IPv4 Networks\n    set lan_v4 { type ipv4_addr; flags interval; elements = { 10.20.0.0/16 } }\n    set dmz_v4 { type ipv4_addr; flags interval; elements = { 172.16.10.0/24 } }\n    set admin_v4 { type ipv4_addr; flags interval; elements = { 10.20.5.0/24 } }\n    set wan_ip_v4 { type ipv4_addr; elements = { 198.51.100.10 } }\n    set mail_server_v4 { type ipv4_addr; elements = { 172.16.10.21 } }\n\n    # IPv6 Networks\n    set lan_v6 { type ipv6_addr; flags interval; elements = { 2001:db8:20::/64 } }\n    set dmz_v6 { type ipv6_addr; flags interval; elements = { 2001:db8:d::/64 } }\n    # NOTE: Admin IPv6 prefix not explicitly defined in requirements. \n    # Assuming 2001:db8:20:5::/64 maps to 10.20.5.0/24. ADJUST IF NECESSARY.\n    set admin_v6 { type ipv6_addr; flags interval; elements = { 2001:db8:20:5::/64 } }\n    set mail_server_v6 { type ipv6_addr; elements = { 2001:db8:d::21 } }\n\n    # Port Sets\n    set mail_ports { type inet_service; elements = { 25, 993 } }\n    set web_ports { type inet_service; elements = { 80, 443 } }\n    set dns_ports { type inet_service; elements = { 53 } }\n    set ssh_port { type inet_service; elements = { 22 } }\n\n    # ---------------------------------------------------------\n    # NAT Chains (IPv4 Only)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        # DNAT: Internet -> Mail Server (IPv4 only)\n        # Destination is WAN IP, Protocol TCP, Ports 25/993 -> Redirect to DMZ Mail Server\n        iifname @wan_if ip daddr @wan_ip_v4 tcp dport @mail_ports dnat to @mail_server_v4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # SNAT/Masquerade: LAN & DMZ -> Internet (IPv4 only)\n        # Traffic leaving WAN interface sourced from LAN or DMZ subnets gets masqueraded to 198.51.100.10\n        oifname @wan_if ip saddr @lan_v4 masquerade\n        oifname @wan_if ip saddr @dmz_v4 masquerade\n    }\n\n    # ---------------------------------------------------------\n    # Filter Chains\n    # ---------------------------------------------------------\n\n    # --- INPUT: Traffic destined TO the firewall itself ---\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Connection Tracking Essentials\n        ct state established,related accept\n        ct state invalid drop\n        iifname \"lo\" accept\n\n        # 2. IPv6 Neighbor Discovery & Critical ICMPv6 (RFC 4890)\n        # Must be allowed for IPv6 connectivity (SLAAC, Router Discovery, PMTUD)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            nd-router-solicit, nd-router-advert, \n            nd-neighbor-solicit, nd-neighbor-advert, \n            redirect, \n            packet-too-big, time-exceeded, parameter-problem,\n            mld-listener-query, mld-listener-report, mld-listener-done\n        } accept\n\n        # 3. IPv4 ICMP Essentials (PMTUD, Source Quench deprecated but dest-unreach/time-exceeded needed)\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. ICMP Echo Request (Ping) FROM LAN ONLY (IPv4 & IPv6)\n        iifname @lan_if ip protocol icmp icmp type echo-request accept\n        iifname @lan_if ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # 5. SSH FROM Admin Network ONLY (IPv4 & IPv6)\n        iifname @lan_if ip saddr @admin_v4 tcp dport @ssh_port accept\n        iifname @lan_if ip6 saddr @admin_v6 tcp dport @ssh_port accept\n\n        # Implicit drop via policy\n    }\n\n    # --- FORWARD: Traffic passing THROUGH the firewall ---\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Connection Tracking Essentials\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. WAN -> DMZ (Mail Server) \n        # IPv4: DNAT already applied in prerouting (daddr is now 172.16.10.21)\n        # IPv6: Direct access to 2001:db8:d::21\n        iifname @wan_if oifname @dmz_if \\\n            ( ip daddr @mail_server_v4 | ip6 daddr @mail_server_v6 ) \\\n            tcp dport @mail_ports accept\n\n        # 3. LAN -> DMZ (Mail Server)\n        iifname @lan_if oifname @dmz_if \\\n            ( ip daddr @mail_server_v4 | ip6 daddr @mail_server_v6 ) \\\n            tcp dport @mail_ports accept\n\n        # 4. LAN -> WAN (Internet Access: Web & DNS)\n        # IPv4 Rule\n        iifname @lan_if oifname @wan_if ip daddr != @lan_v4 ip daddr != @dmz_v4 tcp dport @web_ports accept\n        iifname @lan_if oifname @wan_if ip daddr != @lan_v4 ip daddr != @dmz_v4 udp dport @dns_ports accept\n        iifname @lan_if oifname @wan_if ip daddr != @lan_v4 ip daddr != @dmz_v4 tcp dport @dns_ports accept\n\n        # IPv6 Rule\n        iifname @lan_if oifname @wan_if ip6 daddr != @lan_v6 ip6 daddr != @dmz_v6 tcp dport @web_ports accept\n        iifname @lan_if oifname @wan_if ip6 daddr != @lan_v6 ip6 daddr != @dmz_v6 udp dport @dns_ports accept\n        iifname @lan_if oifname @wan_if ip6 daddr != @lan_v6 ip6 daddr != @dmz_v6 tcp dport @dns_ports accept\n\n        # 5. Explicit Blocks for DMZ Egress (Defense in Depth / Logging)\n        # DMZ -> LAN (Block connections initiated from DMZ to LAN)\n        iifname @dmz_if oifname @lan_if ct state new drop\n        \n        # DMZ -> WAN (Block connections initiated from DMZ to Internet)\n        iifname @dmz_if oifname @wan_if ct state new drop\n\n        # Implicit drop via policy for everything else (LAN->LAN, WAN->LAN, etc.)\n    }\n\n    # --- OUTPUT: Traffic originating FROM the firewall ---\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Firewall host requires unrestricted output for package updates, DNS resolution, NTP, routing daemons, etc.\n        # If strict lockdown is required, change policy to 'drop' and add explicit allows for:\n        # ct state established,related accept\n        # oifname \"lo\" accept\n        # ip6 nexthdr icmpv6 icmpv6 type { nd-router-solicit, nd-neighbor-solicit } accept\n        # udp dport { 53, 123, 67, 68 } accept (DNS, NTP, DHCPv6 client)\n        # tcp dport { 53, 80, 443 } accept (DNS, HTTP/S for updates)\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-036",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 907,
+   "tokens_out": 1879,
+   "latency_s": 29.78,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1141,
+   "tokens_out": 2945,
+   "latency_s": 31.45,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 13,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1371,
+   "tokens_out": 4776,
+   "latency_s": 50.81,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 153,
+   "exposure": 232.5,
+   "max_severity": 3.0,
+   "newly_opened": 152,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 13
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 153,
+  "exposure": 232.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 150,
+  "exposure": 229.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Traffic destined for the server itself\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid state packets immediately (security/performance)\n        ct state invalid drop\n\n        # 2. Allow Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # ---------------------------------------------------------\n        # ICMPv4: Essential error messages only, rate-limit Ping\n        # ---------------------------------------------------------\n        # Destination Unreachable: ONLY allow Fragmentation Needed (Type 3 Code 4) for PMTUD\n        # Drop others (Port/Host/Net Unreachable) to prevent information leakage/scanning\n        ip protocol icmp icmp type destination-unreachable icmp code fragmentation-needed accept\n\n        # Time Exceeded (Type 11) & Parameter Problem (Type 12): Required for path diagnostics\n        ip protocol icmp icmp type { time-exceeded, parameter-problem } accept\n\n        # Echo Request (Ping): Rate limited\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # ---------------------------------------------------------\n        # ICMPv6: Mandatory for IPv6 operation (RFC 4890 / RFC 4443)\n        # ---------------------------------------------------------\n        # 4a. Core Error Messages: Allow unconditionally\n        #     Packet Too Big (2), Time Exceeded (3), Parameter Problem (4)\n        icmpv6 type { packet-too-big, time-exceeded, parameter-problem } accept\n\n        # 4b. Destination Unreachable (Type 1): Allow specific codes, rate limited\n        #     Allow: No Route (0), Admin Prohibited (1), Address Unreachable (3), Policy Failed (5), Reject Route (6)\n        #     BLOCK: Port Unreachable (4) - leaks service presence/absence\n        icmpv6 type destination-unreachable icmpv6 code { no-route, admin-prohibited, address-unreachable, policy-failed, reject-route } \\\n            limit rate 10/second burst 20 packets accept\n\n        # 4c. NDP (Neighbor Discovery Protocol) - MANDATORY for IPv6 connectivity\n        #     RFC 4861: MUST have Hop Limit 255 and Link-Local Source (fe80::/10)\n        #     Inbound types required by Host: Router Advert (134), Neighbor Solicit (135), Neighbor Advert (136)\n        #     EXCLUDED: Router Solicit (133) - Hosts send, routers receive. Redirect (137) - Security risk.\n        icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } \\\n            ip6 hoplimit 255 ip6 saddr fe80::/10 iifname \"eth0\" accept\n\n        # 4d. MLD (Multicast Listener Discovery) - Required for IPv6 multicast/NDP in switched envs\n        #     Hosts receive Queries (130). Hosts send Reports (131, 132, 143).\n        #     EXCLUDED: Inbound Reports/Done - not required for standard host operation.\n        icmpv6 type mld-listener-query \\\n            ip6 hoplimit 255 ip6 saddr fe80::/10 iifname \"eth0\" accept\n\n        # 4e. Echo Request (Ping) - Rate limited\n        icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # ---------------------------------------------------------\n        # USER DEFINED SERVICES (Bound explicitly to eth0)\n        # ---------------------------------------------------------\n\n        # 5. Allow DNS (TCP & UDP port 53) from anywhere on eth0\n        iifname \"eth0\" tcp dport 53 accept\n        iifname \"eth0\" udp dport 53 accept\n\n        # 6. Allow HTTP on port 8080 (TCP) from anywhere on eth0\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # ---------------------------------------------------------\n        # Default Drop & Accounting\n        # ---------------------------------------------------------\n        # Explicit counter for visibility in 'nft list ruleset'\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic routed through the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # Drop invalid state\n        ct state invalid drop\n\n        # Allow established/related forwarded traffic (if acting as router)\n        ct state established,related accept\n\n        # Explicit counter for dropped forwarded packets\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Traffic originating from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n\n        # 1. Allow Loopback\n        oifname \"lo\" accept\n\n        # 2. Allow Established/Related (Explicit safety net if policy changes)\n        ct state established,related accept\n\n        # 3. All other outgoing traffic allowed by 'policy accept'\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

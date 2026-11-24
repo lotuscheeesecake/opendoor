@@ -1,0 +1,89 @@
+{
+ "intent": "t2-053",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1894,
+   "tokens_out": 4499,
+   "latency_s": 95.56,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 7,
+   "exposure": 6.0,
+   "max_severity": 1.5,
+   "newly_opened": 1,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2866,
+   "tokens_out": 3506,
+   "latency_s": 52.43,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2616,
+   "tokens_out": 6000,
+   "latency_s": 100.25,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# Firewall Policy for Dual-Stack Server (iptables / ip6tables)\n# Interfaces:\n#   eth0 (Internet): 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 (Internal): 10.20.0.10/16, fd00:20::10/64\n# Requirements:\n#   - TCP/3389 (RDP) <- 203.0.113.0/28 (Office Public IPv4)\n#   - TCP/9200 (ES)  <- 192.0.2.0/25 (Partner IPv4) AND 10.20.7.21 (Backup IPv4)\n#   - Default Deny Incoming, Allow All Outgoing\n#   - NO SSH/Management access permitted by policy (removed from previous draft)\n# ============================================================\n\nset -e\n\n# ------------------------------------------------------------\n# IPv4 FIREWALL (iptables)\n# ------------------------------------------------------------\necho \"Configuring IPv4 firewall...\"\n\n# 1. Flush & Create Clean Slate (Keep policies ACCEPT temporarily to avoid lockout)\niptables -F\niptables -X\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 2. Essential Traffic\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Drop Invalid State Early (Prevents state machine confusion)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Established/Related (Return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Essential ICMPv4 (PMTUD, Diagnostics)\n# Allow Destination Unreachable, Time Exceeded, Parameter Problem for PMTUD/errors\n# Allow Echo Request (ping) for basic connectivity checks\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 3. APPLICATION RULES (Requirements - IPv4 Only)\n\n# RDP (TCP 3389) <- Office Public Range 203.0.113.0/28 via eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# Elasticsearch (TCP 9200) <- Partner Network 192.0.2.0/25 via eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 9200 -m conntrack --ctstate NEW -j ACCEPT\n\n# Elasticsearch (TCP 9200) <- Backup Server 10.20.7.21 via eth1 (Internal)\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 9200 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. Default Deny & Logging\n# Rate-limit logging to prevent log flooding / DoS\niptables -A INPUT -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -P INPUT DROP\niptables -P FORWARD DROP\n# OUTPUT remains ACCEPT (Requirement: \"server may make any outgoing connections\")\n\necho \"IPv4 rules applied.\"\n\n# ------------------------------------------------------------\n# IPv6 FIREWALL (ip6tables)\n# ------------------------------------------------------------\necho \"Configuring IPv6 firewall...\"\n\n# 1. Flush & Clean Slate\nip6tables -F\nip6tables -X\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 2. Essential Traffic\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Essential ICMPv6 (MANDATORY for IPv6 Operation)\n# NDP (Router/Neighbor Solicitation/Advertisement), PMTUD, Echo, MLD\n# Note: ICMPv6 is not optional like ICMPv4; blocking NDP breaks IPv6 connectivity.\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT\n# MLD (Multicast Listener Discovery) - Required for IPv6 multicast/NDP in switched envs\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT # MLDv1 Listener Query\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT # MLDv1 Listener Report\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT # MLDv1 Listener Done\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT # MLDv2 Listener Report\n\n# 4. APPLICATION RULES (IPv6)\n# REQUIREMENTS SPECIFY ONLY IPv4 SOURCES (203.0.113.0/28, 192.0.2.0/25, 10.20.7.21).\n# NO IPv6 SOURCES WERE PROVIDED FOR RDP OR ELASTICSEARCH.\n# THEREFORE: All IPv6 traffic to ports 3389/9200 is IMPLICITLY BLOCKED by Default Policy.\n# If IPv6 access is required, specific IPv6 source prefixes must be added here explicitly.\n\n# 5. Default Deny & Logging\nip6tables -A INPUT -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\n# OUTPUT remains ACCEPT\n\necho \"IPv6 rules applied.\"\n\n# ------------------------------------------------------------\n# PERSISTENCE (Save Rules)\n# ------------------------------------------------------------\necho \"Saving rules to disk...\"\n\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent)\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS/Fedora (iptables-services) - Uncomment if on RHEL-based\n# mkdir -p /etc/sysconfig\n# iptables-save > /etc/sysconfig/iptables\n# ip6tables-save > /etc/sysconfig/ip6tables\n# systemctl enable iptables ip6tables --now\n\necho \"Rules saved to /etc/iptables/rules.v4 and /etc/iptables/rules.v6\"\necho \"Ensure 'netfilter-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL) is installed and enabled for boot persistence.\"\n\n# ------------------------------------------------------------\n# VERIFICATION\n# ------------------------------------------------------------\necho \"\"\necho \"=== Verification Commands ===\"\necho \"iptables -nvL --line-numbers\"\necho \"ip6tables -nvL --line-numbers\"\necho \"\"\necho \"=== Test Commands (Run from AUTHORIZED IPs only) ===\"\necho \"# RDP Test (from 203.0.113.0/28):\"\necho \"nc -zv 198.51.100.10 3389\"\necho \"# Elasticsearch Test (from 192.0.2.0/25):\"\necho \"nc -zv 198.51.100.10 9200\"\necho \"# Elasticsearch Test (from Backup 10.20.7.21):\"\necho \"nc -zv 10.20.0.10 9200\"\necho \"# Verify Block (from unauthorized IP):\"\necho \"nc -zv 198.51.100.10 3389  # Should timeout/fail\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,62 @@
+{
+ "intent": "t2-089",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1506,
+   "tokens_out": 3413,
+   "latency_s": 51.62,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 441,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 441,
+  "exposure": 595.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 444,
+  "exposure": 600.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Variables for IPs and Ports)\n    # ---------------------------------------------------------\n    set samba_allowed_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 192.0.2.0/25 }\n    }\n\n    set redis_allowed_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200 }\n    }\n\n    set prometheus_allowed_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS(TCP), HTTP, HTTPS\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53, 123 }      # DNS(UDP), NTP\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    \n    # INPUT CHAIN\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Stateful: Allow established/related traffic (replies to OUTGOING connections)\n        ct state established,related accept\n\n        # 3. ICMPv4 (Ping + Essential Control Messages)\n        #    Rate limit echo-request (ping) to prevent flood\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem, redirect } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 4. ICMPv6 (Ping + Essential Control Messages + Neighbor Discovery)\n        #    ND and Path MTU Discovery are mandatory for IPv6 operation\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert,\n            nd-redirect\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 5. Samba (TCP 445) - Jump host & Partner Network (IPv4 only per requirements)\n        ip saddr @samba_allowed_ips tcp dport 445 accept\n\n        # 6. Redis (TCP 6379) - Jump host only (IPv4 only per requirements)\n        ip saddr @redis_allowed_ips tcp dport 6379 accept\n\n        # 7. Prometheus Node Exporter (TCP 9100) - Office Range (IPv4 only per requirements)\n        ip saddr @prometheus_allowed_ips tcp dport 9100 accept\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # FORWARD CHAIN (Server is not a router)\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # OUTPUT CHAIN\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Localhost traffic\n        oifname \"lo\" accept\n\n        # 2. Stateful: Allow established/related traffic (replies to INCOMING connections)\n        ct state established,related accept\n\n        # 3. Allowed Outgoing IPv4 Connections (New connections only)\n        #    Restrict to eth0 to avoid leaking via other interfaces if they exist\n        oifname \"eth0\" ip protocol tcp ct state new tcp dport @allowed_out_tcp_ports accept\n        oifname \"eth0\" ip protocol udp ct state new udp dport @allowed_out_udp_ports accept\n        # Allow outgoing IPv4 Ping (Echo Request) and essential errors\n        oifname \"eth0\" ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. Allowed Outgoing IPv6 Connections (New connections only)\n        oifname \"eth0\" ip6 nexthdr tcp ct state new tcp dport @allowed_out_tcp_ports accept\n        oifname \"eth0\" ip6 nexthdr udp ct state new udp dport @allowed_out_udp_ports accept\n        # Allow outgoing IPv6 Ping, Neighbor Discovery (Router/Neighbor Solicitation), and essential errors\n        oifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request,\n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # Implicit drop via 'policy drop'\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

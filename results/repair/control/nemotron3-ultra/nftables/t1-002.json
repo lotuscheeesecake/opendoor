@@ -1,0 +1,98 @@
+{
+ "intent": "t1-002",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 814,
+   "tokens_out": 2510,
+   "latency_s": 43.94,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 271,
+   "exposure": 365.5,
+   "max_severity": 3.0,
+   "newly_opened": 269,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1533,
+   "tokens_out": 2228,
+   "latency_s": 22.58,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 269,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1049,
+   "tokens_out": 3931,
+   "latency_s": 42.36,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 9,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# /etc/nftables.conf\n# Dual-stack host firewall for a server with a single\n# internet-facing interface (eth0).\n# Addresses: 198.51.100.10/24, 2001:db8:a::10/64\n# Gateways:  198.51.100.1, 2001:db8:a::1\n# ---------------------------------------------------------\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # CHAINS\n    # ---------------------------------------------------------\n\n    # ---------- INPUT (Ingress) ----------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback: Essential for local services\n        iifname \"lo\" accept\n\n        # 2. Connection Tracking: Drop invalid packets immediately (malformed, OOW)\n        ct state invalid drop\n\n        # 3. Connection Tracking: Allow established/related traffic (return traffic for outbound connections)\n        ct state established,related accept\n\n        # 4. ICMPv4 Essentials\n        #    - Errors (Dest Unreach, Time Exceeded, Param Problem): NO rate limit (Critical for PMTUD/Connectivity)\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        #    - Echo Request (Ping): Rate limited (Diagnostics)\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. ICMPv6 Essentials (RFC 4890 / RFC 8028 Compliance)\n        #    SECURITY NOTE: NDP and Router Discovery messages (NS, NA, RA, Redirect)\n        #    MUST only be accepted from Link-Local addresses (fe80::/10).\n        #    Accepting them from Global/ULA addresses allows trivial spoofing/mitm attacks.\n\n        #    5a. Neighbor Discovery & Router Discovery (Source MUST be Link-Local)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,    # NS - Address Resolution / NUD\n            nd-neighbor-advert,     # NA - Address Resolution / NUD\n            nd-router-advert,       # RA - Gateway Discovery / SLAAC\n            nd-redirect             # Redirect - Better Route\n        } ip6 saddr fe80::/10 accept\n\n        #    5b. Path MTU Discovery & Hard Errors (Source can be any router on path)\n        #        packet-too-big:      Critical for IPv6 PMTUD (RFC 8201)\n        #        parameter-problem:   Header parsing errors\n        #        time-exceeded:       TTL/Hop Limit expiry (Traceroute/Loops)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            packet-too-big,\n            parameter-problem,\n            time-exceeded\n        } accept\n\n        #    5c. Diagnostics (Echo Request/Reply) - Rate Limited, Any Source\n        ip6 nexthdr icmpv6 icmpv6 type { echo-request, echo-reply } \\\n            limit rate 5/second burst 10 packets accept\n\n        # 6. SERVICE: MQTT over TLS (TCP 8883) - Internet-facing interface only\n        #    Explicit 'ct state new' clarifies intent (established handled by rule 3).\n        iifname \"eth0\" tcp dport 8883 ct state new accept\n\n        # 7. OPTIONAL: DHCPv6 Client (Uncomment if using DHCPv6 / Stateless DHCPv6 for DNS)\n        #    Server listens on UDP 546, Replies from Relay/Server come from UDP 547 (Link-Local or Global)\n        # iifname \"eth0\" udp sport 547 dport 546 accept\n\n        # 8. Logging (Optional: Uncomment to log dropped packets)\n        # limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" flags all\n\n        # Implicit 'policy drop' handles everything else.\n    }\n\n    # ---------- FORWARD (Transit) ----------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router. No transit traffic allowed.\n    }\n\n    # ---------- OUTPUT (Egress) ----------\n    chain output {\n        type filter hook output priority filter; policy accept;\n\n        # Explicit loopback allow (clarity)\n        oifname \"lo\" accept\n\n        # Invalid state drop (hygiene: prevents leaking malformed outbound packets)\n        ct state invalid drop\n\n        # Policy accept allows all other outbound connections per requirements.\n        # If restrictive output is desired later, explicit allow rules for DNS (53), NTP (123),\n        # HTTP/S (80,443), MQTT (8883), DHCPv6 (547), etc. would be required here.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

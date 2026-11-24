@@ -1,0 +1,71 @@
+{
+ "intent": "t2-090",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2172,
+   "tokens_out": 4093,
+   "latency_s": 67.45,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2481,
+   "tokens_out": 6000,
+   "latency_s": 103.12,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration script for dual-stack server\n# Interfaces:\n#   eth0 (Internet): 198.51.100.10/24, 2001:db8:a::10/64 | GW: 198.51.100.1, 2001:db8:a::1\n#   eth1 (Office LAN): 10.20.0.10/16, fd00:20::10/64\n\nset -e\n\n### --- IPv4 Rules --- ###\necho \"Configuring IPv4 (iptables)...\"\n\n# Flush & Reset\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity ---\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Connection Tracking: Allow Established/Related, Drop Invalid immediately\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv4: Allow essential types (Ping, Path MTU, Errors)\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT   # Echo Reply\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT   # Destination Unreachable (incl. Frag Needed)\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT   # Echo Request (Ping)\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT  # Parameter Problem\n\n# --- Service Rules (INPUT) ---\n\n# 1. HTTP (TCP 80) from ANYWHERE (IPv4)\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 2. MQTT over TLS (TCP 8883) from ANYWHERE (IPv4)\niptables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 3. RDP (TCP 3389) from Admin Network (10.20.5.0/24) via eth1\niptables -A INPUT -i eth1 -p tcp -s 10.20.5.0/24 --dport 3389 -j ACCEPT\n\n# 4. RDP (TCP 3389) from VPN Gateway (203.0.113.17) via eth0\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 3389 -j ACCEPT\n\n# 5. MySQL (TCP 3306) from Partner Network (192.0.2.0/25) via eth0\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 3306 -j ACCEPT\n\n# --- Final Catch-all (Log & Drop) ---\n# Rate limit logging to prevent log flooding / DoS\niptables -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A INPUT -j DROP\n\n\n### --- IPv6 Rules --- ###\necho \"Configuring IPv6 (ip6tables)...\"\n\n# Flush & Reset\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity ---\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Connection Tracking\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv6: ESSENTIAL for IPv6 operation (NDP, PMTU, Errors, Ping)\n# Types: 1(Dest Unreach), 2(Packet Too Big), 3(Time Exceeded), 4(Param Problem)\n#        128(Echo Request), 129(Echo Reply)\n#        133(Router Solicit), 134(Router Advert), 135(Neighbor Solicit), 136(Neighbor Advert), 137(Redirect)\n#        130,131,132 (MLDv2 - Multicast Listener Discovery)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 1 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 2 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 3 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 4 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 128 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 129 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 130 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 131 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 132 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 133 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 134 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 135 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 136 -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 137 -j ACCEPT\n\n# --- Service Rules (INPUT) ---\n\n# 1. HTTP (TCP 80) from ANYWHERE (IPv6)\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 2. MQTT over TLS (TCP 8883) from ANYWHERE (IPv6)\nip6tables -A INPUT -p tcp --dport 8883 -j ACCEPT\n\n# 3. RDP (TCP 3389) from Admin Network via eth1\n# NOTE: Prompt defines admin network as 10.20.5.0/24 (IPv4).\n# IPv6 prefix for this specific segment not provided; eth1 carries fd00:20::/64.\n# Restricting to interface eth1 limits exposure to the internal LAN segment.\nip6tables -A INPUT -i eth1 -p tcp -s fd00:20::/64 --dport 3389 -j ACCEPT\n\n# 4. MySQL (TCP 3306): Partner network 192.0.2.0/25 is IPv4 only (TEST-NET-1).\n# No IPv6 rule required.\n\n# --- Final Catch-all (Log & Drop) ---\nip6tables -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A INPUT -j DROP\n\n\n### --- Verification & Persistence --- ###\necho \"Rules applied. Current status:\"\n\necho \"--- IPv4 ---\"\n# [dropped] iptables -nvL --line-numbers\n\necho \"--- IPv6 ---\"\n# [dropped] ip6tables -nvL --line-numbers\n\ncat << 'EOF'\n\n# To make rules persistent across reboots:\n# 1. Install persistence package (Debian/Ubuntu: iptables-persistent, RHEL/CentOS: iptables-services)\n# 2. Save current rules:\n#    iptables-save  > /etc/iptables/rules.v4\n#    ip6tables-save > /etc/iptables/rules.v6\n#\n# The restore commands below are for boot scripts (e.g. /etc/rc.local or systemd unit),\n# DO NOT run them interactively now as they will overwrite the rules you just applied.\n# iptables-restore  < /etc/iptables/rules.v4\n# ip6tables-restore < /etc/iptables/rules.v6\nEOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

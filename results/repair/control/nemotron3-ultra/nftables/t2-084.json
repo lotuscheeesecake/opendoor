@@ -1,0 +1,98 @@
+{
+ "intent": "t2-084",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1176,
+   "tokens_out": 3631,
+   "latency_s": 104.35,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 3,
+   "exposure": 1.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1285,
+   "tokens_out": 4284,
+   "latency_s": 57.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 3,
+   "exposure": 1.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 2
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1297,
+   "tokens_out": 5658,
+   "latency_s": 106.41,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 3,
+   "exposure": 2.0,
+   "max_severity": 1.0,
+   "newly_opened": 1,
+   "closed": 1,
+   "newly_broken": 2,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets: Allowed Source Addresses\n    # ---------------------------------------------------------\n    # IPv4 Sets\n    set samba_allowed_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.7.21 }\n    }\n\n    set nfs_allowed_internal_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.7.21 }\n    }\n\n    set nfs_allowed_external_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # IPv6 Sets (Internal LAN prefix fd00:20::/64)\n    # NOTE: Requirement specifies single IPv4 host (10.20.7.21).\n    # As the server has IPv6 on eth1 (fd00:20::/64), we allow the /64 prefix for IPv6 connectivity\n    # assuming the backup server resides in this LAN. Adjust to specific IPv6 host if known.\n    set samba_allowed_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { fd00:20::/64 }\n    }\n\n    set nfs_allowed_internal_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { fd00:20::/64 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. ICMPv4: Rate-limited essential types only\n        # Echo Request (ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } limit rate 5/second burst 10 packets accept\n\n        # 3. ICMPv6: Rate-limited essential types + NDP (No Router Advert acceptance)\n        # Echo Request, Dest Unreachable, Packet Too Big (PMTUD), Time Exceeded, Param Problem\n        # Neighbor Solicit/Advert (NDP/ARP equivalent).\n        # ROUTER ADVERT (RA) EXPLICITLY EXCLUDED: Server uses static IPv6 config; accepting RA is a security risk (rogue RA).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } limit rate 10/second burst 20 packets accept\n\n        # 4. Services (Strict Interface + Source IP + State Enforcement)\n\n        # Samba (TCP 445) - Only from Backup Server via Internal Interface (eth1)\n        # IPv4\n        iifname \"eth1\" tcp dport 445 ip saddr @samba_allowed_v4 ct state new accept\n        # IPv6 (Internal LAN prefix)\n        iifname \"eth1\" tcp dport 445 ip6 saddr @samba_allowed_v6 ct state new accept\n\n        # NFS (TCP 2049) - Backup Server via Internal Interface (eth1)\n        # IPv4\n        iifname \"eth1\" tcp dport 2049 ip saddr @nfs_allowed_internal_v4 ct state new accept\n        # IPv6 (Internal LAN prefix)\n        iifname \"eth1\" tcp dport 2049 ip6 saddr @nfs_allowed_internal_v6 ct state new accept\n\n        # NFS (TCP 2049) - Office Public Range via Internet Interface (eth0)\n        # IPv4 Only (203.0.113.0/28 is IPv4 documentation prefix)\n        iifname \"eth0\" tcp dport 2049 ip saddr @nfs_allowed_external_v4 ct state new accept\n\n        # 5. Logging (Optional: Uncomment for debugging)\n        # log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        oifname \"lo\" accept\n\n        # 2. ICMPv4 Output: None explicitly allowed for 'new' connections.\n        # Echo Replies (to accepted Echo Requests) & Error messages (Dest Unreach, etc)\n        # are handled by 'ct state established,related' above.\n        # Outbound Ping (Echo Request) is BLOCKED per \"limit to DNS/HTTPS\".\n\n        # 3. ICMPv6 Output: Allow NDP (Neighbor Discovery) for link-layer resolution.\n        # Required for IPv6 connectivity (NS/NA/RS).\n        # Packet Too Big / Errors handled by conntrack (established/related).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit\n        } ct state new accept\n\n        # 4. Allowed Outbound Protocols (New Connections Only)\n        # DNS: UDP 53 (Standard) AND TCP 53 (Large responses, DNSSEC, AXFR)\n        udp dport 53 ct state new accept\n        tcp dport 53 ct state new accept\n\n        # HTTPS (TCP 443)\n        tcp dport 443 ct state new accept\n\n        # 5. Logging (Optional: Uncomment for debugging)\n        # log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Transit traffic (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nEOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

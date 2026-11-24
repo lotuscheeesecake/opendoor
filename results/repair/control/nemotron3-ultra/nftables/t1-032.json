@@ -1,0 +1,98 @@
+{
+ "intent": "t1-032",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1050,
+   "tokens_out": 2035,
+   "latency_s": 28.77,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 934,
+   "tokens_out": 2420,
+   "latency_s": 41.73,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 122,
+   "exposure": 201.0,
+   "max_severity": 3.0,
+   "newly_opened": 120,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1138,
+   "tokens_out": 2639,
+   "latency_s": 36.25,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 122,
+   "exposure": 201.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 19.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 13.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 122,
+  "exposure": 201.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 121,
+  "exposure": 210.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual-stack: handles IPv4 & IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    # IPv4 ICMP types essential for connectivity and diagnostics.\n    # Redirect (5) is excluded (security risk).\n    set allowed_icmpv4_types {\n        type inet_service\n        elements = {\n            echo-request,           # Ping (8)\n            destination-unreachable,# Path MTU Discovery (3)\n            time-exceeded,          # Traceroute (11)\n            parameter-problem       # Header errors (12)\n        }\n    }\n\n    # IPv6 ICMPv6 types.\n    # RA (134) is REQUIRED for IPv6 operation (SLAAC, Gateway, MTU).\n    # Redirect (137) is excluded (Redirect attack risk).\n    # RS (133) is sent by host (OUTPUT), not received (INPUT).\n    set allowed_icmpv6_types {\n        type inet_service\n        elements = {\n            echo-request,              # Ping (128)\n            destination-unreachable,   # PMTUD (1)\n            packet-too-big,            # PMTUD (Critical for IPv6) (2)\n            time-exceeded,             # Traceroute (3)\n            parameter-problem,         # Header errors (4)\n            nd-neighbor-solicit,       # Neighbor Discovery (ARP replacement) (135)\n            nd-neighbor-advert,        # Neighbor Discovery (136)\n            nd-router-advert           # Router Advertisement (Essential for Hosts) (134)\n        }\n    }\n\n    # ICMPv6 types that should be rate-limited (Informational/Chatty)\n    # Errors (PMTUD) and NDP (Core connectivity) MUST NOT be rate limited.\n    set ratelimited_icmpv6_types {\n        type inet_service\n        elements = {\n            echo-request               # Ping (128)\n        }\n    }\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # 1. INPUT CHAIN (Traffic destined FOR the server)\n    # Policy: DROP (Default Deny)\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # --- Essential Infrastructure ---\n        # Allow Loopback interface (unrestricted)\n        iifname \"lo\" accept\n\n        # Allow Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # Drop invalid state packets immediately (cleanup)\n        ct state invalid drop\n\n        # --- ICMP / ICMPv6 (Internet-facing interface eth0) ---\n\n        # IPv4 ICMP: Allow essential types\n        iifname \"eth0\" ip protocol icmp icmp type @allowed_icmpv4_types accept\n\n        # IPv6 ICMPv6:\n        # 1. Allow critical types (NDP, PMTUD, RA) WITHOUT rate limiting.\n        #    Rate limiting these breaks connectivity (PMTUD blackholes, ND exhaustion).\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type @allowed_icmpv6_types \\\n            ct state new accept\n\n        # 2. Rate-limit informational types (Echo Request / Ping) only.\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type @ratelimited_icmpv6_types \\\n            limit rate 10/second burst 5 packets accept\n\n        # --- SERVICE RULES (Requirements) ---\n        # Allow DNS (TCP & UDP port 53) from anywhere on eth0.\n        # Explicit 'ct state new' for clarity (established handled above).\n        iifname \"eth0\" ct state new tcp dport 53 accept\n        iifname \"eth0\" ct state new udp dport 53 accept\n\n        # ---------------------------------------------------------\n        # LOGGING (Dropped packets)\n        # ---------------------------------------------------------\n        # Log dropped packets (rate limited to avoid log floods/DoS)\n        # 'flags all' logs IP/TCP options, UID/GID (if available), mark.\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-input: \" flags all\n    }\n\n    # 2. FORWARD CHAIN (Traffic passing THROUGH the server)\n    # Policy: DROP (Server is not a router)\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # 3. OUTPUT CHAIN (Traffic FROM the server)\n    # Policy: ACCEPT (Requirement: \"server may make any outgoing connections\")\n    # Return traffic for outgoing connections is allowed via INPUT 'ct state established,related'.\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

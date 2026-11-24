@@ -1,0 +1,98 @@
+{
+ "intent": "t2-072",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 958,
+   "tokens_out": 1998,
+   "latency_s": 30.36,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 990,
+   "tokens_out": 5548,
+   "latency_s": 107.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1044,
+   "tokens_out": 2304,
+   "latency_s": 30.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default Policy DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback Traffic\n        iifname \"lo\" accept\n\n        # 2. Drop Invalid State Packets Early (Martians, bad checksums, etc.)\n        ct state invalid drop\n\n        # 3. Allow Established/Related Connections (Replies to our outgoing traffic)\n        ct state established,related accept\n\n        # 4. Allow Essential ICMPv4 (Ping, Dest Unreach, Time Exceeded, Param Problem)\n        #    Includes fragmentation-needed (type 3 code 4) for PMTUD.\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 5. Allow Essential ICMPv6 (Core connectivity, NDP, PMTUD, Ping)\n        #    *Critical for IPv6 operation (Neighbor Discovery, Packet Too Big)*\n        #    nd-redirect (type 137) removed: not required for static config, MITM risk.\n        #    nd-router-advert (type 134) removed: server uses static addressing.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            parameter-problem,\n            time-exceeded,\n            destination-unreachable\n        } accept\n\n        # ---------------------------------------------------------\n        # APPLICATION RULES (Bound to eth0, IPv4 Sources Only)\n        # ---------------------------------------------------------\n        # Note: 'ip saddr' matches only IPv4 packets. IPv6 traffic to these ports\n        # falls through to the default DROP policy, as no IPv6 sources were authorized\n        # in the requirements (jump host/partner network defined as IPv4 only).\n\n        # 6. Allow RDP (TCP 3389) ONLY from Jump Host 192.0.2.200 on eth0\n        iifname \"eth0\" tcp dport 3389 ip saddr 192.0.2.200 accept\n\n        # 7. Allow PostgreSQL (TCP 5432) ONLY from Partner Network 192.0.2.0/25 on eth0\n        iifname \"eth0\" tcp dport 5432 ip saddr 192.0.2.0/25 accept\n\n        # ---------------------------------------------------------\n        # LOGGING (Rate Limited)\n        # Log dropped packets for audit/debugging before implicit drop via policy\n        # ---------------------------------------------------------\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default Policy DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default Policy ACCEPT\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

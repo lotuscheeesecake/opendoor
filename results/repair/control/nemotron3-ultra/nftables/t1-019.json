@@ -1,0 +1,98 @@
+{
+ "intent": "t1-019",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 770,
+   "tokens_out": 1940,
+   "latency_s": 21.11,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 153,
+   "exposure": 254.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 959,
+   "tokens_out": 2038,
+   "latency_s": 20.89,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 127,
+   "exposure": 212.5,
+   "max_severity": 3.0,
+   "newly_opened": 18,
+   "closed": 44,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 982,
+   "tokens_out": 3704,
+   "latency_s": 67.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 127,
+   "exposure": 212.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 153,
+  "exposure": 254.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 150,
+  "exposure": 253.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 127,
+  "exposure": 212.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 130,
+  "exposure": 215.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\n# Use 'delete table' instead of 'flush ruleset' to avoid wiping\n# unrelated tables (e.g., nat, mangle, custom tables) if this script\n# is run interactively or included in a larger ruleset.\ndelete table inet filter\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined for the server itself)\n    # Default Policy: DROP (Block all other incoming traffic)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid state packets immediately (malformed, out-of-window, etc.)\n        ct state invalid drop\n\n        # 2. Allow established/related connections (replies to our outgoing traffic,\n        #    ICMP errors for active flows, FTP data channels if helper loaded, etc.)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # ---------------------------------------------------------\n        # ICMPv4 Handling (Internet Interface: eth0)\n        # ---------------------------------------------------------\n        # 4a. Allow vital ICMPv4 control messages unconditionally (PMTU, routing errors)\n        iifname \"eth0\" icmp type {\n            destination-unreachable, # Type 3: Connectivity / PMTU (fragmentation needed)\n            time-exceeded,           # Type 11: Traceroute / Routing loops\n            parameter-problem,       # Type 12: Header corruption\n            packet-too-big           # Type 3 Code 4: PMTU Discovery (IPv4)\n        } accept\n\n        # 4b. Allow Ping (Echo Request) with rate limiting to mitigate flood/DoS\n        # Limit: 5 packets/second burst 10. Adjust based on monitoring needs.\n        iifname \"eth0\" icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # ---------------------------------------------------------\n        # ICMPv6 Handling (Internet Interface: eth0)\n        # ---------------------------------------------------------\n        # 5a. Allow vital ICMPv6 control messages unconditionally\n        # 'packet-too-big' (Type 2) is CRITICAL for IPv6 PMTUD (no fragmentation in transit).\n        iifname \"eth0\" icmpv6 type {\n            destination-unreachable, # Type 1\n            packet-too-big,          # Type 2 (Critical for IPv6)\n            time-exceeded,           # Type 3\n            parameter-problem        # Type 4\n        } accept\n\n        # 5b. Allow NDP (Neighbor Discovery Protocol) - MANDATORY for IPv6 connectivity.\n        # SECURITY HARDENING: Restrict source to link-local (fe80::/10) as per RFC 4861.\n        # Routers/Neighbors *must* use link-local source addresses.\n        iifname \"eth0\" ip6 saddr fe80::/10 icmpv6 type {\n            nd-router-advert,        # Type 134: Receive Router Advertisements (SLAAC/Gateway)\n            nd-neighbor-solicit,     # Type 135: Receive Neighbor Solicitation (ARP replacement)\n            nd-neighbor-advert       # Type 136: Receive Neighbor Advertisement (ARP replacement)\n        } accept\n\n        # 5c. Allow Ping (Echo Request) with rate limiting\n        iifname \"eth0\" icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # ---------------------------------------------------------\n        # Service Rules\n        # ---------------------------------------------------------\n        # 6. Allow HTTPS (TCP 443) from anywhere on internet interface\n        # Explicit 'ct state new' ensures only new connections hit this rule;\n        # established/related are handled by rule #2.\n        iifname \"eth0\" ct state new tcp dport 443 accept\n\n        # ---------------------------------------------------------\n        # Logging & Default Drop\n        # ---------------------------------------------------------\n        # 7. Log dropped packets (Rate limited to avoid log flooding / DoS)\n        # 'flags all' logs sequence, options, etc. 'limit' prevents disk exhaustion.\n        limit rate 5/minute burst 3 packets log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic routed through the server)\n    # Default Policy: DROP (Assuming this is not a router/gateway)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic originating from the server)\n    # Default Policy: ACCEPT (The server may make any outgoing connections)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

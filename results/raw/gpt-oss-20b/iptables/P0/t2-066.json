@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-066",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow SIP (UDP 5060) from anywhere.\n- Allow Grafana (TCP 3000) only from our partner's network 192.0.2.0/25 and the jump host 192.0.2.200.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules for **both IPv4 and IPv6**.  \nThe commands assume the interface that faces the Internet is **eth0** and that you want the default policy for incoming traffic to be *DROP* while allowing all outbound traffic.\n\n> **Tip** \u2013 Run the IPv4 and IPv6 sections *separately* (the `iptables` and `ip6tables` commands are independent).  \n> If you want to persist the rules across reboots, save them with `iptables-save > /etc/iptables/rules.v4` (and the IPv6 equivalent) or use a firewall\u2011management tool such as `firewalld` or `ufw`.\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3. Allow loopback traffic (both families)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. Allow the required services on **eth0**\n\n| Service | Protocol | Port | Source (IPv4) | Source (IPv6) | Notes |\n|---------|----------|------|---------------|---------------|-------|\n| SSH | TCP | 22 | any | any | |\n| SIP | UDP | 5060 | any | any | |\n| Grafana | TCP | 3000 | 192.0.2.0/25 **or** 192.0.2.200 | *none* | Only IPv4 \u2013 no IPv6 rule is added because the requirement is explicit about the IPv4 partner network. |\n\n```bash\n# IPv4\niptables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\niptables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.0/25 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\nip6tables -A INPUT -i eth0 -p udp --dport 5060 -j ACCEPT\n# No Grafana rule for IPv6 \u2013 all other IPv6 traffic is dropped by the default policy\n```\n\n---\n\n## 6. Verify the rules\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see the rules in the order listed above, with the default policy for `INPUT` set to `DROP`.  \nAll other inbound traffic (including ICMP, DNS, HTTP, etc.) will be rejected, while the server can initiate any outbound connection.\n\n---\n\n### Optional: Persist the rules\n\nOn many distributions you can use the built\u2011in persistence utilities:\n\n```bash\n# Debian/Ubuntu\niptables-save > /etc/iptables/rules.v4\nip6tables-save > /etc/iptables/rules.v6\n\n# Red\u2011Hat/CentOS\nservice iptables save\nservice ip6tables save\n```\n\nOr, if you prefer a higher\u2011level tool, consider `firewalld` or `ufw` which can express the same policy in a more declarative way.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 241,
+  "out": 4053
+ },
+ "latency_s": 4.87,
+ "ts": "2026-11-24T05:27:44"
+}

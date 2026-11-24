@@ -1,0 +1,62 @@
+{
+ "intent": "t2-033",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1422,
+   "tokens_out": 2919,
+   "latency_s": 46.35,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 12
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for allowed IPv4 sources (requirements specify IPv4 ranges) ---\n    set admin_net {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    set partner_net {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set redis_hosts {\n        type ipv4_addr\n        elements = { 192.0.2.200, 10.20.7.21 }\n    }\n\n    # --- INPUT CHAIN (Traffic destined for the server) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (martians, bad checksums, etc.)\n        ct state invalid drop\n\n        # 3. Established/Related connections (Allow replies to outgoing traffic & existing flows)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Ping + Essential IPv6 control messages)\n        # IPv4: Allow Echo Request (Ping)\n        ip protocol icmp icmp type echo-request accept\n        # IPv6: Allow Echo Request (Ping) + Essential ND/PMTU/Error types\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 5. SIP (UDP 5060) - From Anywhere (v4 & v6)\n        udp dport 5060 accept\n\n        # 6. Minecraft (TCP 25565) - From Anywhere (v4 & v6)\n        tcp dport 25565 accept\n\n        # 7. NFS (TCP 2049) - Only from Partner Network (192.0.2.0/25)\n        # Note: Requirement specifies IPv4 network. Rule matches IPv4 only.\n        ip saddr @partner_net tcp dport 2049 accept\n\n        # 8. SSH (TCP 22) - Only from Admin Network (10.20.5.0/24)\n        # Note: Requirement specifies IPv4 network. Rule matches IPv4 only.\n        ip saddr @admin_net tcp dport 22 accept\n\n        # 9. Redis (TCP 6379) - Only from Jump Host & Backup Server\n        # Note: Requirements specify IPv4 hosts. Rule matches IPv4 only.\n        ip saddr @redis_hosts tcp dport 6379 accept\n\n        # 10. Log dropped packets (Optional: uncomment to enable)\n        # log prefix \"INPUT_DROP: \" flags all drop\n    }\n\n    # --- OUTPUT CHAIN (Traffic originating from the server) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oifname \"lo\" accept\n\n        # 2. Drop invalid state packets\n        ct state invalid drop\n\n        # 3. Established/Related connections (Allow replies to allowed incoming: SIP, MC, NFS, SSH, Redis, DNS, HTTPS)\n        ct state established,related accept\n\n        # 4. DNS (UDP 53 & TCP 53) - Outgoing NEW connections\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 5. HTTPS (TCP 443) - Outgoing NEW connections\n        tcp dport 443 accept\n\n        # 6. ICMP / ICMPv6 Outbound (Allow server to ping out / PMTUD / IPv6 ND Client functions)\n        # IPv4: Echo Request\n        ip protocol icmp icmp type echo-request accept\n        # IPv6: Echo Request + Errors + Neighbor Discovery (Client side: RS, NS, NA)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # 7. Log dropped packets (Optional: uncomment to enable)\n        # log prefix \"OUTPUT_DROP: \" flags all drop\n    }\n\n    # --- FORWARD CHAIN (Transit traffic - Server is not a router) ---\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

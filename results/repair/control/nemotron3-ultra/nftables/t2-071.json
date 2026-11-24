@@ -1,0 +1,98 @@
+{
+ "intent": "t2-071",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1414,
+   "tokens_out": 4018,
+   "latency_s": 48.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1361,
+   "tokens_out": 3220,
+   "latency_s": 45.59,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1274,
+   "tokens_out": 3332,
+   "latency_s": 36.72,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets for readable rule management\n    # ---------------------------------------------------------\n    set allowed_elasticsearch_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    set allowed_prometheus_v4 {\n        type ipv4_addr\n        elements = { 10.20.9.4 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n\n    # INPUT: Default DROP. Handles traffic destined FOR the server.\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept comment \"Accept all loopback traffic\"\n\n        # 2. Connection Tracking State Handling\n        # Allow established/related connections (return traffic for outgoing connections)\n        ct state established,related accept comment \"Allow established/related traffic\"\n        # Drop invalid packets early (e.g. out-of-window TCP, orphaned ICMP errors)\n        ct state invalid drop comment \"Drop invalid connection tracking states\"\n\n        # 3. ICMP / ICMPv6 (Control Plane)\n        # ICMPv4: Allow essential types (Echo Request, Destination Unreachable, Time Exceeded, Parameter Problem)\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept comment \"Allow essential IPv4 ICMP\"\n\n        # ICMPv6: Allow essential types + ND (Neighbor Discovery) + MLD (Multicast Listener Discovery)\n        # ND (types 133-136) is MANDATORY for IPv6 connectivity (replaces ARP).\n        # Packet Too Big (type 2) is mandatory for PMTUD.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done\n        } accept comment \"Allow essential IPv6 ICMP (incl. ND/MLD)\"\n\n        # 4. Service Rules (Requirements)\n\n        # MQTT over TLS (TCP 8883) - Allow from ANYWHERE (IPv4 & IPv6, all interfaces)\n        tcp dport 8883 accept comment \"Allow MQTT/TLS (8883) from anywhere\"\n\n        # Elasticsearch (TCP 9200) - Only from Partner 192.0.2.0/25 (IPv4 only)\n        # Restricted to eth0 (internet face) for defense-in-depth.\n        # 'ip saddr' matches only IPv4 packets; IPv6 packets fall through to default DROP.\n        iifname \"eth0\" ip saddr @allowed_elasticsearch_v4 tcp dport 9200 accept comment \"Allow Elasticsearch (9200) from Partner Network\"\n\n        # Prometheus Node Exporter (TCP 9100) - Only from Monitoring 10.20.9.4 (IPv4 only)\n        # Restricted to eth1 (internal LAN face).\n        iifname \"eth1\" ip saddr @allowed_prometheus_v4 tcp dport 9100 accept comment \"Allow Prometheus Exporter (9100) from Monitoring Server\"\n\n        # 5. Final Logging & Drop\n        # Log dropped packets (rate limited) then drop silently.\n        # Silent DROP is preferred on internet-facing interfaces to avoid backscatter/reconnaissance.\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-input: \" flags all level info\n        drop comment \"Silently drop all other input\"\n    }\n\n    # FORWARD: Default DROP. Server is not a router.\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # If this server acts as a router/VPN gateway later, add rules here.\n    }\n\n    # OUTPUT: Default ACCEPT. Server can initiate any connection.\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # No restrictions on outbound traffic per requirements.\n        # Established/Related handling in INPUT chain covers return traffic.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

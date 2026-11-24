@@ -1,0 +1,53 @@
+{
+ "intent": "t2-080",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2502,
+   "tokens_out": 6000,
+   "latency_s": 86.0,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies (Run policies LAST if remote) ---\niptables -F\niptables -X\niptables -Z\n\n# --- User-defined chains (Optional, but cleaner) ---\niptables -N TCP_SERVICES\niptables -N UDP_SERVICES\n\n# --- INPUT Chain ---\n# 1. Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related connections (Allows return traffic for outgoing DNS/HTTPS & existing SSH)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMP (Ping, Destination Unreachable, Time Exceeded, Parameter Problem)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 4. ALLOWED SERVICES (IPv4 Specifics)\n\n# IMAPS (TCP 993) - From ANYWHERE (IPv4 ONLY requirement)\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# Minecraft (TCP 25565) - From ANYWHERE\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# Prometheus Node Exporter (TCP 9100) - ONLY from Build Machines 10.20.12.0/22\niptables -A INPUT -s 10.20.12.0/22 -p tcp --dport 9100 -j ACCEPT\n\n# MongoDB (TCP 27017) - ONLY from Backup Server 10.20.7.21\niptables -A INPUT -s 10.20.7.21 -p tcp --dport 27017 -j ACCEPT\n\n# MongoDB (TCP 27017) - ONLY from Partner Network 192.0.2.0/25\niptables -A INPUT -s 192.0.2.0/25 -p tcp --dport 27017 -j ACCEPT\n\n# 5. Default Input Policy: DROP everything else\niptables -P INPUT DROP\n\n# --- OUTPUT Chain ---\n# 1. Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related connections (Replies to allowed incoming: IMAPS, MC, Prom, Mongo)\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ALLOWED OUTGOING CONNECTIONS\n# DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n# DNS (TCP 53)\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n# HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 4. Default Output Policy: DROP everything else\niptables -P OUTPUT DROP\n\n# --- FORWARD Chain (Not a router) ---\niptables -P FORWARD DROP\n\n# --- Flush existing rules ---\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# --- INPUT Chain ---\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 (ESSENTIAL FOR IPv6)\n# Allow all ICMPv6 is easiest/safest on a host firewall, but specific types are:\n# 1 (Destination Unreachable), 2 (Packet Too Big), 3 (Time Exceeded), 4 (Parameter Problem)\n# 128 (Echo Request), 129 (Echo Reply)\n# 130-136 (NDP: Router Solicitation/Advertisement, Neighbor Solicitation/Advertisement, Redirect)\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n# If you prefer strict filtering, replace above with:\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-reply -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type redirect -j ACCEPT\n\n# 4. ALLOWED SERVICES (IPv6)\n# Minecraft (TCP 25565) - From ANYWHERE (Only service allowed on IPv6 per requirements)\nip6tables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# 5. Default Input Policy: DROP\nip6tables -P INPUT DROP\n\n# --- OUTPUT Chain ---\n# 1. Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 (Allow all out for NDP/PMTUD)\nip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT\n\n# 4. ALLOWED OUTGOING CONNECTIONS\n# DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n# DNS (TCP 53)\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n# HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 5. Default Output Policy: DROP\nip6tables -P OUTPUT DROP\n\n# --- FORWARD Chain ---\nip6tables -P FORWARD DROP\n\n# Install if missing: apt update && apt install iptables-persistent\n# [dropped] netfilter-persistent save\n# OR manually:\nmkdir -p /etc/iptables\n# [dropped] iptables-save   > /etc/iptables/rules.v4\n# [dropped] ip6tables-save  > /etc/iptables/rules.v6\n\n# Install if missing: dnf install iptables-services\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# OR manually:\n# [dropped] iptables-save   > /etc/sysconfig/iptables\n# [dropped] ip6tables-save  > /etc/sysconfig/ip6tables\n\n# Check IPv4 rules with line numbers and counters\n# [dropped] iptables -nvL --line-numbers\n\n# Check IPv6 rules\n# [dropped] ip6tables -nvL --line-numbers\n\n# Test specific ports (from another host)\n# nc -zv <SERVER_IP> 993      # IMAPS (IPv4 only)\n# nc -zv <SERVER_IP> 25565    # Minecraft (Both)\n# nc -zv <SERVER_IP> 9100     # Prometheus (IPv4 only, from 10.20.12.x)\n# nc -zv <SERVER_IP> 27017    # MongoDB (IPv4 only, from allowed sources)\n\n# Test Outgoing (from server)\n# nc -zv 1.1.1.1 53           # DNS UDP\n# nc -zv 1.1.1.1 443          # HTTPS\n# nc -zv 1.1.1.1 80           # HTTP (Should FAIL / Timeout)\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

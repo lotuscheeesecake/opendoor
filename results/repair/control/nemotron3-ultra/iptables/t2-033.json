@@ -1,0 +1,53 @@
+{
+ "intent": "t2-033",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2023,
+   "tokens_out": 6000,
+   "latency_s": 55.55,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# --- Basic Essentials ---\n# Allow Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related connections (crucial for return traffic)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (Incoming Traffic) ---\n\n# 1. Allow Ping (ICMP Echo Request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 2. Allow SIP (UDP 5060) from anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 3. Allow Minecraft (TCP 25565) from anywhere\niptables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# 4. Allow NFS (TCP 2049) ONLY from Partner 192.0.2.0/25\niptables -A INPUT -p tcp --dport 2049 -s 192.0.2.0/25 -j ACCEPT\n\n# 5. Allow SSH (TCP 22) ONLY from Admin Net 10.20.5.0/24 (via eth1)\n# Adding -i eth1 prevents spoofing attempts from eth0\niptables -A INPUT -i eth1 -p tcp --dport 22 -s 10.20.5.0/24 -j ACCEPT\n\n# 6. Allow Redis (TCP 6379) ONLY from Jump Host (192.0.2.200) and Backup (10.20.7.21)\niptables -A INPUT -p tcp --dport 6379 -s 192.0.2.200 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 6379 -s 10.20.7.21 -j ACCEPT\n\n# --- OUTPUT Rules (Outgoing Traffic) ---\n# Default Policy is DROP. Only allow DNS and HTTPS.\n\n# 1. DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n# 2. DNS (TCP 53) - required for large responses/zone transfers\niptables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n# 3. HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# --- Logging (Optional but recommended) ---\n# Log dropped packets before they hit the default DROP policy (rate limited)\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\n\n# --- Flush existing rules & Set Default Policies ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# --- Basic Essentials ---\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- INPUT Rules (Incoming Traffic) ---\n\n# 1. Allow ICMPv6 (Essential for IPv6 operation: NDP, Path MTU, Echo Request)\n# Allow Ping (Echo Request)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n# Allow Neighbor Discovery Protocol (NDP) - Required for IPv6 connectivity\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\n# Allow Path MTU Discovery\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\n\n# 2. Allow SIP (UDP 5060) from anywhere\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 3. Allow Minecraft (TCP 25565) from anywhere\nip6tables -A INPUT -p tcp --dport 25565 -j ACCEPT\n\n# NOTE: NFS (2049), SSH (22), Redis (6379) are NOT opened on IPv6\n# because no IPv6 source prefixes were specified in requirements.\n\n# --- OUTPUT Rules (Outgoing Traffic) ---\n\n# 1. DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n# 2. DNS (TCP 53)\nip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT\n# 3. HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# --- Logging (Optional) ---\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\n\n# IPv4\n# [dropped] iptables -L -v -n --line-numbers\n\n# IPv6\n# [dropped] ip6tables -L -v -n --line-numbers\n\n# iptables-services package usually handles this\n# [dropped] service iptables save\n# [dropped] service ip6tables save\n# Or manually:\n# [dropped] iptables-save > /etc/sysconfig/iptables\n# [dropped] ip6tables-save > /etc/sysconfig/ip6tables\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-038",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 987,
+   "tokens_out": 3285,
+   "latency_s": 69.26,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 245,
+   "exposure": 358.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1075,
+   "tokens_out": 4070,
+   "latency_s": 77.88,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 245,
+   "exposure": 358.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1009,
+   "tokens_out": 2817,
+   "latency_s": 62.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 245,
+   "exposure": 358.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 245,
+  "exposure": 358.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 244,
+  "exposure": 357.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 245,
+  "exposure": 358.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 244,
+  "exposure": 357.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for trusted IPv4 sources ---\n    set office_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set vpn_gw_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # --- Base Chains ---\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Immediate drop for invalid state (prevents invalid packets hitting other rules)\n        ct state invalid drop\n\n        # 2. Established/Related traffic (high volume fast-path)\n        ct state established,related accept\n\n        # 3. Loopback interface (essential for local services)\n        iifname \"lo\" accept\n\n        # 4. ICMPv4 (Ping) - Rate limited to mitigate flood/amplification\n        iifname \"eth0\" ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6 - Critical control plane types (NDP, PMTUD, Errors) always accepted\n        # Router Advertisements (nd-router-advert) are explicitly EXCLUDED.\n        # Accepting RAs on a statically configured server is a security risk (Rogue RA / MITM).\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            time-exceeded,\n            param-problem\n        } accept\n\n        # 6. ICMPv6 Echo Request (Ping) - Rate limited separately\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 7. Services (Restricted to internet-facing interface eth0)\n\n        # SMTP (TCP 25) - Allow from Anywhere (IPv4 & IPv6)\n        # Rate limit NEW connections (SYN packets) to mitigate open relay abuse / resource exhaustion\n        # Using 'ct state new' is more robust than raw TCP flag matching (handles retransmissions, SACK, etc.)\n        iifname \"eth0\" tcp dport 25 ct state new limit rate 10/second accept\n\n        # Redis (TCP 6379) - Office IPv4 Only\n        # 'ip saddr' matches IPv4 headers only; IPv6 traffic implicitly falls to policy drop.\n        # Explicit 'ct state new' clarifies intent (established/related already accepted above).\n        iifname \"eth0\" ip saddr @office_v4 tcp dport 6379 ct state new accept\n\n        # Grafana (TCP 3000) - VPN Gateway IPv4 Only\n        iifname \"eth0\" ip saddr @vpn_gw_v4 tcp dport 3000 ct state new accept\n\n        # 8. Logging & Final Drop\n        # Rate limited logging to prevent disk exhaustion / log flooding\n        limit rate 5/minute log prefix \"nft-drop-in: \" flags all counter drop\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router; drop all forwarded traffic.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Requirement: \"The server may make any outgoing connections\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

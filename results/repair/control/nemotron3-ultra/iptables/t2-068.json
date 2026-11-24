@@ -1,0 +1,98 @@
+{
+ "intent": "t2-068",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2271,
+   "tokens_out": 2213,
+   "latency_s": 40.27,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1515,
+   "tokens_out": 4800,
+   "latency_s": 62.45,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 1,
+   "exposure": 1.0,
+   "max_severity": 1.0,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1904,
+   "tokens_out": 4508,
+   "latency_s": 88.5,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 1,
+   "exposure": 1.0,
+   "max_severity": 1.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 1.0,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 1.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\nset -e\n\n# ============================================================\n# IPv4 Rules\n# ============================================================\ncat <<'EOF' > /tmp/iptables.rules\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n\n# --- Essential Base Rules ---\n# Drop invalid state packets immediately (malformed, out-of-window, etc.)\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n-A OUTPUT -m conntrack --ctstate INVALID -j DROP\n-A FORWARD -m conntrack --ctstate INVALID -j DROP\n\n# Allow established/related traffic (return traffic for outgoing connections)\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow Loopback\n-A INPUT -i lo -j ACCEPT\n-A OUTPUT -o lo -j ACCEPT\n\n# --- INPUT Rules (Incoming) ---\n\n# Allow Ping (ICMP Echo Request) from anywhere, rate-limited to prevent flood\n-A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# Allow Samba (TCP 445) ONLY from Office LAN (eth1, 10.20.0.0/16)\n# Interface match (-i eth1) provides anti-spoofing defense-in-depth.\n-A INPUT -i eth1 -p tcp --dport 445 -s 10.20.0.0/16 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow MySQL (TCP 3306) from VPN Gateway (eth0, 203.0.113.17)\n-A INPUT -i eth0 -p tcp --dport 3306 -s 203.0.113.17 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow MySQL (TCP 3306) from Monitoring Server (eth1, 10.20.9.4)\n-A INPUT -i eth1 -p tcp --dport 3306 -s 10.20.9.4 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- OUTPUT Rules (Outgoing) ---\n# Limit NEW outgoing connections to DNS (UDP 53, TCP 53) and HTTPS (TCP 443)\n# Return traffic is handled by ESTABLISHED,RELATED rule above.\n# TCP 53 is included for DNS responses > 512 bytes (DNSSEC, large records).\n-A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n-A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n-A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\nCOMMIT\nEOF\n\n# ============================================================\n# IPv6 Rules\n# ============================================================\ncat <<'EOF' > /tmp/ip6tables.rules\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n\n# --- Essential Base Rules ---\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n-A OUTPUT -m conntrack --ctstate INVALID -j DROP\n-A FORWARD -m conntrack --ctstate INVALID -j DROP\n\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n-A INPUT -i lo -j ACCEPT\n-A OUTPUT -o lo -j ACCEPT\n\n# --- INPUT Rules (Incoming) ---\n\n# Allow Ping (ICMPv6 Echo Request) from anywhere, rate-limited\n-A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# Allow Essential ICMPv6 for Neighbor Discovery & Path MTU Discovery (Required for IPv6 connectivity)\n# Neighbor Solicitation/Advertisement (replaces ARP) - NO rate limit (breaks link-layer resolution)\n-A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n# Router Advertisement/Solicitation (Gateway discovery) - NO rate limit\n-A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\n-A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\n# Packet Too Big (PMTUD - critical for TCP performance) - NO rate limit\n-A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\n\n# Allow Samba (TCP 445) ONLY from Office LAN (eth1)\n# Match both ULA prefix (fd00:20::/64) AND Link-Local (fe80::/10) because\n# LAN clients may use either source address for SMB connections.\n-A INPUT -i eth1 -p tcp --dport 445 -s fd00:20::/64 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -i eth1 -p tcp --dport 445 -s fe80::/10 -m conntrack --ctstate NEW -j ACCEPT\n\n# MySQL (TCP 3306): No IPv6 sources specified in requirements (VPN/Monitoring are IPv4 only).\n# Default DROP policy blocks IPv6 access to MySQL.\n\n# --- OUTPUT Rules (Outgoing) ---\n# Limit NEW outgoing connections to DNS (UDP 53, TCP 53) and HTTPS (TCP 443)\n-A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n-A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n-A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\nCOMMIT\nEOF\n\n# ============================================================\n# Apply Rules Atomically\n# ============================================================\necho \"Applying IPv4 rules...\"\niptables-restore < /tmp/iptables.rules\n\necho \"Applying IPv6 rules...\"\nip6tables-restore < /tmp/ip6tables.rules\n\n# ============================================================\n# Verify\n# ============================================================\necho \"--- IPv4 Rules ---\"\n# [dropped] iptables -nvL --line-numbers\necho \"\"\necho \"--- IPv6 Rules ---\"\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

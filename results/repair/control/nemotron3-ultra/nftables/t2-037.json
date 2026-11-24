@@ -1,0 +1,89 @@
+{
+ "intent": "t2-037",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1664,
+   "tokens_out": 4105,
+   "latency_s": 65.74,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 408,
+   "exposure": 525.0,
+   "max_severity": 3.0,
+   "newly_opened": 112,
+   "closed": 159,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1562,
+   "tokens_out": 5411,
+   "latency_s": 91.89,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 408,
+   "exposure": 525.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1810,
+   "tokens_out": 6000,
+   "latency_s": 131.29,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 455,
+  "exposure": 581.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 455,
+  "exposure": 583.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 408,
+  "exposure": 525.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 417,
+  "exposure": 535.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ------------------------------------------------------------------\n    # SETS (Named sets for easy maintenance and readability)\n    # ------------------------------------------------------------------\n\n    # Inbound TCP ports allowed from \"anywhere\" (applies to all interfaces)\n    set allowed_tcp_in_global {\n        type inet_service\n        elements = { 8080 }          # HTTP (Custom Port)\n    }\n\n    # Source IP allowed for MongoDB (VPN Gateway - IPv4 only per requirements)\n    set vpn_gateway {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # Source Network allowed for Redis (Build Machines - IPv4 only per requirements)\n    set build_machines {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    # Outbound TCP Ports allowed (DNS, HTTP, HTTPS)\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 80, 443 }\n    }\n\n    # Outbound UDP Ports allowed (DNS, NTP)\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53, 123 }\n    }\n\n    # ------------------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early (security hardening)\n        ct state invalid drop\n\n        # 3. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 4. ICMPv4 (Diagnostics & PMTUD) - Rate limited\n        #    Only allow specific types required for operation.\n        ip protocol icmp icmp type {\n            echo-request,           # Ping\n            destination-unreachable,# PMTUD (Type 3)\n            time-exceeded,          # Traceroute\n            parameter-problem       # Header errors\n        } ct state new limit rate 5/second accept\n\n        # 5. ICMPv6 (Critical for IPv6 operation: NDP, PMTUD, Diagnostics)\n        #    NDP (Neighbor Discovery) MUST NOT be aggressively rate limited or connectivity breaks.\n        #    We separate essential NDP (NS/NA) from Router Advertisements and Echo.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            # Neighbor Discovery Protocol (NDP) - Essential for L2 connectivity\n            nd-neighbor-solicit,    # NS (Who has IP X?)\n            nd-neighbor-advert,     # NA (I have IP X)\n            # Path MTU Discovery - Critical for IPv6\n            packet-too-big,         # Type 2\n            # Error reporting\n            destination-unreachable,# Type 1\n            time-exceeded,          # Type 3\n            parameter-problem       # Type 4\n        } ct state new accept\n\n        # Router Advertisements (RA) - Limit to prevent RA flooding/DoS\n        ip6 nexthdr icmpv6 icmpv6 type nd-router-advert ct state new limit rate 10/second accept\n\n        # ICMPv6 Echo Request (Ping) - Rate limited\n        ip6 nexthdr icmpv6 icmpv6 type echo-request ct state new limit rate 5/second accept\n\n        # 6. GLOBAL SERVICES (Allowed on ANY interface: eth0 & eth1)\n        #    HTTP on 8080 from anywhere (IPv4 & IPv6)\n        tcp dport @allowed_tcp_in_global ct state new accept\n\n        # 7. INTERFACE SPECIFIC RULES (eth0 - Internet Facing)\n        iifname \"eth0\" {\n            # MongoDB (27017) ONLY from VPN Gateway (203.0.113.17)\n            # 'ip saddr' matches IPv4 only. IPv6 access to this port is implicitly blocked by policy drop.\n            ip saddr @vpn_gateway tcp dport 27017 ct state new accept\n        }\n\n        # 8. INTERFACE SPECIFIC RULES (eth1 - Internal LAN)\n        iifname \"eth1\" {\n            # Redis (6379) ONLY from Build Machines (10.20.12.0/22)\n            # 'ip saddr' matches IPv4 only. IPv6 access to this port is implicitly blocked by policy drop.\n            ip saddr @build_machines tcp dport 6379 ct state new accept\n        }\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # ------------------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback\n        oifname \"lo\" accept\n\n        # 2. Drop invalid state packets\n        ct state invalid drop\n\n        # 3. Established/Related\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Allow outgoing ping, traceroute, PMTUD, NDP)\n        #    Using protocol match is simpler and covers all types for egress.\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 5. ALLOWED OUTBOUND CONNECTIONS (Applies to both eth0 and eth1)\n        #    DNS (TCP/UDP 53), HTTP/HTTPS (TCP 80/443), NTP (UDP 123)\n        #    'ct state new' ensures we only open the door for initiation; replies handled by rule #3.\n        tcp dport @allowed_tcp_out ct state new accept\n        udp dport @allowed_udp_out ct state new accept\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # ------------------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed THROUGH the server)\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding/routing configured per requirements.\n        # If you enable routing later, add rules here.\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

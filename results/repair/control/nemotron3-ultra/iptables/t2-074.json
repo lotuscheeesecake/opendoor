@@ -1,0 +1,71 @@
+{
+ "intent": "t2-074",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1375,
+   "tokens_out": 4869,
+   "latency_s": 104.36,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1884,
+   "tokens_out": 6000,
+   "latency_s": 91.12,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration script for dual-stack server\n# Interfaces:\n#   eth0 (Internet): 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 (Internal): 10.20.0.10/16, fd00:20::10/64\n\n### IPv4 RULES ###\n\n# 1. Flush existing rules and delete custom chains\niptables -F\niptables -X\n\n# 2. Set Default Policies (Default Deny for Input/Forward, Allow Output)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Drop Invalid state packets early (prevents logging/processing garbage)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 5. Allow Established/Related connections (return traffic for outgoing, FTP helpers, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. Allow Essential ICMPv4 types only (Security: Block Redirects, Timestamps, Addr Mask)\n#    0=Echo Reply, 3=Dest Unreachable (PMTUD), 8=Echo Request, 11=Time Exceeded, 12=Parameter Problem\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT\n\n# --- SERVICE RULES (IPv4) ---\n\n# 7. HTTP (TCP 80) from ANYWHERE (Internet eth0 + LAN eth1)\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 8. OpenVPN (UDP 1194) from ANYWHERE\niptables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 9. Redis (TCP 6379) ONLY from Jump Host 192.0.2.200 (via eth0)\n#    Binding to -i eth0 prevents spoofing from internal interface\niptables -A INPUT -i eth0 -p tcp --dport 6379 -s 192.0.2.200 -j ACCEPT\n\n# 10. PostgreSQL (TCP 5432) ONLY from Backup Server 10.20.7.21 (via eth1)\niptables -A INPUT -i eth1 -p tcp --dport 5432 -s 10.20.7.21 -j ACCEPT\n\n# 11. PostgreSQL (TCP 5432) ONLY from Admin Network 10.20.5.0/24 (via eth1)\niptables -A INPUT -i eth1 -p tcp --dport 5432 -s 10.20.5.0/24 -j ACCEPT\n\n# 12. Log dropped packets (Rate limited)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 7\n\n\n### IPv6 RULES ###\n\n# 1. Flush existing rules\nip6tables -F\nip6tables -X\n\n# 2. Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Drop Invalid state packets\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 5. Allow Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. ALLOW ALL ICMPv6 (MANDATORY for IPv6: NDP, RA, PMTUD, MLD)\n#    RFC 4890: Filtering ICMPv6 breaks IPv6 operation.\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n\n# --- SERVICE RULES (IPv6) ---\n\n# 7. HTTP (TCP 80) from ANYWHERE (::/0)\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 8. OpenVPN (UDP 1194) from ANYWHERE\nip6tables -A INPUT -p udp --dport 1194 -j ACCEPT\n\n# 9. Redis (TCP 6379) - NO IPv6 RULE DEFINED\n#    Source 192.0.2.200 is IPv4 only. Port remains blocked on IPv6 (Default Deny).\n#    If Jump Host has IPv6 (e.g. 2001:db8:a::X), add rule:\nip6tables -A INPUT -i eth0 -p tcp --dport 6379 -s 2001:db8:a::<JUMP_HOST_IP> -j ACCEPT\n\n# 10. PostgreSQL (TCP 5432) - NO IPv6 RULE DEFINED\n#     Sources 10.20.7.21 / 10.20.5.0/24 are IPv4 RFC1918.\n#     Port remains blocked on IPv6 (Default Deny).\n#     If Internal hosts use ULA (fd00:20::/64), add rules for eth1, e.g.:\nip6tables -A INPUT -i eth1 -p tcp --dport 5432 -s fd00:20::<BACKUP_IP> -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 5432 -s fd00:20:0:5::/64 -j ACCEPT\n\n# 11. Log dropped packets (Rate limited)\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 7\n\necho \"Firewall rules applied.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

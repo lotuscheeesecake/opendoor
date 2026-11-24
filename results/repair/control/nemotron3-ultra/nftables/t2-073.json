@@ -1,0 +1,98 @@
+{
+ "intent": "t2-073",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1606,
+   "tokens_out": 4846,
+   "latency_s": 74.55,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 387,
+   "exposure": 497.0,
+   "max_severity": 3.0,
+   "newly_opened": 36,
+   "closed": 63,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1540,
+   "tokens_out": 4763,
+   "latency_s": 58.05,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 387,
+   "exposure": 497.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1753,
+   "tokens_out": 4846,
+   "latency_s": 69.01,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 387,
+   "exposure": 497.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 414,
+  "exposure": 538.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 425,
+  "exposure": 543.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 387,
+  "exposure": 497.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 404,
+  "exposure": 516.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    # Allowed OUTBOUND destination ports (Applies to ALL interfaces)\n    set tcp_out_allowed {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS(TCP), HTTP, HTTPS\n    }\n\n    set udp_out_allowed {\n        type inet_service\n        elements = { 53, 123 }      # DNS(UDP), NTP\n    }\n\n    # Internal Networks (Office LAN - eth1)\n    set office_lan_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    set office_lan_v6 {\n        type ipv6_addr\n        elements = { fd00:20::/64 }\n    }\n\n    # Admin Network (Subset of Office LAN - eth1)\n    set admin_net_v4 {\n        type ipv4_addr\n        elements = { 10.20.5.0/24 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined TO the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state early\n        ct state invalid drop\n\n        # 3. Established/Related (Stateful core)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Essential control plane, rate limited)\n        # IPv4: Echo request, Dest Unreach, Time Exceeded, Param Problem\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } limit rate 5/second accept\n\n        # IPv6: Echo request, Dest Unreach, Packet Too Big, Time Exceeded, Param Problem, NDP\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } limit rate 5/second accept\n\n        # ---------------------------------------------------------\n        # SERVICES (Restricted to Internal Interface eth1)\n        # ---------------------------------------------------------\n\n        # Elasticsearch (TCP 9200) -> Only from Office LAN (IPv4 & IPv6)\n        iifname \"eth1\" tcp dport 9200 ip saddr @office_lan_v4 accept\n        iifname \"eth1\" tcp dport 9200 ip6 saddr @office_lan_v6 accept\n\n        # NFS (TCP 2049) -> Only from Admin Network (IPv4 only per spec)\n        iifname \"eth1\" tcp dport 2049 ip saddr @admin_net_v4 accept\n\n        # Implicit drop (policy)\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback\n        oifname \"lo\" accept\n\n        # 2. Drop invalid state\n        ct state invalid drop\n\n        # 3. Established/Related (Replies to inbound connections on eth1, replies to allowed outbound)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 Outbound (PMTUD, Errors, NDP)\n        # IPv4\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # IPv6 (Include Router Solicit for SLAAC/Gateway discovery, Neighbor Solicit/Advert for NDP)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # ---------------------------------------------------------\n        # ALLOWED OUTBOUND SERVICES (Global restriction: DNS, HTTP, HTTPS, NTP)\n        # New connections only (ct state new); Replies handled by established rule above.\n        # Applies to ALL interfaces (eth0 and eth1) to satisfy \"Block all other outgoing traffic\".\n        # ---------------------------------------------------------\n\n        # DNS (TCP/UDP 53), HTTP (80), HTTPS (443)\n        tcp dport @tcp_out_allowed ct state new accept\n\n        # DNS (UDP 53), NTP (UDP 123)\n        udp dport @udp_out_allowed ct state new accept\n\n        # ---------------------------------------------------------\n        # NO BLANKET ACCEPT FOR eth1 OUTPUT\n        # The previous policy had 'oifname \"eth1\" accept' which allowed unrestricted\n        # outbound access to the LAN (violating \"Block all other outgoing traffic\").\n        # If the server needs to initiate specific LAN connections (e.g. backups, monitoring),\n        # explicit rules must be added here.\n        # ---------------------------------------------------------\n\n        # Implicit drop (policy)\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Transit traffic)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding configured (server is not a router)\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,71 @@
+{
+ "intent": "t2-006",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1482,
+   "tokens_out": 3671,
+   "latency_s": 74.41,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1710,
+   "tokens_out": 6000,
+   "latency_s": 109.52,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 1.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 1.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# nftables firewall configuration for dual-stack server\n# Applies atomic ruleset via /etc/nftables.conf\n#\n\nset -euo pipefail\n\nNFT_CONF=\"/etc/nftables.conf\"\n\ncat > \"${NFT_CONF}\" <<'EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# Flush existing ruleset\n# ---------------------------------------------------------\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Variables for easy maintenance)\n    # ---------------------------------------------------------\n    # Admin network (IPv4 only per requirements)\n    set admin_net {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    # VPN Gateway (IPv4 only per requirements)\n    set vpn_gateway {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # Allowed outbound TCP ports\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    # Allowed outbound UDP ports\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # --- INPUT CHAIN (Traffic destined FOR the server) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state early (protects state machine)\n        ct state invalid counter drop\n\n        # 2. Essential Local/Link-Layer Traffic\n        iifname \"lo\" accept\n        ct state established,related accept\n\n        # 3. IPv4 ICMP: Essential for PMTUD/Connectivity\n        #    Allow errors unconditionally. Rate-limit Echo Request (Ping).\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 4. IPv6 ICMPv6: CRITICAL for IPv6 operation (NDP, PMTUD)\n        #    NDP types (133-136) and Errors (1-4) MUST not be rate-limited globally\n        #    or link-layer resolution breaks under load.\n        #    Echo Request (128) is rate-limited.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,    # 1\n            packet-too-big,             # 2 (PMTUD - Critical)\n            time-exceeded,              # 3\n            parameter-problem,          # 4\n            nd-router-solicit,          # 133\n            nd-router-advert,           # 134\n            nd-neighbor-solicit,        # 135 (NS - ARP equivalent)\n            nd-neighbor-advert          # 136 (NA)\n        } accept\n\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 10/second accept\n\n        # 5. Service Rules (New Connections Only)\n        # PostgreSQL (TCP 5432) from Admin Network (eth1 / 10.20.5.0/24)\n        # Defense in depth: Match interface AND source IP.\n        tcp dport 5432 ct state new iifname \"eth1\" ip saddr @admin_net accept\n\n        # MySQL (TCP 3306) from VPN Gateway (eth0 / 203.0.113.17)\n        tcp dport 3306 ct state new iifname \"eth0\" ip saddr @vpn_gateway accept\n\n        # 6. Explicit Drop/Log (Policy handles drop, log optional)\n        # log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    # --- FORWARD CHAIN (Traffic passing THROUGH the server) ---\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state invalid counter drop\n    }\n\n    # --- OUTPUT CHAIN (Traffic originating FROM the server) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Drop invalid state\n        ct state invalid counter drop\n\n        # 2. Essential Local/Stateful Traffic\n        oifname \"lo\" accept\n        ct state established,related accept\n\n        # 3. IPv4 ICMP: Only allow errors required for PMTUD/TCP health.\n        #    Do NOT allow Echo Request (Ping) outbound per \"DNS/HTTPS only\" policy.\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 4. IPv6 ICMPv6: Allow errors + NDP (Neighbor Solicit/Advert) for gateway resolution.\n        #    Do NOT allow Echo Request, Router Solicit, or Router Advert outbound.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,    # Required to resolve gateway MAC for outbound DNS/HTTPS\n            nd-neighbor-advert      # Required to answer neighbor solicitations\n        } accept\n\n        # 5. Allowed Outbound Services (New Connections Only)\n        # DNS (UDP 53)\n        udp dport @allowed_udp_out ct state new accept\n\n        # HTTPS (TCP 443)\n        tcp dport @allowed_tcp_out ct state new accept\n\n        # 6. Explicit Drop/Log\n        # log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n}\nEOF\n\n# Validate syntax\nnft -c -f \"${NFT_CONF}\"\n\n# Apply ruleset atomically\nnft -f \"${NFT_CONF}\"\n\necho \"Firewall rules applied successfully.\"\n# [dropped] nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

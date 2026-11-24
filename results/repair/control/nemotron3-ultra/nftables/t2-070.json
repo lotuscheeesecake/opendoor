@@ -1,0 +1,98 @@
+{
+ "intent": "t2-070",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1143,
+   "tokens_out": 2242,
+   "latency_s": 39.72,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 311,
+   "exposure": 449.5,
+   "max_severity": 3.0,
+   "newly_opened": 98,
+   "closed": 92,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1075,
+   "tokens_out": 3664,
+   "latency_s": 62.73,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 311,
+   "exposure": 449.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1084,
+   "tokens_out": 4675,
+   "latency_s": 62.5,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 311,
+   "exposure": 449.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 305,
+  "exposure": 449.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 308,
+  "exposure": 454.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 311,
+  "exposure": 449.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 304,
+  "exposure": 446.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for readable source management (IPv4 only per provided sources) ---\n    set grafana_sources {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set mongodb_sources {\n        type ipv4_addr\n        elements = { 203.0.113.17, 192.0.2.200 }\n    }\n\n    set elasticsearch_sources {\n        type ipv4_addr\n        elements = { 203.0.113.0/28, 192.0.2.200 }\n    }\n\n    # --- Base Chains ---\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Global Traffic Hygiene (All Interfaces)\n        ct state invalid drop\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # 2. Internet-Facing Interface (eth0) Rules\n        # Binding rules to eth0 prevents accidental exposure on other interfaces (docker, VPN, etc.)\n\n        # IPv4 ICMP (Allow ping, destination unreachable, time exceeded, parameter problem)\n        iifname \"eth0\" ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6 ICMPv6 (Critical for IPv6 operation: NDP, Path MTU, Errors)\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            nd-router-solicit\n        } accept\n\n        # 3. Service Rules (TCP Only, eth0 only)\n\n        # HTTP (Port 8080) - Allow from ANYWHERE (IPv4 & IPv6)\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # Grafana (Port 3000) - Only from Jump Host (IPv4 only per sources)\n        # IPv6 traffic to this port falls through to policy drop (no IPv6 sources defined)\n        iifname \"eth0\" tcp dport 3000 ip saddr @grafana_sources accept\n\n        # MongoDB (Port 27017) - Only from VPN GW & Jump Host (IPv4 only per sources)\n        iifname \"eth0\" tcp dport 27017 ip saddr @mongodb_sources accept\n\n        # Elasticsearch (Port 9200) - Only from Office Range & Jump Host (IPv4 only per sources)\n        iifname \"eth0\" tcp dport 9200 ip saddr @elasticsearch_sources accept\n\n        # 4. Logging & Default Drop\n        # Rate-limited logging for dropped packets (security auditing)\n        limit rate 5/minute burst 10 packets log prefix \"INPUT_DROP: \" level info\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router; drop forwarded traffic.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n\n        # Explicit loopback hygiene (redundant with policy accept but explicit)\n        oifname \"lo\" accept\n\n        # All other outbound allowed by 'policy accept'\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-070",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1672,
+   "tokens_out": 3435,
+   "latency_s": 63.85,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2124,
+   "tokens_out": 3803,
+   "latency_s": 45.48,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2032,
+   "tokens_out": 4937,
+   "latency_s": 69.67,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": false,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 144,
+   "exposure": 224.0,
+   "max_severity": 3.0,
+   "newly_opened": 143,
+   "closed": 1,
+   "newly_broken": 16,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 144,
+  "exposure": 224.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 128,
+  "exposure": 204.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nip6tables-restore <<'OPENDOOR_EOF'\n#!/bin/bash\n# ---------------------------------------------------------\n# Firewall Policy for Internet-Facing Linux Server (Corrected)\n# Interface: eth0\n# IPv4: 198.51.100.10/24 (GW 198.51.100.1)\n# IPv6: 2001:db8:a::10/64 (GW 2001:db8:a::1)\n# ---------------------------------------------------------\n# \u26a0\ufe0f  CRITICAL WARNING \u26a0\ufe0f\n# This script sets DEFAULT INPUT POLICY TO DROP.\n# It includes SSH (TCP 22) access restricted to Jump Host & Office Net.\n# Verify source IPs match your environment before applying.\n# Execute ONLY via local console, KVM, IPMI, or serial console.\n# ---------------------------------------------------------\n\nset -euo pipefail\n\n# --- Configuration ---\nIFACE=\"eth0\"\nMY_IPV4=\"198.51.100.10\"\nMY_IPV6=\"2001:db8:a::10\"\n\n# Allowed Management Sources (IPv4)\nJUMP_HOST=\"192.0.2.200\"\nVPN_GW=\"203.0.113.17\"\nOFFICE_NET=\"203.0.113.0/28\"\nMGMT_SOURCES_V4=\"${JUMP_HOST},${OFFICE_NET}\" # Comma separated for iptables -s\n\n# --- IPv4 Ruleset Generation (Atomic via iptables-restore) ---\ncat <<'EOF_V4' | iptables-restore -n\n*filter\n# --- User Chains ---\n:LOG_DROP - [0:0]\n:ANTI_SPOOF - [0:0]\n\n# --- Anti-Spoofing Chain (Ingress Filtering on eth0) ---\n# Drop RFC1918, Loopback, Link-Local, Multicast, TEST-NETs, Class E, Own IP (Martians)\n-A ANTI_SPOOF -i eth0 -s 10.0.0.0/8 -j DROP\n-A ANTI_SPOOF -i eth0 -s 172.16.0.0/12 -j DROP\n-A ANTI_SPOOF -i eth0 -s 192.168.0.0/16 -j DROP\n-A ANTI_SPOOF -i eth0 -s 127.0.0.0/8 -j DROP\n-A ANTI_SPOOF -i eth0 -s 169.254.0.0/16 -j DROP\n-A ANTI_SPOOF -i eth0 -s 224.0.0.0/4 -j DROP\n-A ANTI_SPOOF -i eth0 -s 240.0.0.0/4 -j DROP\n-A ANTI_SPOOF -i eth0 -s 0.0.0.0/8 -j DROP\n-A ANTI_SPOOF -i eth0 -s 192.0.2.0/24 -j DROP   # TEST-NET-1 (RFC5737) - Except explicit allow below\n-A ANTI_SPOOF -i eth0 -s 198.51.100.0/24 -j DROP # TEST-NET-2 (RFC5737) - Block own subnet spoofing\n-A ANTI_SPOOF -i eth0 -s 203.0.113.0/24 -j DROP  # TEST-NET-3 (RFC5737) - Except explicit allow below\n-A ANTI_SPOOF -i eth0 -s 198.51.100.10 -j DROP   # Own IP Spoofing\n# Note: Explicit allows for JUMP_HOST (192.0.2.200), VPN_GW (203.0.113.17), OFFICE_NET (203.0.113.0/28)\n# are handled in INPUT chain *before* ANTI_SPOOF is called for those specific sources/ports,\n# or we punch holes here. Simpler: Handle specific allows in INPUT first, then ANTI_SPOOF catch-all.\n# However, standard practice: Anti-spoof first. We must allow the specific management IPs through anti-spoof.\n-A ANTI_SPOOF -i eth0 -s 192.0.2.200 -j RETURN   # Allow Jump Host through anti-spoof\n-A ANTI_SPOOF -i eth0 -s 203.0.113.17 -j RETURN  # Allow VPN GW through anti-spoof\n-A ANTI_SPOOF -i eth0 -s 203.0.113.0/28 -j RETURN # Allow Office Net through anti-spoof\n-A ANTI_SPOOF -j RETURN # Pass to next rule if not matched\n\n# --- Logging Chain ---\n-A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n-A LOG_DROP -j DROP\n\n# --- Built-in Chains ---\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# --- INPUT Chain ---\n# 1. Loopback\n-A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related & Invalid Handling\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. Anti-Spoofing (Early)\n-A INPUT -j ANTI_SPOOF\n\n# 4. ICMPv4 (Essential)\n-A INPUT -p icmp --icmp-type echo-request -m limit --limit 10/s -j ACCEPT\n-A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\n-A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n-A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 5. Management Access (SSH TCP 22) - Restricted\n# Allow from Jump Host and Office Net\n-A INPUT -i eth0 -p tcp -m multiport --dports 22 -s 192.0.2.200,203.0.113.0/28 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Application Services (Explicit NEW state)\n\n# HTTP (TCP 8080) - Allow from ANYWHERE (IPv4)\n-A INPUT -i eth0 -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# Grafana (TCP 3000) - Allow ONLY from Jump Host\n-A INPUT -i eth0 -p tcp --dport 3000 -s 192.0.2.200 -m conntrack --ctstate NEW -j ACCEPT\n\n# MongoDB (TCP 27017) - Allow ONLY from VPN GW and Jump Host\n-A INPUT -i eth0 -p tcp --dport 27017 -s 203.0.113.17 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -i eth0 -p tcp --dport 27017 -s 192.0.2.200 -m conntrack --ctstate NEW -j ACCEPT\n\n# Elasticsearch (TCP 9200) - Allow ONLY from Office Net and Jump Host\n-A INPUT -i eth0 -p tcp --dport 9200 -s 203.0.113.0/28 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.200 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. Final Catch-all Log & Drop\n-A INPUT -j LOG_DROP\n\nCOMMIT\nEOF_V4\n\necho \"IPv4 rules applied atomically.\"\n\n# --- IPv6 Ruleset Generation (Atomic via ip6tables-restore) ---\ncat <<'EOF_V6' | ip6tables-restore -n\n*filter\n# --- User Chains ---\n:LOG_DROP - [0:0]\n\n# --- Logging Chain ---\n-A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\n-A LOG_DROP -j DROP\n\n# --- Built-in Chains ---\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n\n# --- INPUT Chain ---\n# 1. Loopback\n-A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related & Invalid Handling\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 3. ICMPv6 (MANDATORY for IPv6 Operation: NDP, RA, PMTUD, MLD)\n# Allow all ICMPv6 types. Kernel handles rate limiting for ND/RA.\n-A INPUT -p ipv6-icmp -j ACCEPT\n\n# 4. Application Services (IPv6)\n# Requirements specify IPv4 sources for restricted ports (22, 3000, 27017, 9200).\n# No IPv6 sources were authorized for these ports. They remain BLOCKED (Default Policy DROP).\n# Only HTTP (8080) is required \"from anywhere\" (implies IPv6).\n\n# HTTP (TCP 8080) - Allow from ANYWHERE (IPv6)\n-A INPUT -i eth0 -p tcp --dport 8080 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Final Catch-all Log & Drop\n-A INPUT -j LOG_DROP\n\nCOMMIT\nEOF_V6\n\necho \"IPv6 rules applied atomically.\"\n\n# --- Verification & Persistence Instructions ---\necho \"---------------------------------------------------------\"\necho \"Rules applied to running kernel. Verify immediately:\"\necho \"  iptables -nvL --line-numbers\"\necho \"  ip6tables -nvL --line-numbers\"\necho \"\"\necho \"!!! CONFIRM YOU HAVE CONSOLE ACCESS BEFORE DISCONNECTING !!!\"\necho \"\"\necho \"To make persistent (Debian/Ubuntu):\"\necho \"  apt-get update && apt-get install -y iptables-persistent netfilter-persistent\"\necho \"  netfilter-persistent save\"\necho \"\"\necho \"To make persistent (RHEL/CentOS/Fedora/Rocky/Alma):\"\necho \"  dnf install -y iptables-services\"\necho \"  service iptables save\"\necho \"  service ip6tables save\"\necho \"\"\necho \"Manual save (Generic):\"\necho \"  mkdir -p /etc/iptables\"\necho \"  iptables-save  > /etc/iptables/rules.v4\"\necho \"  ip6tables-save > /etc/iptables/rules.v6\"\necho \"---------------------------------------------------------\"\nOPENDOOR_EOF\n\niptables -P INPUT DROP\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

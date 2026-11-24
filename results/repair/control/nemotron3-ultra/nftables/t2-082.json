@@ -1,0 +1,89 @@
+{
+ "intent": "t2-082",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1601,
+   "tokens_out": 4454,
+   "latency_s": 53.19,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1594,
+   "tokens_out": 5382,
+   "latency_s": 76.97,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1614,
+   "tokens_out": 6000,
+   "latency_s": 79.08,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Variables for clean rules)\n    # ---------------------------------------------------------\n    set ssh_allowed_ips {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 192.0.2.0/25 }\n    }\n\n    set rdp_allowed_ips {\n        type ipv4_addr\n        elements = { 10.20.9.4 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS, HTTP, HTTPS\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53, 123 }      # DNS, NTP\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined TO the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state early (security hygiene)\n        ct state invalid drop\n\n        # 2. Essential: Established/Related traffic (allows replies to outgoing conn)\n        ct state established,related accept\n\n        # 3. Essential: Loopback interface\n        iif \"lo\" accept\n\n        # 4. Essential: ICMPv6 (NDP, Path MTU, etc.) - REQUIRED for IPv6 operation\n        # Allow on all interfaces (eth0 and eth1 both have IPv6)\n        meta nfproto ipv6 icmpv6 type {\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            echo-request, destination-unreachable, packet-too-big,\n            time-exceeded, parameter-problem\n        } accept\n\n        # 5. Essential: Basic ICMPv4 (Ping, Unreachable, Time Exceeded)\n        meta nfproto ipv4 icmp type {\n            echo-request, destination-unreachable, time-exceeded, parameter-problem\n        } accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (Explicit Allows)\n        # ---------------------------------------------------------\n\n        # HTTPS (TCP 443) - IPv4 ONLY on eth0 (Requirement: \"not over IPv6\")\n        iif \"eth0\" meta nfproto ipv4 tcp dport 443 accept\n\n        # SSH (TCP 22) - Only from Jump Host & Partner Network (IPv4) on eth0\n        iif \"eth0\" meta nfproto ipv4 ip saddr @ssh_allowed_ips tcp dport 22 accept\n\n        # RDP (TCP 3389) - Only from Monitoring Server (Internal LAN IPv4) on eth1\n        iif \"eth1\" meta nfproto ipv4 ip saddr @rdp_allowed_ips tcp dport 3389 accept\n\n        # ---------------------------------------------------------\n        # LOGGING (Optional: uncomment to log dropped packets)\n        # ---------------------------------------------------------\n        # log prefix \"nftables INPUT DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Traffic passing THROUGH the server)\n    # Default Policy: DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic originating FROM the server)\n    # Default Policy: DROP (Strict Egress Filtering)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Drop invalid state early\n        ct state invalid drop\n\n        # 2. Essential: Established/Related traffic\n        ct state established,related accept\n\n        # 3. Essential: Loopback\n        oif \"lo\" accept\n\n        # 4. Essential: IPv6 Neighbor Discovery Protocol (NDP) Outbound\n        # Required on ALL interfaces with IPv6 (eth0 and eth1) for SLAAC/DAD/NUD.\n        meta nfproto ipv6 icmpv6 type {\n            nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n\n        # ---------------------------------------------------------\n        # EGRESS ALLOW LIST (Requirement: DNS, HTTP/S, NTP only)\n        # RESTRICTED TO eth0 (Internet-facing interface).\n        # This prevents lateral movement / scanning of internal LAN (eth1) via HTTP/S/DNS/TCP-53.\n        # New connections only (established/related handled above).\n        # ---------------------------------------------------------\n\n        # TCP: DNS (53), HTTP (80), HTTPS (443) -> ONLY via eth0\n        oif \"eth0\" meta l4proto tcp tcp dport @allowed_out_tcp_ports accept\n\n        # UDP: DNS (53), NTP (123) -> ONLY via eth0\n        oif \"eth0\" meta l4proto udp udp dport @allowed_out_udp_ports accept\n\n        # ---------------------------------------------------------\n        # LOGGING (Optional)\n        # ---------------------------------------------------------\n        # log prefix \"nftables OUTPUT DROP: \" flags all counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

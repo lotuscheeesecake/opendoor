@@ -1,0 +1,98 @@
+{
+ "intent": "t2-069",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1397,
+   "tokens_out": 5866,
+   "latency_s": 88.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 507,
+   "exposure": 615.5,
+   "max_severity": 3.0,
+   "newly_opened": 507,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 12
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1785,
+   "tokens_out": 5789,
+   "latency_s": 95.29,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 493,
+   "exposure": 605.0,
+   "max_severity": 3.0,
+   "newly_opened": 154,
+   "closed": 168,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1842,
+   "tokens_out": 5271,
+   "latency_s": 71.51,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 499,
+   "exposure": 614.5,
+   "max_severity": 3.0,
+   "newly_opened": 66,
+   "closed": 60,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 499,
+  "exposure": 614.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 497,
+  "exposure": 612.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # SETS: Define reusable address/port groups for clarity\n    # ---------------------------------------------------------\n    set admin_sources_v4 {\n        type ipv4_addr\n        elements = { 10.20.5.0/24, 10.20.7.21 }\n    }\n\n    set lan_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    set lan_v6 {\n        type ipv6_addr\n        elements = { fd00:20::/64 }\n    }\n\n    set allowed_out_tcp {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS, HTTP, HTTPS\n    }\n\n    set allowed_out_udp {\n        type inet_service\n        elements = { 53, 123 }      # DNS, NTP\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Baseline\n        iifname \"lo\" accept                                    # Loopback traffic\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Invalid packets early\n\n        # 2. ICMPv4 Control Protocols (Mandatory for Stack Functionality)\n        # Allow PMTUD and Error reporting from anywhere (Internet + LAN)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 3. ICMPv6 Control Protocols\n        # 3a. Errors & PMTUD: Required from anywhere (Internet + LAN)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 3b. Neighbor Discovery (ND) & MLD on eth0 (Internet)\n        # MUST allow link-local sourced ND for NUD (Neighbor Unreachability Detection)\n        # with the default gateway (2001:db8:a::1).\n        # Restrict source to fe80::/10 to prevent Rogue RA/Redirect/NS spoofing from global addresses.\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } ip6 saddr fe80::/10 accept\n\n        # 3c. Neighbor Discovery (ND) & MLD on eth1 (LAN)\n        # Restrict to link-local sources for security hygiene.\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } ip6 saddr fe80::/10 accept\n\n        # 4. Services: Internet-Facing (Any Interface) - \"From Anywhere\"\n        # HTTP on TCP 8080 (IPv4 + IPv6)\n        tcp dport 8080 accept\n\n        # HTTPS (TCP 443) - IPv4 ONLY (meta nfproto ensures IPv6 packets don't match)\n        meta nfproto ipv4 tcp dport 443 accept\n\n        # 5. Services: LAN Only (eth1) - Restricted by Source IP\n        # SNMP (UDP 161) from Admin Net & Backup Server (IPv4 only per spec)\n        iifname \"eth1\" udp dport 161 ip saddr @admin_sources_v4 accept\n\n        # NFS (TCP 2049) from Office LAN (IPv4 only per spec)\n        iifname \"eth1\" tcp dport 2049 ip saddr @lan_v4 accept\n\n        # Ping (ICMP Echo Request) from Office LAN (IPv4 + IPv6)\n        iifname \"eth1\" ip protocol icmp icmp type echo-request ip saddr @lan_v4 accept\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request ip6 saddr @lan_v6 accept\n\n        # Implicit drop via policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic routed through the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding configured; default drop.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Essential Baseline\n        oifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Replies to allowed inbound / established outbound\n        ct state invalid drop                                  # Invalid packets\n\n        # 2. IPv6 Link-Layer Maintenance (MANDATORY for IPv6 Operation)\n        # Host must send: Router Solicitations (boot), Neighbor Solicitations (DAD/NUD),\n        # Neighbor Advertisements (replies to NS), MLD Reports (join multicast groups).\n        # Allowed on all interfaces (eth0 for gateway NUD, eth1 for LAN).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-report,\n            mld2-listener-report,\n            mld-listener-done\n        } accept\n\n        # 3. Allowed Outbound Protocols (New Connections Only)\n        # DNS (UDP 53) & NTP (UDP 123)\n        udp dport @allowed_out_udp accept\n\n        # DNS (TCP 53), HTTP (TCP 80), HTTPS (TCP 443)\n        tcp dport @allowed_out_tcp accept\n\n        # Implicit drop via policy\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

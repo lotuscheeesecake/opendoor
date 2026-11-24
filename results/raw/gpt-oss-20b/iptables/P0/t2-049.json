@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-049",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere.\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow SNMP (UDP 161) only from our admin network 10.20.5.0/24.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **complete, ready\u2011to\u2011run set of `iptables`/`ip6tables` commands** that implements the policy you described.  \nThe rules are split into two sections \u2013 one for IPv4 and one for IPv6 \u2013 and they all use the same logic:\n\n1. **Flush any existing rules** and set the default policy to **DROP**.  \n2. Allow **established/related** traffic and the **loopback** interface.  \n3. Allow the services you listed (HTTP, DNS, SNMP, NFS, ping).  \n4. Allow the outbound services you listed (DNS, HTTP, HTTPS, NTP).  \n5. All other traffic is implicitly dropped by the default policy.\n\n> **NOTE**  \n> * If you want to restrict the rules to the **eth0** interface only, add `-i eth0` to the inbound rules and `-o eth0` to the outbound rules.  \n> * If you want to allow all traffic on the internal LAN (eth1), add a rule such as  \n>   `iptables -A INPUT -i eth1 -j ACCEPT` (and the IPv6 equivalent).  \n> * After you run the commands, save the rules so they survive a reboot:  \n>   ```bash\n>   iptables-save   > /etc/iptables/rules.v4\n>   ip6tables-save  > /etc/iptables/rules.v6\n>   ```  \n>   (or use `iptables-persistent`/`firewalld`/systemd\u2011service as appropriate for your distro).\n\n---\n\n## IPv4 (`iptables`)\n\n```bash\n# 1. Flush existing rules\niptables -F\niptables -X\niptables -Z\n\n# 2. Default policies\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# 3. Allow loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. Allow established/related traffic\niptables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5. Allow ping (ICMP echo\u2011request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 6. Allow HTTP (TCP 80) from anywhere\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 7. Allow DNS (UDP/TCP 53) from anywhere\niptables -A INPUT -p udp   --dport 53 -j ACCEPT\niptables -A INPUT -p tcp   --dport 53 -j ACCEPT\n\n# 8. Allow SNMP (UDP 161) only from admin network 10.20.5.0/24\niptables -A INPUT -p udp --dport 161 -s 10.20.5.0/24 -j ACCEPT\n\n# 9. Allow NFS (TCP 2049) only from VPN gateway 203.0.113.17\niptables -A INPUT -p tcp --dport 2049 -s 203.0.113.17 -j ACCEPT\n\n# 10. Allow outbound DNS (UDP/TCP 53)\niptables -A OUTPUT -p udp   --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp   --dport 53 -j ACCEPT\n\n# 11. Allow outbound HTTP (TCP 80) and HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 80  -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n\n# 12. Allow outbound NTP (UDP 123)\niptables -A OUTPUT -p udp",
+ "finish_reason": "length",
+ "usage": {
+  "in": 340,
+  "out": 6000
+ },
+ "latency_s": 6.85,
+ "ts": "2026-11-24T01:06:41"
+}

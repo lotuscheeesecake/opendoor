@@ -1,0 +1,89 @@
+{
+ "intent": "t2-061",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1600,
+   "tokens_out": 3350,
+   "latency_s": 40.06,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": false,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 19,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1934,
+   "tokens_out": 4383,
+   "latency_s": 77.31,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": false,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 129,
+   "exposure": 184.5,
+   "max_severity": 3.0,
+   "newly_opened": 127,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 14
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2045,
+   "tokens_out": 6000,
+   "latency_s": 139.82,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 129,
+  "exposure": 184.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 129,
+  "exposure": 183.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall policy for dual-stack server (eth0: Internet, eth1: Office LAN)\n# IPv4: eth0 198.51.100.10/24, eth1 10.20.0.10/16\n# IPv6: eth0 2001:db8:a::10/64, eth1 fd00:20::10/64\n#\n# Requirements:\n# - Allow SMTP (TCP 25) from anywhere (Internet)\n# - Allow WireGuard (UDP 51820) from anywhere (Internet)\n# - Allow RDP (TCP 3389) ONLY from build machines 10.20.12.0/22 (Internal LAN)\n# - Block all other incoming traffic\n# - Allow all outgoing traffic\n\nset -e\n\n### --- IPv4 (iptables) --- ###\necho \"Configuring IPv4 rules...\"\n\n# 1. Set safe default policies first (prevents lockout during script execution)\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 2. Flush & Cleanup\niptables -F\niptables -X\n\n# 3. User-defined Chains\niptables -N LOG_DROP\n# Log at rate limit (5/min), level 4 (warning), then DROP\niptables -A LOG_DROP -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# 4. INPUT Chain Rules\n# 4.1 Loopback (Essential)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4.2 Drop Invalid state packets early (protects conntrack)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4.3 Established/Related (Return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4.4 Essential ICMPv4 (Rate limited Echo Request, allow Errors)\n# Type 8: Echo Request (Ping)\niptables -A INPUT -p icmp --icmp-type 8 -m limit --limit 10/s -j ACCEPT\n# Type 3: Destination Unreachable (includes Frag Needed for PMTUD)\n# Type 11: Time Exceeded (Traceroute)\n# Type 12: Parameter Problem\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT\n\n# 4.5 Services - Internet Facing (eth0)\n# SMTP (TCP 25) - Allow from anywhere on Internet interface\niptables -A INPUT -i eth0 -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# WireGuard (UDP 51820) - Allow from anywhere on Internet interface\niptables -A INPUT -i eth0 -p udp --dport 51820 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4.6 Services - Internal LAN (eth1)\n# RDP (TCP 3389) - Restricted to Build Machines 10.20.12.0/22\niptables -A INPUT -i eth1 -p tcp --dport 3389 -s 10.20.12.0/22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4.7 Default Deny & Log\niptables -A INPUT -j LOG_DROP\n\n# 5. Finalize Policies (Default Deny)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n### --- IPv6 (ip6tables) --- ###\necho \"Configuring IPv6 rules...\"\n\n# 1. Set safe default policies first\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 2. Flush & Cleanup\nip6tables -F\nip6tables -X\n\n# 3. User-defined Chains\nip6tables -N LOG_DROP\nip6tables -A LOG_DROP -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A LOG_DROP -j DROP\n\n# 4. INPUT Chain Rules\n# 4.1 Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4.2 Drop Invalid\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4.3 Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4.4 Essential ICMPv6 (MANDATORY for IPv6 operation)\n# Types:\n# 1 (Dest Unreach), 2 (Packet Too Big/PMTUD), 3 (Time Exceeded), 4 (Param Problem)\n# 128 (Echo Request), 129 (Echo Reply)\n# 130, 131, 143 (MLDv2 Listener Query/Report/Done)\n# 133, 134, 135, 136 (NDP: RS, RA, NS, NA, Redirect)\nICMPV6_TYPES=\"1,2,3,4,128,129,130,131,133,134,135,136,143\"\nip6tables -A INPUT -p ipv6-icmp -m icmpv6 --icmpv6-type $ICMPV6_TYPES -j ACCEPT\n\n# 4.5 Services - Internet Facing (eth0)\n# SMTP (TCP 25)\nip6tables -A INPUT -i eth0 -p tcp --dport 25 -m conntrack --ctstate NEW -j ACCEPT\n\n# WireGuard (UDP 51820)\nip6tables -A INPUT -i eth0 -p udp --dport 51820 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4.6 Services - Internal LAN (eth1)\n# RDP (TCP 3389)\n# NOTE: The requirement specifies build machines only as IPv4 prefix 10.20.12.0/22.\n# No IPv6 prefix for build machines was provided.\n# To maintain \"Block all other incoming traffic\" and least privilege,\n# IPv6 access to port 3389 is NOT opened. Add a specific -s <prefix> rule here if IPv6 is required.\n\n# 4.7 Default Deny & Log\nip6tables -A INPUT -j LOG_DROP\n\n# 5. Finalize Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\necho \"Firewall rules applied successfully.\"\n\n# Optional: Save rules (distribution specific)\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

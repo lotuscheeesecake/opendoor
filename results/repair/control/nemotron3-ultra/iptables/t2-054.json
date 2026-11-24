@@ -1,0 +1,71 @@
+{
+ "intent": "t2-054",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2352,
+   "tokens_out": 4696,
+   "latency_s": 87.39,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3214,
+   "tokens_out": 6000,
+   "latency_s": 138.88,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration for Linux server (eth0)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n#\n# Policy:\n# - Inbound: HTTPS (v4/v6), Minecraft (v4 only), SSH (v4: Jump/Office), SNMP (v4: Office)\n# - Outbound: DNS (53), HTTPS (443) only\n# - Default Deny In/Out (except established/loopback/ICMP essentials)\n#\n\nset -e\n\nIFACE=\"eth0\"\nIPV4_MY_IP=\"198.51.100.10\"\nIPV6_MY_IP=\"2001:db8:a::10\"\nJUMP_HOST=\"192.0.2.200\"\nOFFICE_NET=\"203.0.113.0/28\"\n\n### --- IPv4 (iptables) --- ###\necho \"Configuring IPv4 firewall...\"\n\n# 1. Flush & Temporary Safe Defaults\niptables -F\niptables -X\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 2. Custom Chains (Optional but clean)\niptables -N LOG_DROP 2>/dev/null || iptables -F LOG_DROP\niptables -A LOG_DROP -j DROP\n\n# 3. INPUT Chain\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Established/Related (Must be first for performance and correctness)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Invalid state drop (Cleanup)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Essential ICMPv4 (Rate limited)\n# Destination Unreachable (Type 3) includes Fragmentation Needed (Code 4) - Critical for PMTUD\n# Time Exceeded (Type 11) - Traceroute\n# Parameter Problem (Type 12) - Header errors\n# Echo Request (Type 8) - Ping\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n\n# Services on eth0 ONLY (Prevents exposure on docker0, veth, tun0, etc.)\n# HTTPS (TCP 443) - Anyone\niptables -A INPUT -i \"$IFACE\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Minecraft (TCP 25565) - Anyone (IPv4 ONLY)\niptables -A INPUT -i \"$IFACE\" -p tcp --dport 25565 -m conntrack --ctstate NEW -j ACCEPT\n\n# SSH (TCP 22) - Jump Host & Office Only\niptables -A INPUT -i \"$IFACE\" -p tcp --dport 22 -s \"$JUMP_HOST\" -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i \"$IFACE\" -p tcp --dport 22 -s \"$OFFICE_NET\" -m conntrack --ctstate NEW -j ACCEPT\n\n# SNMP (UDP 161) - Office Only\niptables -A INPUT -i \"$IFACE\" -p udp --dport 161 -s \"$OFFICE_NET\" -m conntrack --ctstate NEW -j ACCEPT\n\n# Default Input Policy\niptables -P INPUT DROP\n\n# 4. FORWARD Chain (Server, not router)\niptables -P FORWARD DROP\n\n# 5. OUTPUT Chain\n# Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate INVALID -j DROP\n\n# Essential ICMPv4 Outbound (PMTUD, Diagnostics)\niptables -A OUTPUT -o \"$IFACE\" -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A OUTPUT -o \"$IFACE\" -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A OUTPUT -o \"$IFACE\" -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A OUTPUT -o \"$IFACE\" -p icmp --icmp-type echo-request -j ACCEPT\n\n# Allowed Outbound NEW Connections on eth0 ONLY\n# DNS (UDP 53)\niptables -A OUTPUT -o \"$IFACE\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# DNS (TCP 53)\niptables -A OUTPUT -o \"$IFACE\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# HTTPS (TCP 443)\niptables -A OUTPUT -o \"$IFACE\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Default Output Policy\niptables -P OUTPUT DROP\n\necho \"IPv4 Rules Applied.\"\n\n### --- IPv6 (ip6tables) --- ###\necho \"Configuring IPv6 firewall...\"\n\n# 1. Flush & Temporary Safe Defaults\nip6tables -F\nip6tables -X\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 2. INPUT Chain\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# *** MANDATORY ICMPv6 (NDP, PMTUD, Error Reporting) ***\n# Neighbor Discovery Protocol (Replaces ARP) - Types 133, 134, 135, 136\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT      # 133\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT      # 134\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT     # 135\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT    # 136\n# Path MTU Discovery - Type 2\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT            # 2\n# Error Reporting / Diagnostics - Types 1, 3, 4, 128, 129\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT   # 1\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT             # 3\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT         # 4\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT # 128\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT                # 129\n\n# Services on eth0 ONLY\n# HTTPS (TCP 443) - Anyone (IPv6 Enabled)\nip6tables -A INPUT -i \"$IFACE\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Minecraft (25565) - NOT ALLOWED (IPv4 Only per requirements)\n# SSH (22) - NOT ALLOWED (No IPv6 Sources Authorized)\n# SNMP (161) - NOT ALLOWED (No IPv6 Sources Authorized)\n\n# Default Input Policy\nip6tables -P INPUT DROP\n\n# 3. FORWARD Chain\nip6tables -P FORWARD DROP\n\n# 4. OUTPUT Chain\n# Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate INVALID -j DROP\n\n# *** MANDATORY ICMPv6 OUTPUT ***\n# Host sends RS (133), NS (135), NA (136), Echo Request (128)\n# Host receives RA (134), NA (136), Echo Reply (129) -> Handled by ESTABLISHED/RELATED usually,\n# but explicit allow for RS/NS/NA/Echo-Request is safer for stateless processing.\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n# Error messages generated by this host\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\n\n# Allowed Outbound NEW Connections on eth0 ONLY\n# DNS (UDP 53)\nip6tables -A OUTPUT -o \"$IFACE\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# DNS (TCP 53)\nip6tables -A OUTPUT -o \"$IFACE\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# HTTPS (TCP 443)\nip6tables -A OUTPUT -o \"$IFACE\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Default Output Policy\nip6tables -P OUTPUT DROP\n\necho \"IPv6 Rules Applied.\"\n\n### --- Verification --- ###\necho \"\"\necho \"=== IPv4 Rules ===\"\n# [dropped] iptables -L -v -n --line-numbers\necho \"\"\necho \"=== IPv6 Rules ===\"\n# [dropped] ip6tables -L -v -n --line-numbers\necho \"\"\necho \"=== Saving Rules (requires iptables-persistent or manual save) ===\"\n# iptables-save > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\necho \"Run 'iptables-save > /etc/iptables/rules.v4' and 'ip6tables-save > /etc/iptables/rules.v6' to persist.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

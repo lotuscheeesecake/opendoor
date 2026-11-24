@@ -1,0 +1,89 @@
+{
+ "intent": "t2-058",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1022,
+   "tokens_out": 3314,
+   "latency_s": 52.73,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 280,
+   "exposure": 412.0,
+   "max_severity": 3.0,
+   "newly_opened": 52,
+   "closed": 65,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1031,
+   "tokens_out": 5757,
+   "latency_s": 123.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 366,
+   "exposure": 541.5,
+   "max_severity": 3.0,
+   "newly_opened": 183,
+   "closed": 97,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1816,
+   "tokens_out": 6000,
+   "latency_s": 72.92,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 293,
+  "exposure": 430.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 287,
+  "exposure": 423.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 366,
+  "exposure": 541.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 366,
+  "exposure": 538.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets for readable source matching (IPv4 only per requirements)\n    # ---------------------------------------------------------\n    set allowed_grafana_rdp_src {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set allowed_snmp_src {\n        type ipv4_addr\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # Martian / Bogon Source Address Sets (Anti-Spoofing on eth0)\n    # ---------------------------------------------------------\n    set martians_v4 {\n        type ipv4_addr\n        flags interval\n        elements = {\n            0.0.0.0/8,          # \"This network\"\n            10.0.0.0/8,         # RFC1918\n            127.0.0.0/8,        # Loopback\n            169.254.0.0/16,     # Link-local\n            172.16.0.0/12,      # RFC1918\n            192.0.0.0/24,       # IETF Protocol Assignments\n            192.168.0.0/16,     # RFC1918\n            198.18.0.0/15,      # Benchmark testing\n            198.51.100.10,      # Own IPv4 Address (Anti-spoof)\n            203.0.113.0/24,     # TEST-NET-3 (Documentation)\n            224.0.0.0/4,        # Multicast\n            240.0.0.0/4,        # Reserved / Class E\n            255.255.255.255     # Broadcast\n        }\n    }\n\n    set martians_v6 {\n        type ipv6_addr\n        flags interval\n        elements = {\n            ::/128,             # Unspecified\n            ::1/128,            # Loopback\n            ::ffff:0:0/96,      # IPv4-mapped\n            64:ff9b::/96,       # IPv4-IPv6 translation\n            100::/64,           # Discard prefix\n            2001:db8:a::10,     # Own IPv6 Address (Anti-spoof)\n            2001:10::/28,       # ORCHIDv2\n            2001:db8::/32,      # Documentation (except own subnet handled by anti-spoof)\n            fc00::/7,           # ULA (RFC4193) - Block if not used internally\n            fe80::/10,          # Link-local (Source should not appear routed globally)\n            ff00::/8            # Multicast\n        }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Local & Established Traffic\n        iifname \"lo\" accept                                    # Loopback interface\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # 2. ICMPv6 Neighbor Discovery & Essential IPv6 Control (Must precede Martian check for link-local sources)\n        #    Allow ND (NS/NA/RS) and critical errors (PMTUB, Time Exceeded).\n        #    DROP Router Advertisements (RA) and Redirects (Security: RA Guard / Redirect prevention).\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit,\n            packet-too-big, time-exceeded, parameter-problem,\n            echo-request\n        } limit rate 5/second burst 10 packets accept\n\n        # 3. ICMPv4 Essential Control & Ping\n        #    Allow Echo Request (Ping), Destination Unreachable (incl. Frag Needed), Time Exceeded, Parameter Problem.\n        iifname \"eth0\" ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } limit rate 5/second burst 10 packets accept\n\n        # 4. Anti-Spoofing / Martian Source Filtering (Internet-facing interface only)\n        #    Drop packets with impossible source addresses arriving on eth0.\n        iifname \"eth0\" ip saddr @martians_v4 drop\n        iifname \"eth0\" ip6 saddr @martians_v6 drop\n\n        # 5. DNS (TCP/UDP 53) - IPv4 ONLY, From Anywhere\n        #    Rate limited to mitigate amplification/DoS risk.\n        iifname \"eth0\" ip protocol { tcp, udp } th dport 53 \\\n            limit rate 100/second burst 200 packets accept\n\n        # 6. Grafana (TCP 3000) - Only from Jump Host (192.0.2.200)\n        iifname \"eth0\" ip saddr @allowed_grafana_rdp_src tcp dport 3000 accept\n\n        # 7. SNMP (UDP 161) - Only from Partner Network (192.0.2.0/25)\n        iifname \"eth0\" ip saddr @allowed_snmp_src udp dport 161 accept\n\n        # 8. RDP (TCP 3389) - Only from Jump Host (192.0.2.200)\n        iifname \"eth0\" ip saddr @allowed_grafana_rdp_src tcp dport 3389 accept\n\n        # 9. Logging & Final Drop\n        #    Log dropped packets (rate limited) for visibility.\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" flags all\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding required for this server role\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

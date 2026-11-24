@@ -1,0 +1,98 @@
+{
+ "intent": "t2-074",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 987,
+   "tokens_out": 3006,
+   "latency_s": 48.47,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 326,
+   "exposure": 446.0,
+   "max_severity": 3.0,
+   "newly_opened": 99,
+   "closed": 98,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1168,
+   "tokens_out": 3667,
+   "latency_s": 63.04,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 326,
+   "exposure": 446.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1031,
+   "tokens_out": 2917,
+   "latency_s": 75.94,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 326,
+   "exposure": 446.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 325,
+  "exposure": 439.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 328,
+  "exposure": 444.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 326,
+  "exposure": 446.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 320,
+  "exposure": 434.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets for allowed sources (IPv4 only, as per provided addresses)\n    # ---------------------------------------------------------\n    set redis_allowed {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set pgsql_allowed {\n        type ipv4_addr\n        elements = { 10.20.7.21, 10.20.5.0/24 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost & Stateful Logic\n        iifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. ICMPv4: Essential control messages + Rate-limited Echo\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 3. ICMPv6: Critical for IPv6 operation (NDP, PMTUD) + Rate-limited Echo\n        # ND Neighbor Solicit/Advert (135/136), Router Advert/Solicit (134/133) are mandatory for link-layer connectivity.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 4. Public Services (Allowed from ANYWHERE on both interfaces)\n        # 'inet' table matches both IPv4 and IPv6 automatically for tcp/udp dport.\n        iifname { \"eth0\", \"eth1\" } tcp dport 80 accept\n        iifname { \"eth0\", \"eth1\" } udp dport 1194 accept\n\n        # 5. Restricted Services \u2014 Strict Interface Binding (Anti-Spoofing)\n        # Redis (TCP 6379): Source is PUBLIC IPv4 (192.0.2.200). MUST arrive via eth0.\n        iifname \"eth0\" tcp dport 6379 ip saddr @redis_allowed accept\n\n        # PostgreSQL (TCP 5432): Sources are INTERNAL IPv4 (RFC1918). MUST arrive via eth1.\n        iifname \"eth1\" tcp dport 5432 ip saddr @pgsql_allowed accept\n\n        # 6. Logging & Default Drop (Implicit via policy drop)\n        # Rate-limited logging for visibility without DoS risk.\n        limit rate 5/minute burst 5 packets log prefix \"nft-drop-in: \" drop\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Host is not a router; no forwarding permitted.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # All outgoing connections allowed. Replies handled by 'ct state established' in input.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-001",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1042,
+   "tokens_out": 4650,
+   "latency_s": 65.48,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 383,
+   "exposure": 507.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1496,
+   "tokens_out": 3088,
+   "latency_s": 53.49,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 383,
+   "exposure": 507.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1417,
+   "tokens_out": 4338,
+   "latency_s": 58.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 383,
+   "exposure": 507.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 383,
+  "exposure": 507.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 380,
+  "exposure": 518.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 383,
+  "exposure": 507.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 380,
+  "exposure": 518.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # --- Sets for Source Matching (IPv4 only per requirements) ---\n    set allowed_rdp_sources {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set allowed_es_sources {\n        type ipv4_addr\n        elements = { 203.0.113.0/28 }\n    }\n\n    # --- INPUT CHAIN (Traffic destined TO the server) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost & Connection Tracking\n        iifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. ICMPv4 (Essential: Echo, PMTUD, Errors)\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 3. ICMPv6 (Critical for IPv6 operation)\n        # Router Advertisement (type 134) REMOVED: Server uses static IPv6 config (address/gateway).\n        # Accepting RA allows rogue routers to hijack traffic (MITM/DoS).\n        # Router Solicitation (type 133) REMOVED: Hosts send RS (OUTPUT), they do not receive it.\n        # Kept: Echo, PMTUD (Packet Too Big), Errors, Neighbor Discovery (NS/NA for L2 resolution).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 4. Services on eth0 (Internet-facing)\n        iifname \"eth0\" {\n            # DNS (Port 53) - Allow from ANYWHERE (IPv4 & IPv6)\n            # Rate limit REMOVED: Requirement mandates \"Allow from anywhere\" without qualification.\n            # If this server is an open resolver, consider rate limiting in application layer (e.g., dnsdist, response-rate-limiting in named/unbound).\n            tcp dport 53 accept\n            udp dport 53 accept\n\n            # RDP (Port 3389) - ONLY from Jump Host (IPv4)\n            ip saddr @allowed_rdp_sources tcp dport 3389 accept\n\n            # Elasticsearch (Port 9200) - ONLY from Office Range (IPv4)\n            ip saddr @allowed_es_sources tcp dport 9200 accept\n        }\n\n        # 5. Logging & Default Drop (Implicit via 'policy drop')\n        limit rate 5/minute burst 3 packets log prefix \"INPUT_DROP: \" flags all drop\n    }\n\n    # --- OUTPUT CHAIN (Traffic FROM the server) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Localhost & Connection Tracking\n        oifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. ICMPv4 (Outbound Ping, PMTUD, Errors)\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 3. ICMPv6 (NDP, Echo, Router Solicitation)\n        # Packet Too Big (type 2) REMOVED: Hosts receive this (INPUT); only routers send it (FORWARD).\n        # Router Advertisement (type 134) REMOVED: Hosts never send RA.\n        # Kept: Echo, Neighbor Solicit/Advert (NDP), Router Solicit (link bring-up/keepalive).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit\n        } accept\n\n        # 4. Allowed Outbound on eth0\n        oifname \"eth0\" {\n            # DNS: UDP 53 ONLY (Per requirement: \"DNS (UDP 53)\").\n            # TCP 53 REMOVED: Requirement explicitly lists only UDP 53 and HTTPS TCP 443 for egress.\n            udp dport 53 accept\n\n            # HTTPS (TCP 443) - For updates, API calls, etc.\n            tcp dport 443 accept\n        }\n\n        # 5. Logging & Default Drop\n        limit rate 5/minute burst 3 packets log prefix \"OUTPUT_DROP: \" flags all drop\n    }\n\n    # --- FORWARD CHAIN (Not a router) ---\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        limit rate 5/minute log prefix \"FORWARD_DROP: \" drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

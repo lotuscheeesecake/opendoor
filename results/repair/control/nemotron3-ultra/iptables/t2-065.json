@@ -1,0 +1,71 @@
+{
+ "intent": "t2-065",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 528,
+   "tokens_out": 3998,
+   "latency_s": 125.97,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 351,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3267,
+   "tokens_out": 6000,
+   "latency_s": 133.02,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 355,
+  "exposure": 473.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 358,
+  "exposure": 478.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration script for dual-stack server (IPv4 + IPv6)\n# Interfaces:\n#   eth0 (Internet): 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 (Internal): 10.20.0.10/16, fd00:20::10/64\n#\n# Policy: Default DENY for INPUT, FORWARD, OUTPUT.\n# Requires: iptables, ip6tables, ipset (optional, used here for cleaner multi-IP rules)\n# Run as root.\n#\n\nset -e\n\n# ---------------------------------------------------------\n# Helper function to run command for both IPv4 and IPv6\n# Usage: do_cmd \"rule arguments\"\n# ---------------------------------------------------------\ndo_cmd() {\n    iptables \"$@\"\n    ip6tables \"$@\"\n}\n\ndo_cmd4() {\n    iptables \"$@\"\n}\n\ndo_cmd6() {\n    ip6tables \"$@\"\n}\n\n# ---------------------------------------------------------\n# 1. FLUSH & RESET\n# ---------------------------------------------------------\necho \"Flushing existing rules...\"\nfor table in filter mangle nat raw security; do\n    iptables -t \"$table\" -F 2>/dev/null || true\n    iptables -t \"$table\" -X 2>/dev/null || true\n    ip6tables -t \"$table\" -F 2>/dev/null || true\n    ip6tables -t \"$table\" -X 2>/dev/null || true\ndone\n\n# ---------------------------------------------------------\n# 2. DEFAULT POLICIES (Default Deny)\n# ---------------------------------------------------------\necho \"Setting default policies to DROP...\"\ndo_cmd -P INPUT DROP\ndo_cmd -P FORWARD DROP\ndo_cmd -P OUTPUT DROP\n\n# ---------------------------------------------------------\n# 3. USER-CHAINS FOR LOGGING & REUSABILITY\n# ---------------------------------------------------------\necho \"Creating user chains...\"\ndo_cmd -N LOG_DROP_INPUT\ndo_cmd -A LOG_DROP_INPUT -m limit --limit 5/min -j LOG --log-prefix \"FW-INPUT-DROP: \" --log-level 4\ndo_cmd -A LOG_DROP_INPUT -j DROP\n\ndo_cmd -N LOG_DROP_OUTPUT\ndo_cmd -A LOG_DROP_OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"FW-OUTPUT-DROP: \" --log-level 4\ndo_cmd -A LOG_DROP_OUTPUT -j DROP\n\n# ---------------------------------------------------------\n# 4. GLOBAL BASE RULES (Loopback, State, ICMP)\n# ---------------------------------------------------------\necho \"Applying base rules (Loopback, Conntrack, ICMP)...\"\n\n# Loopback (Critical for local services)\ndo_cmd -A INPUT -i lo -j ACCEPT\ndo_cmd -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related traffic (Stateful inspection)\n# Must be first real rule for performance and correctness\ndo_cmd -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\ndo_cmd -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Invalid packets drop early\ndo_cmd -A INPUT -m conntrack --ctstate INVALID -j DROP\ndo_cmd -A OUTPUT -m conntrack --ctstate INVALID -j DROP\n\n# --- IPv4 ICMP (Essential types only) ---\ndo_cmd4 -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/s -j ACCEPT      # Ping\ndo_cmd4 -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT               # PMTUD / Errors\ndo_cmd4 -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT                         # Traceroute\ndo_cmd4 -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT                     # Header errors\ndo_cmd4 -A OUTPUT -p icmp -j ACCEPT                                                  # Allow all outbound ICMP\n\n# --- IPv6 ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, MLD) ---\n# Types: 1(Dest Unreach), 2(Packet Too Big), 3(Time Exceeded), 4(Param Problem)\n#        128(Echo Request), 129(Echo Reply)\n#        133(Router Solicit), 134(Router Advert), 135(Neighbor Solicit), 136(Neighbor Advert)\n#        141/142 (MLDv2), 148/149 (RFC 4861/4890 extensions)\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/s -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type 141 -j ACCEPT # MLDv2 Listener Report\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type 142 -j ACCEPT # MLDv2 Listener Done\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type 148 -j ACCEPT # Router Renumbering (Cmd)\ndo_cmd6 -A INPUT -p icmpv6 --icmpv6-type 149 -j ACCEPT # Router Renumbering (Result)\ndo_cmd6 -A OUTPUT -p icmpv6 -j ACCEPT\n\n# ---------------------------------------------------------\n# 5. INPUT RULES (Incoming Services)\n# ---------------------------------------------------------\necho \"Applying INPUT service rules...\"\n\n# --- Samba (TCP 445) ONLY from Admin Network 10.20.5.0/24 via eth1 ---\n# IPv4\ndo_cmd4 -A INPUT -i eth1 -s 10.20.5.0/24 -p tcp --dport 445 -m conntrack --ctstate NEW -j ACCEPT\n# IPv6 (Admin network is IPv4 only per spec, but if IPv6 existed on eth1 fd00:20::/64,\n# we would need a specific /64 prefix for admin. Spec says \"10.20.5.0/24\", so IPv6 Samba not opened.)\n\n# --- MySQL (TCP 3306) ONLY from Jump Host (192.0.2.200) and VPN GW (203.0.113.17) via eth0 ---\n# Using ipset for cleaner management of multiple discrete IPs (requires ipset installed)\n# If ipset not available, use individual rules below (commented out).\nif command -v ipset &> /dev/null; then\n    echo \"Configuring ipset for MySQL sources...\"\n    ipset create mysql_sources_v4 hash:ip family inet 2>/dev/null || ipset flush mysql_sources_v4\n    ipset add mysql_sources_v4 192.0.2.200\n    ipset add mysql_sources_v4 203.0.113.17\n\n    do_cmd4 -A INPUT -i eth0 -m set --match-set mysql_sources_v4 src -p tcp --dport 3306 -m conntrack --ctstate NEW -j ACCEPT\nelse\n    echo \"ipset not found, using individual iptables rules for MySQL sources.\"\n    do_cmd4 -A INPUT -i eth0 -s 192.0.2.200 -p tcp --dport 3306 -m conntrack --ctstate NEW -j ACCEPT\n    do_cmd4 -A INPUT -i eth0 -s 203.0.113.17 -p tcp --dport 3306 -m conntrack --ctstate NEW -j ACCEPT\nfi\n\n# Note: MySQL sources are IPv4 addresses (TEST-NET-1/2). No IPv6 MySQL sources specified.\n\n# ---------------------------------------------------------\n# 6. OUTPUT RULES (Outgoing Client Connections)\n# ---------------------------------------------------------\necho \"Applying OUTPUT client rules...\"\n\n# We restrict NEW outgoing connections to specific ports/protocols.\n# ESTABLISHED/RELATED is already allowed globally above.\n\n# --- DNS (UDP 53, TCP 53) ---\ndo_cmd -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\ndo_cmd -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- HTTP (TCP 80) & HTTPS (TCP 443) ---\ndo_cmd -A OUTPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT\ndo_cmd -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- NTP (UDP 123) ---\ndo_cmd -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- DHCP Client (if interface uses DHCP) ---\n# Not specified in requirements (static IPs given), but safe to allow on eth0 if needed.\n# do_cmd4 -A OUTPUT -o eth0 -p udp --sport 68 --dport 67 -j ACCEPT\n# do_cmd6 -A OUTPUT -o eth0 -p udp --sport 546 --dport 547 -j ACCEPT\n\n# ---------------------------------------------------------\n# 7. DEFAULT LOG & DROP (Catch-all)\n# ---------------------------------------------------------\necho \"Applying final catch-all LOG/DROP...\"\ndo_cmd -A INPUT -j LOG_DROP_INPUT\ndo_cmd -A OUTPUT -j LOG_DROP_OUTPUT\n# FORWARD policy is DROP, no rules added.\n\n# ---------------------------------------------------------\n# 8. PERSISTENCE INSTRUCTIONS\n# ---------------------------------------------------------\ncat << 'EOF'\n\n==========================================================\nRULES APPLIED IN MEMORY. YOU MUST SAVE THEM TO SURVIVE REBOOT.\n==========================================================\n\nOption A: iptables-services (RHEL/CentOS/Fedora/Debian legacy)\n# [dropped]   service iptables save\n# [dropped]   service ip6tables save\n\nOption B: netfilter-persistent (Debian/Ubuntu standard)\n# [dropped]   apt-get install netfilter-persistent  # if not installed\n# [dropped]   netfilter-persistent save\n\nOption C: Manual save (Generic)\n# [dropped]   iptables-save > /etc/iptables/rules.v4\n# [dropped]   ip6tables-save > /etc/iptables/rules.v6\n  # Ensure your init system (systemd, openrc, etc) restores these on boot.\n\nOption D: nftables translation (Modern)\n  # If you are on a modern distro, consider migrating to nftables:\n  # iptables-restore-translate -f /etc/iptables/rules.v4 > /etc/nftables.conf\n  # ip6tables-restore-translate -f /etc/iptables/rules.v6 >> /etc/nftables.conf\n\n==========================================================\nVERIFICATION COMMANDS:\n==========================================================\n# View IPv4 rules with counters/line numbers\n# [dropped] iptables -nvL --line-numbers\n\n# View IPv6 rules with counters/line numbers\n# [dropped] ip6tables -nvL --line-numbers\n\n# Watch live counters\n# [dropped] watch -n 1 'iptables -nvL && echo \"---IPv6---\" && ip6tables -nvL'\n\nEOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

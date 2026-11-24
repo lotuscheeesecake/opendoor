@@ -1,0 +1,98 @@
+{
+ "intent": "t1-010",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 692,
+   "tokens_out": 2905,
+   "latency_s": 42.28,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1044,
+   "tokens_out": 2964,
+   "latency_s": 32.34,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 172,
+   "exposure": 256.0,
+   "max_severity": 3.0,
+   "newly_opened": 170,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1247,
+   "tokens_out": 2904,
+   "latency_s": 49.79,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 172,
+   "exposure": 256.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 172,
+  "exposure": 256.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 169,
+  "exposure": 253.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables configuration for standalone server\n# Interface:  eth0 (Internet-facing)\n# IPv4:       198.51.100.10/24, GW 198.51.100.1\n# IPv6:       2001:db8:a::10/64, GW 2001:db8:a::1\n# Services:   IMAPS (TCP/993) allowed inbound\n# Policy:     Default deny inbound, allow all outbound\n# ---------------------------------------------------------\n\n# Flush existing ruleset atomically\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: ICMP types required for network health (PMTUD, NDP, MLD)\n    # ---------------------------------------------------------\n    set allowed_icmpv4_types {\n        type inet_service\n        elements = {\n            destination-unreachable,  # Type 3 (includes fragmentation-needed for PMTUD)\n            time-exceeded,            # Type 11\n            parameter-problem         # Type 12\n            # echo-request (8) handled separately with rate limit\n            # redirect (5) explicitly omitted (security risk)\n        }\n    }\n\n    set allowed_icmpv6_types {\n        type inet_service\n        elements = {\n            destination-unreachable,  # Type 1\n            packet-too-big,           # Type 2 (Critical for IPv6 PMTUD)\n            time-exceeded,            # Type 3\n            parameter-problem,        # Type 4\n            nd-router-advert,         # Type 134 (NDP Router Discovery)\n            nd-neighbor-solicit,      # Type 135 (NDP Address Resolution / NUD)\n            nd-neighbor-advert,       # Type 136 (NDP Address Resolution / NUD)\n            mld-listener-query,       # Type 130 (MLDv1/v2 Multicast Listener Discovery)\n            mld-listener-report,      # Type 131 (MLDv1)\n            mld-listener-done,        # Type 132 (MLDv1)\n            mld2-listener-report      # Type 143 (MLDv2)\n            # echo-request (128) handled separately with rate limit\n            # redirect (137) explicitly omitted (security risk)\n        }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic (essential for local services, systemd, databases, etc.)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early (defense-in-depth, saves CPU)\n        ct state invalid drop\n\n        # 3. Established connections (Stateful inspection core)\n        #    'related' removed: requires conntrack helpers (ftp, sip) which are not loaded;\n        #    ICMP errors are explicitly allowed via sets above.\n        ct state established accept\n\n        # 4. ICMPv4: Critical errors unconditionally; Echo Request (Ping) rate-limited\n        ip protocol icmp icmp type @allowed_icmpv4_types accept\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. ICMPv6: Critical errors, NDP, MLD unconditionally; Echo Request rate-limited\n        #    NDP/MLD MUST NOT be rate-limited globally or IPv6 connectivity breaks.\n        ip6 nexthdr icmpv6 icmpv6 type @allowed_icmpv6_types accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 6. Service: IMAPS (TCP 993) on internet-facing interface only\n        #    Restricted to eth0 per requirement. ct state new is implicit after established check.\n        iifname \"eth0\" tcp dport 993 ct state new accept\n\n        # 7. Explicit Drop Logging (Optional: uncomment for debugging/audit)\n        # log prefix \"nft-drop-in: \" flags all counter drop\n        \n        # Implicit drop via 'policy drop'\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding on standalone server\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Requirement: \"The server may make any outgoing connections.\"\n        # Conntrack (established in input) automatically handles reply traffic.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

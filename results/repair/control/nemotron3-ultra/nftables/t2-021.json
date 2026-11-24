@@ -1,0 +1,98 @@
+{
+ "intent": "t2-021",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1669,
+   "tokens_out": 5161,
+   "latency_s": 80.49,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 7,
+   "exposure": 6.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1680,
+   "tokens_out": 5209,
+   "latency_s": 110.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 513,
+   "exposure": 629.5,
+   "max_severity": 3.0,
+   "newly_opened": 507,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2450,
+   "tokens_out": 4140,
+   "latency_s": 49.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 519,
+   "exposure": 636.0,
+   "max_severity": 3.0,
+   "newly_opened": 137,
+   "closed": 131,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 519,
+  "exposure": 636.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 519,
+  "exposure": 629.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# =========================================================\n# nftables Configuration: Dual-Stack Host Firewall\n# =========================================================\n# SECURITY CRITICAL: FAIL-CLOSED DEFAULT\n# ---------------------------------------------------------\n# The OUTBOUND DESTINATION SETS (allowed_dns_v4, allowed_ntp_v4, allowed_http_v4,\n# and their IPv6 counterparts) ARE EMPTY BY DEFAULT.\n#\n# THIS SERVER WILL BE UNABLE TO:\n#   - Resolve DNS names (no apt/dnf/yum, no curl, no hostname resolution)\n#   - Synchronize time via NTP (clock drift, auth failures)\n#   - Download OS updates or container images\n#   - Validate TLS certificates (OCSP/CRL) unless cached\n#\n# YOU MUST POPULATE THESE SETS WITH YOUR INFRASTRUCTURE IPs\n# BEFORE OR IMMEDIATELY AFTER APPLYING THIS CONFIGURATION.\n# Use: nft add element inet filter allowed_dns_v4 { 1.1.1.1, 9.9.9.9 }\n# =========================================================\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Address & Port Sets\n    # ---------------------------------------------------------\n\n    # --- Inbound Sources (Trusted Networks) ---\n    set lan_v4 {\n        type ipv4_addr;\n        flags interval;\n        elements = { 10.20.0.0/16 }\n    }\n    set lan_v6 {\n        type ipv6_addr;\n        flags interval;\n        elements = { fd00:20::/64 }\n    }\n    set monitoring_v4 {\n        type ipv4_addr;\n        elements = { 10.20.9.4 }\n    }\n    # Define monitoring_v6 if your Prometheus server uses IPv6 ULA\n    # set monitoring_v6 { type ipv6_addr; elements = { fd00:20::4 } }\n\n    # --- Outbound Destinations (MUST BE POPULATED BY ADMIN) ---\n    # FAIL-CLOSED: Empty sets mean NO TRAFFIC MATCHES = BLOCKED.\n\n    # DNS Resolvers (UDP/TCP 53) - e.g., { 1.1.1.1, 9.9.9.9, 10.20.0.53 }\n    set allowed_dns_v4 { type ipv4_addr; flags interval; elements = { } }\n    set allowed_dns_v6 { type ipv6_addr; flags interval; elements = { } }\n\n    # NTP Servers (UDP 123) - e.g., { 162.159.200.1, time.google.com IPs }\n    set allowed_ntp_v4 { type ipv4_addr; flags interval; elements = { } }\n    set allowed_ntp_v6 { type ipv6_addr; flags interval; elements = { } }\n\n    # HTTP/HTTPS Mirrors (TCP 80, 443) - OS Repos, Container Registries, API Endpoints\n    # Use CIDR ranges for CDNs (e.g., { 151.101.0.0/16, 199.232.0.0/16 } for Fastly)\n    set allowed_http_v4 { type ipv4_addr; flags interval; elements = { } }\n    set allowed_http_v6 { type ipv6_addr; flags interval; elements = { } }\n\n    # --- Service Port Sets ---\n    set allowed_tcp_in { type inet_service; elements = { 8080 } }       # Public HTTP Alt\n    set allowed_tcp_out { type inet_service; elements = { 53, 80, 443 } } # DNS(TCP), HTTP, HTTPS\n    set allowed_udp_out { type inet_service; elements = { 53, 123 } }     # DNS(UDP), NTP\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic TO the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback Traffic\n        iif \"lo\" accept\n\n        # 2. Established/Related Connections (Return traffic for outbound, established inbound)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 (Control Plane Health)\n        # IPv4: Ping, PMTUD, Error Reporting\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Ping, PMTUD, Errors, Neighbor Discovery (ND), MLD\n        # ND (NS, NA, RA, RS) is MANDATORY for IPv6 (replaces ARP).\n        # MLD Query processing required for multicast group membership.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            nd-router-solicit,\n            mld-listener-query\n        } accept\n\n        # ---------------------------------------------------------\n        # ALLOWED INBOUND SERVICES\n        # ---------------------------------------------------------\n\n        # HTTP 8080: Public (Internet + LAN, IPv4 + IPv6)\n        tcp dport @allowed_tcp_in accept\n\n        # MongoDB 27017: Office LAN ONLY (Interface eth1 + Source IP Validation)\n        # IPv4\n        iif \"eth1\" ip saddr @lan_v4 tcp dport 27017 accept\n        # IPv6 (ULA Prefix on eth1)\n        iif \"eth1\" ip6 saddr @lan_v6 tcp dport 27017 accept\n\n        # Prometheus Node Exporter 9100: Monitoring Server ONLY (Interface eth1 + Source IP)\n        # IPv4\n        iif \"eth1\" ip saddr @monitoring_v4 tcp dport 9100 accept\n        # IPv6 (Uncomment and populate monitoring_v6 set if required)\n        # iif \"eth1\" ip6 saddr @monitoring_v6 tcp dport 9100 accept\n\n        # Implicit Drop (Policy)\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Transit Traffic)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding/routing configured on this host.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Loopback Traffic\n        oif \"lo\" accept\n\n        # 2. Established/Related Connections (Replies to allowed inbound, continuation of allowed outbound)\n        ct state established,related accept\n\n        # 3. ICMP / ICMPv6 (Outbound Control Plane)\n        # IPv4: Ping out, Local Error Generation\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Ping out, ND (NS, NA, RS - Host sends these), MLD Reports (Host sends these)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit,\n            mld-listener-report,\n            mld-listener-done\n        } accept\n\n        # ---------------------------------------------------------\n        # ALLOWED OUTBOUND CONNECTIONS (Restricted by DESTINATION IP SET + PORT)\n        # ---------------------------------------------------------\n        # NOTE: These rules ONLY match if the corresponding sets above are populated.\n        # Empty set = No Match = Drop (Policy).\n\n        # DNS Resolution (UDP 53 & TCP 53)\n        ip daddr @allowed_dns_v4 udp dport 53 accept\n        ip6 daddr @allowed_dns_v6 udp dport 53 accept\n        ip daddr @allowed_dns_v4 tcp dport 53 accept\n        ip6 daddr @allowed_dns_v6 tcp dport 53 accept\n\n        # NTP Time Sync (UDP 123)\n        ip daddr @allowed_ntp_v4 udp dport 123 accept\n        ip6 daddr @allowed_ntp_v6 udp dport 123 accept\n\n        # HTTP/HTTPS (TCP 80, 443) - OS Updates, Container Pulls, API Calls\n        ip daddr @allowed_http_v4 tcp dport { 80, 443 } accept\n        ip6 daddr @allowed_http_v6 tcp dport { 80, 443 } accept\n\n        # Implicit Drop (Policy)\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

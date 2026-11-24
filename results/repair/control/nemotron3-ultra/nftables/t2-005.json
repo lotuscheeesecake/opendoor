@@ -1,0 +1,89 @@
+{
+ "intent": "t2-005",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1569,
+   "tokens_out": 4192,
+   "latency_s": 91.28,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 495,
+   "exposure": 629.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1761,
+   "tokens_out": 4473,
+   "latency_s": 87.47,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 495,
+   "exposure": 629.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1725,
+   "tokens_out": 4755,
+   "latency_s": 85.63,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 495,
+  "exposure": 629.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 500,
+  "exposure": 635.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 495,
+  "exposure": 629.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 500,
+  "exposure": 635.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ------------------------------------------------------------------\n    # Sets: Define allowed source networks for restricted services.\n    # Requirements specify IPv4 prefixes only. These sets enforce IPv4-only\n    # access for these ports. IPv6 traffic to these ports will be dropped\n    # by the default policy (Block all other incoming traffic).\n    # ------------------------------------------------------------------\n    set mysql_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24, 203.0.113.0/28 }\n    }\n\n    set pgsql_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22, 10.20.0.0/16 }\n    }\n\n    set es_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.7.21 }\n    }\n\n    # ------------------------------------------------------------------\n    # Base Chains\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (prevents state machine attacks)\n        ct state invalid drop\n\n        # 3. Established/Related traffic (Stateful firewall)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Essential for connectivity, PMTUD, Neighbor Discovery)\n        # IPv4: Echo Request, Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # IPv6: Echo Request, Errors, Neighbor Discovery (RS, RA, NS, NA, Redirect)\n        # Per RFC 4890 recommendations for host firewalling\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert,\n            redirect\n        } accept\n\n        # 5. SSH (TCP 22) - From Anywhere (IPv4 & IPv6)\n        tcp dport 22 accept\n\n        # 6. HTTP Alt (TCP 8080) - From Anywhere (IPv4 & IPv6)\n        tcp dport 8080 accept\n\n        # 7. MySQL (TCP 3306) - Restricted Sources (IPv4 only per requirements)\n        # 'ip saddr' matches only IPv4 headers in 'inet' table.\n        tcp dport 3306 ip saddr @mysql_allowed accept\n\n        # 8. PostgreSQL (TCP 5432) - Restricted Sources (IPv4 only per requirements)\n        tcp dport 5432 ip saddr @pgsql_allowed accept\n\n        # 9. Elasticsearch (TCP 9200) - Restricted Source (IPv4 only per requirements)\n        tcp dport 9200 ip saddr @es_allowed accept\n\n        # 10. Log dropped packets (Rate limited to prevent log flooding)\n        # Default log flags (header) are sufficient; 'flags all' is excessively verbose.\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop-in: \"\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding/routing required per requirements.\n        # If enabled later, add 'ct state invalid drop' and 'ct state established,related accept' here.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oifname \"lo\" accept\n\n        # 2. Drop invalid state packets\n        ct state invalid drop\n\n        # 3. Established/Related traffic (Return traffic for allowed outbound connections)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Outbound Ping, PMTUD, Neighbor Discovery)\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-router-solicit, \n            nd-neighbor-solicit, \n            nd-neighbor-advert,\n            redirect\n        } accept\n\n        # 5. DNS (UDP 53 & TCP 53) - Outbound only\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 6. HTTP (TCP 80) & HTTPS (TCP 443) - Outbound only\n        tcp dport { 80, 443 } accept\n\n        # 7. NTP (UDP 123) - Outbound only\n        udp dport 123 accept\n\n        # 8. Log dropped outbound (Rate limited)\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop-out: \"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

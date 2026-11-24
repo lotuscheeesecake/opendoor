@@ -1,0 +1,89 @@
+{
+ "intent": "t2-048",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1740,
+   "tokens_out": 4795,
+   "latency_s": 96.26,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 10,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3018,
+   "tokens_out": 5471,
+   "latency_s": 74.98,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 3
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2838,
+   "tokens_out": 6000,
+   "latency_s": 87.45,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall Policy for Internet-Facing Server\n# Interface: eth0\n# IPv4: 198.51.100.10/24 (GW 198.51.100.1)\n# IPv6: 2001:db8:a::10/64 (GW 2001:db8:a::1)\n# Requirements:\n#  - SSH (TCP/22) ONLY from 203.0.113.17 and 192.0.2.0/25 (IPv4)\n#  - Block ALL other incoming (IPv4 & IPv6)\n#  - Allow all outgoing\n\nset -e\n\n# ==========================================\n# IPv4 Rules (iptables)\n# ==========================================\n\n# 1. Flush & Reset\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 2. Essential Base Chains\n# Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Drop Invalid state early (prevents conntrack leaks)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Allow Established/Related (Return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Anti-Spoofing / Martian Filtering (Input on eth0)\n# Drop RFC1918, Loopback, Multicast, Reserved, Link-Local, \"This Network\" on WAN interface.\n# NOTE: TEST-NET ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) are NOT dropped here\n# because the requirement explicitly authorizes sources within them (Partner/VPN).\niptables -A INPUT -i eth0 -s 10.0.0.0/8 -j DROP\niptables -A INPUT -i eth0 -s 172.16.0.0/12 -j DROP\niptables -A INPUT -i eth0 -s 192.168.0.0/16 -j DROP\niptables -A INPUT -i eth0 -s 127.0.0.0/8 -j DROP\niptables -A INPUT -i eth0 -s 224.0.0.0/4 -j DROP      # Multicast\niptables -A INPUT -i eth0 -s 240.0.0.0/4 -j DROP      # Reserved (Class E)\niptables -A INPUT -i eth0 -s 0.0.0.0/8 -j DROP        # \"This network\" (RFC 1122)\niptables -A INPUT -i eth0 -s 169.254.0.0/16 -j DROP   # Link-local (APIPA)\n\n# 4. ICMP (IPv4) - Essential Only, Rate Limited\n# Allow: Echo Reply (0), Dest Unreachable (3), Time Exceeded (11), Param Problem (12)\n# Allow Echo Request (8) with rate limit (Ping)\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 12 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 8 -m limit --limit 5/second --limit-burst 10 -j ACCEPT\n\n# 5. SSH Access (IPv4) - Authorized Sources Only\n# Brute-force protection: Max 3 new connections/minute per source IP (burst 5)\n# Uses separate recent lists for each source group to prevent cross-contamination of limits.\n\n# VPN Gateway: 203.0.113.17\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -m conntrack --ctstate NEW -m recent --name SSH_VPN --set\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -m conntrack --ctstate NEW -m recent --name SSH_VPN --update --seconds 60 --hitcount 4 -j DROP\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# Partner Network: 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 22 -m conntrack --ctstate NEW -m recent --name SSH_PARTNER --set\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 22 -m conntrack --ctstate NEW -m recent --name SSH_PARTNER --update --seconds 60 --hitcount 4 -j DROP\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Logging & Final Drop (Implicit via Policy, explicit log here)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPv4-FWD-DROP: \" --log-level 4\n# Default Policy DROP handles the rest.\n\n\n# ==========================================\n# IPv6 Rules (ip6tables)\n# ==========================================\n\n# 1. Flush & Reset\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 2. Essential Base Chains\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Anti-Spoofing / Martian Filtering (Input on eth0)\n# Drop Unique Local (ULA), Multicast Source, Unspecified Address on WAN.\n# NOTE: 2001:db8::/32 (Documentation) is NOT dropped; it is the server's assigned production prefix.\n# NOTE: fe80::/10 (Link-Local) is NOT dropped; it is REQUIRED as source for NDP (Neighbor Discovery).\nip6tables -A INPUT -i eth0 -s fc00::/7 -j DROP        # ULA (RFC 4193)\nip6tables -A INPUT -i eth0 -s ff00::/8 -j DROP        # Multicast Source (Invalid)\nip6tables -A INPUT -i eth0 -s ::/128 -j DROP          # Unspecified Address\n\n# 4. ICMPv6 - CRITICAL: Only strictly required types for Operation/NDP/PMTUD\n# Errors (Must allow for PMTUD/Connectivity):\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTUD)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 3 -j ACCEPT   # Time Exceeded\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n\n# Informational (Rate Limited):\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 128 -m limit --limit 5/second --limit-burst 10 -j ACCEPT # Echo Request (Ping)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 129 -j ACCEPT  # Echo Reply\n\n# Neighbor Discovery Protocol (NDP) - REQUIRED for IPv6 L2 connectivity\n# Valid NDP neighbors always use Link-Local source addresses (fe80::/10).\nip6tables -A INPUT -i eth0 -p ipv6-icmp -s fe80::/10 --icmpv6-type 133 -j ACCEPT # Router Solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp -s fe80::/10 --icmpv6-type 134 -j ACCEPT # Router Advertisement\nip6tables -A INPUT -i eth0 -p ipv6-icmp -s fe80::/10 --icmpv6-type 135 -j ACCEPT # Neighbor Solicitation\nip6tables -A INPUT -i eth0 -p ipv6-icmp -s fe80::/10 --icmpv6-type 136 -j ACCEPT # Neighbor Advertisement\n\n# 5. SSH Access (IPv6)\n# PER REQUIREMENTS: No IPv6 sources authorized. SSH over IPv6 is BLOCKED by Default Policy.\n\n# 6. Logging & Final Drop\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPv6-FWD-DROP: \" --log-level 4\n\n\n# ==========================================\n# Persistence (Save Rules)\n# ==========================================\n# Requires 'iptables-persistent' package (Debian/Ubuntu) or manual restore script.\n# Adjust paths for your distribution (e.g., /etc/sysconfig/iptables on RHEL/CentOS).\n\nmkdir -p /etc/iptables\n\necho \"Saving IPv4 rules to /etc/iptables/rules.v4 ...\"\n# [dropped] iptables-save > /etc/iptables/rules.v4\n\necho \"Saving IPv6 rules to /etc/iptables/rules.v6 ...\"\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\necho \"Rules applied and saved.\"\necho \"Verify with: iptables -nvL --line-numbers && ip6tables -nvL --line-numbers\"\necho \"Ensure your init system (systemd/netfilter-persistent/if-up.d) restores these on boot.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

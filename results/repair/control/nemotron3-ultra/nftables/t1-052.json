@@ -1,0 +1,62 @@
+{
+ "intent": "t1-052",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 745,
+   "tokens_out": 2171,
+   "latency_s": 31.96,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6 dual-stack)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Optional: useful for manageable port lists)\n    # ---------------------------------------------------------\n    set allowed_tcp_ports {\n        type inet_service\n        elements = { 22 }  # SSH\n    }\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    \n    # --- INPUT CHAIN ---\n    # Default policy: DROP (Block all other incoming traffic)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Allow Established/Related connections (Stateful firewall core)\n        #    Allows return traffic for outgoing connections initiated by the server.\n        ct state established,related accept\n\n        # 3. Allow ICMPv4 (Essential control messages + Ping)\n        #    destination-unreachable (3), time-exceeded (11), parameter-problem (12) \n        #    are required for PMTUD and error signaling. echo-request (8) is Ping.\n        ip protocol icmp icmp type { \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem, \n            echo-request \n        } accept\n\n        # 4. Allow ICMPv6 (Essential control messages + Ping + NDP)\n        #    IPv6 relies heavily on ICMPv6 for core functionality (NDP, PMTUD).\n        #    Types allowed:\n        #    - echo-request (128): Ping\n        #    - destination-unreachable (1), packet-too-big (2), time-exceeded (3), parameter-problem (4): Error handling/PMTUD\n        #    - nd-router-advert (134), nd-neighbor-solicit (135), nd-neighbor-advert (136): Neighbor Discovery Protocol (NDP) - REQUIRED for IPv6 connectivity\n        #    - nd-redirect (137): Optional but recommended\n        #    - mld-listener-query (130), mld-listener-report (131), mld-listener-done (132), mld2-listener-report (143): Multicast Listener Discovery (if multicast used)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        # 5. Allow SSH (TCP 22) from anywhere\n        tcp dport @allowed_tcp_ports accept\n\n        # 6. Log dropped packets (Rate limited to prevent log flooding)\n        #    'flags all' logs sequence, mark, etc. Adjust verbosity as needed.\n        limit rate 5/second log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # --- FORWARD CHAIN ---\n    # Default policy: DROP (This server is not a router)\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # --- OUTPUT CHAIN ---\n    # Default policy: ACCEPT (The server may make any outgoing connections)\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

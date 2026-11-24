@@ -1,0 +1,98 @@
+{
+ "intent": "t2-032",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1058,
+   "tokens_out": 2087,
+   "latency_s": 25.55,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1135,
+   "tokens_out": 4841,
+   "latency_s": 96.83,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1221,
+   "tokens_out": 4457,
+   "latency_s": 58.49,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Safely replace only the 'inet filter' table (preserves docker/podman/other tables)\nnft delete table inet filter 2>/dev/null || true\n\nnft -f - <<'NFT_EOF'\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default DROP, explicit allows below\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Drop invalid packets early (prevents state machine confusion)\n        ct state invalid drop\n\n        # 3. Allow Established/Related traffic (stateful firewall)\n        ct state established,related accept\n\n        # 4. IPv4 ICMP: Essential network feedback + Rate-limited Echo\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. IPv6 ICMPv6: RFC 4890 compliance + Security Hardening\n        #    A. Global-scope types (Errors + Echo Request) - Rate limit Echo\n        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        #    B. Link-Local scope ONLY types (NDP, MLD, Router Interaction)\n        #    SECURITY: Restrict source to fe80::/64 (valid link-local prefix) to prevent spoofing/RA attacks.\n        ip6 nexthdr icmpv6 ip6 saddr fe80::/64 icmpv6 type { \\\n            nd-neighbor-solicit, \\\n            nd-neighbor-advert, \\\n            nd-router-advert, \\\n            nd-redirect, \\\n            mld-listener-query, \\\n            mld-listener-report, \\\n            mld-listener-done, \\\n            mld2-listener-report \\\n        } accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (IPv4 ONLY via 'meta nfproto ipv4')\n        # ---------------------------------------------------------\n\n        # WireGuard (UDP 51820) - IPv4 ONLY, from anywhere\n        # WireGuard implements its own DoS protection (cookies); no firewall rate-limit needed.\n        meta nfproto ipv4 udp dport 51820 accept\n\n        # NFS (TCP 2049) - IPv4 ONLY, from VPN Gateway & Partner Network\n        # Rate-limit new connections (SYN) as defense-in-depth against exhaustion from allowed nets.\n        meta nfproto ipv4 tcp dport 2049 ip saddr { 203.0.113.17, 192.0.2.0/25 } ct state new limit rate 50/second burst 20 packets accept\n        meta nfproto ipv4 tcp dport 2049 ip saddr { 203.0.113.17, 192.0.2.0/25 } accept\n\n        # Prometheus Node Exporter (TCP 9100) - IPv4 ONLY, from Office Range\n        meta nfproto ipv4 tcp dport 9100 ip saddr 203.0.113.0/28 ct state new limit rate 50/second burst 20 packets accept\n        meta nfproto ipv4 tcp dport 9100 ip saddr 203.0.113.0/28 accept\n\n        # Elasticsearch (TCP 9200) - IPv4 ONLY, from Partner Network\n        meta nfproto ipv4 tcp dport 9200 ip saddr 192.0.2.0/25 ct state new limit rate 50/second burst 20 packets accept\n        meta nfproto ipv4 tcp dport 9200 ip saddr 192.0.2.0/25 accept\n\n        # ---------------------------------------------------------\n        # LOGGING & DEFAULT DROP\n        # ---------------------------------------------------------\n        # Log dropped packets (rate-limited) for visibility. Adjust prefix/level as needed.\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop-in: \" level info\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Drop all (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Allow All Outbound\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

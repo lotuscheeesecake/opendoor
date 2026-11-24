@@ -1,0 +1,71 @@
+{
+ "intent": "t2-086",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 981,
+   "tokens_out": 2767,
+   "latency_s": 42.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 881,
+   "tokens_out": 6000,
+   "latency_s": 148.15,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # SETS\n    # ---------------------------------------------------------\n    set office_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ---------------------------------------------------------\n    # CHAINS\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost & Invalid State\n        iifname \"lo\" accept comment \"Allow loopback\"\n        ct state invalid drop comment \"Drop invalid state packets\"\n        ct state established,related accept comment \"Allow established/related connections\"\n\n        # 2. Essential ICMPv4\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept comment \"Allow essential ICMPv4\"\n\n        # 3. Essential ICMPv6 (NDP, PMTUD, Error Reporting)\n        # Required for IPv6 operation on both eth0 and eth1\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request,\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            packet-too-big,\n            parameter-problem, time-exceeded,\n            destination-unreachable\n        } accept comment \"Allow essential ICMPv6 (NDP + PMTUD)\"\n\n        # 4. Explicit Service Allowances (Internet Interface Only)\n        # Restrict to eth0 (internet-facing) and Office Public IPv4 range.\n        # IPv6 traffic to these ports is implicitly dropped (policy) as no IPv6 office range was defined.\n        iifname \"eth0\" tcp dport { 3000, 5432 } ip saddr @office_v4 accept comment \"Allow Grafana/PostgreSQL from Office Public IPv4 via eth0\"\n\n        # 5. Logging (Rate Limited)\n        # Logs packets hitting the default drop policy\n        limit rate 5/minute burst 3 packets log prefix \"nftables-input-drop: \" flags all\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding required for this server role.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections.\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-067",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP (TCP 80) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from our VPN gateway 203.0.113.17.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from our office's public range 203.0.113.0/28.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules.  \nRun the IPv4 rules first, then the IPv6 rules.  \n(If you already have a working firewall, you may want to flush it first with `iptables -F && iptables -X && iptables -Z` and the same for `ip6tables`.)\n\n---\n\n## 1.  IPv4 \u2013 `iptables`\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules (optional but handy for a clean start)\niptables -F\niptables -X\niptables -Z\n\n# 2\ufe0f\u20e3  Default policies \u2013 drop everything\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 3\ufe0f\u20e3  Allow loopback traffic\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections\niptables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  Allow HTTP (TCP 80) from anywhere \u2013 **only IPv4**\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 6\ufe0f\u20e3  Allow Grafana (TCP 3000) **only** from the VPN gateway\niptables -A INPUT -p tcp --dport 3000 -s 203.0.113.17 -j ACCEPT\n\n# 7\ufe0f\u20e3  Allow RDP\u2011like desktop (TCP 3389) **only** from the office range\niptables -A INPUT -p tcp --dport 3389 -s 203.0.113.0/28 -j ACCEPT\n\n# 8\ufe0f\u20e3  Allow ping (ICMP echo\u2011request) from anywhere\niptables -A INPUT  -p icmp --icmp-type echo-request -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type echo-reply    -j ACCEPT\n\n# 9\ufe0f\u20e3  Outgoing DNS (UDP 53) and HTTPS (TCP 443) only\niptables -A OUTPUT -p udp   --dport 53 -j ACCEPT\niptables -A OUTPUT -p tcp   --dport 443 -j ACCEPT\n```\n\n---\n\n## 2.  IPv6 \u2013 `ip6tables`\n\n```bash\n# 1\ufe0f\u20e3  Flush any existing rules (optional)\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2\ufe0f\u20e3  Default policies \u2013 drop everything\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 3\ufe0f\u20e3  Allow loopback traffic\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 4\ufe0f\u20e3  Allow established/related connections\nip6tables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 5\ufe0f\u20e3  **No HTTP over IPv6** \u2013 we simply do NOT add a rule for port 80\n\n# 6\ufe0f\u20e3  Allow Grafana (TCP 3000) **only** from the VPN gateway\nip6tables -A INPUT -p tcp --dport 3000 -s 203.0.113.17 -j ACCEPT\n\n# 7\ufe0f\u20e3  Allow RDP\u2011like desktop (TCP 3389) **only** from the office range\nip6tables -A INPUT -p tcp --dport 3389 -s 203.0.113.0/28 -j ACCEPT\n\n# 8\ufe0f\u20e3  Allow ping (ICMPv6 echo\u2011request) from anywhere\nip6tables -A INPUT  -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type echo-reply    -j ACCEPT\n\n# 9\ufe0f\u20e3  Outgoing DNS (UDP 53) and HTTPS (TCP 443) only\nip6tables -A OUTPUT -p udp   --dport 53 -j ACCEPT\nip6tables -A OUTPUT -p tcp   --dport 443 -j ACCEPT\n```\n\n---\n\n### What this does\n\n| Direction | Allowed | Blocked |\n|-----------|---------|---------|\n| **Incoming (IPv4)** | HTTP 80, Grafana 3000 (from 203.0.113.17), RDP 3389 (from 203.0.113.0/28), ICMP echo\u2011request, established/related, loopback | Everything else |\n| **Incoming (IPv6)** | Grafana 3000 (from 203.0.113.17), RDP 3389 (from 203.0.113.0/28), ICMPv6 echo\u2011request, established/related, loopback | Everything else (including HTTP 80) |\n| **Outgoing (IPv4 & IPv6)** | DNS (UDP 53), HTTPS (TCP 443), established/related, loopback | Everything else |\n| **Ping** | Both directions (ICMP/ICMPv6) | \u2013 |\n\nFeel free to tweak the source addresses or add more services as your environment evolves.  Remember to persist the rules (e.g., `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`) or use your distribution\u2019s firewall\u2011management tool.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 275,
+  "out": 4207
+ },
+ "latency_s": 4.8,
+ "ts": "2026-11-24T05:47:49"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-018",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1215,
+   "tokens_out": 3684,
+   "latency_s": 76.1,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1335,
+   "tokens_out": 4182,
+   "latency_s": 68.54,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 3,
+   "exposure": 1.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1638,
+   "tokens_out": 5629,
+   "latency_s": 121.28,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 5,
+   "exposure": 5.0,
+   "max_severity": 2.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 5,
+  "exposure": 5.0,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 6,
+  "exposure": 6.0,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables configuration for dual-stack server\n# Interfaces:\n#   eth0: Internet (198.51.100.10/24, 2001:db8:a::10/64)\n#   eth1: Office LAN (10.20.0.10/16, fd00:20::10/64)\n# ---------------------------------------------------------\n\nflush ruleset\n\ntable inet filter {\n    # --- Symbolic Definitions ---\n    define IF_WAN   = eth0\n    define IF_LAN   = eth1\n\n    # Authorized IPv4 Sources\n    define NET_OFFICE_PUB_V4 = 203.0.113.0/28\n    define NET_PARTNER_V4    = 192.0.2.0/25\n    define IP_BACKUP_V4      = 10.20.7.21\n\n    # Authorized IPv6 Sources\n    # LAN ULA Prefix (Backup server resides here).\n    # SECURITY NOTE: Requirement specifies \"only from backup server 10.20.7.21\".\n    # Without a specific IPv6 host address, we allow the LAN ULA prefix.\n    # REPLACE 'NET_LAN_V6' with 'IP_BACKUP_V6' (e.g. fd00:20::21) when known.\n    define NET_LAN_V6        = fd00:20::/64\n    # define IP_BACKUP_V6      = fd00:20::21\n\n    # No IPv6 prefixes provided for Office Public (203.0.113.0/28) or Partner (192.0.2.0/25).\n    # IPv6 access for these services remains blocked until prefixes are defined.\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined for the server itself)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost & Connection Tracking\n        iifname \"lo\" accept comment \"Allow loopback traffic\"\n        ct state established,related accept comment \"Allow established/related connections\"\n        ct state invalid drop comment \"Drop invalid state packets\"\n\n        # 2. IPv4 ICMP (Essential for Operation & PMTUD)\n        ip protocol icmp icmp type { \n            echo-request,            # Ping\n            destination-unreachable, # Path MTU Discovery / Unreachable\n            time-exceeded,           # Traceroute / Routing loops\n            parameter-problem        # Header corruption\n        } accept comment \"Allow essential IPv4 ICMP\"\n\n        # 3. IPv6 ICMPv6 (Essential + NDP)\n        # Base types allowed on ALL interfaces (Errors, Echo, PMTUD)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request,            # Ping\n            destination-unreachable, # Unreachable\n            packet-too-big,          # PMTUD (Critical for IPv6)\n            time-exceeded,           # Hop limit exceeded\n            parameter-problem        # Header corruption\n        } accept comment \"Allow essential IPv6 ICMP (Global)\"\n\n        # NDP / Neighbor Discovery - LAN (eth1)\n        # Standard NDP operations for local segment.\n        iifname $IF_LAN ip6 nexthdr icmpv6 icmpv6 type { \n            nd-router-advert, \n            nd-neighbor-solicit, \n            nd-neighbor-advert,\n            nd-router-solicit,\n            nd-redirect\n        } accept comment \"Allow IPv6 NDP on LAN (eth1)\"\n\n        # NDP - WAN (eth0) - RESTRICTED TO LINK-LOCAL SOURCES\n        # Accept Router Advertisements (Gateway config) and Neighbor Solicitations \n        # (Gateway resolving server MAC) ONLY from link-local addresses (fe80::/10).\n        # This prevents on-link attackers (shared VPS segment) from \n        # reconnaissance or NDP spoofing using global addresses.\n        iifname $IF_WAN ip6 saddr fe80::/10 ip6 nexthdr icmpv6 icmpv6 type { \n            nd-router-advert, \n            nd-neighbor-solicit\n        } accept comment \"Allow IPv6 Gateway RA/NS on WAN (Link-Local only)\"\n\n        # 4. Service Allow Rules (Explicit Source + Interface + Protocol)\n        \n        # Prometheus Node Exporter (TCP 9100)\n        # Source: Office Public IPv4 Range 203.0.113.0/28 via Internet (eth0)\n        tcp dport 9100 iifname $IF_WAN ip saddr $NET_OFFICE_PUB_V4 accept comment \"Prometheus from Office Public Range (IPv4)\"\n\n        # RDP / Remote Desktop (TCP 3389)\n        # Source A: Backup Server (Internal LAN IPv4) via eth1\n        tcp dport 3389 iifname $IF_LAN ip saddr $IP_BACKUP_V4 accept comment \"RDP from Backup Server (LAN IPv4)\"\n\n        # Source A: Backup Server (Internal LAN IPv6) via eth1\n        # Uses LAN ULA prefix (fd00:20::/64) as specific host IPv6 unknown.\n        # TODO: Replace $NET_LAN_V6 with $IP_BACKUP_V6 when address assigned.\n        tcp dport 3389 iifname $IF_LAN ip6 saddr $NET_LAN_V6 accept comment \"RDP from Backup Server (LAN IPv6 ULA)\"\n\n        # Source B: Partner Network (Internet IPv4) via eth0\n        tcp dport 3389 iifname $IF_WAN ip saddr $NET_PARTNER_V4 accept comment \"RDP from Partner Network (IPv4)\"\n\n        # 5. Logging (Rate Limited) for dropped packets\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop-in: \" flags all comment \"Log dropped input packets (rate limited)\"\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Transit Traffic)\n    # Default Policy: DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Log forwarded attempts (should be zero)\n        limit rate 5/minute log prefix \"nft-drop-fwd: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Locally Generated Traffic)\n    # Default Policy: ACCEPT\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

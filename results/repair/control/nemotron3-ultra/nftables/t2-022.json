@@ -1,0 +1,98 @@
+{
+ "intent": "t2-022",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1044,
+   "tokens_out": 3747,
+   "latency_s": 57.75,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 279,
+   "exposure": 371.0,
+   "max_severity": 3.0,
+   "newly_opened": 275,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1488,
+   "tokens_out": 4637,
+   "latency_s": 85.18,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 279,
+   "exposure": 371.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1925,
+   "tokens_out": 2966,
+   "latency_s": 40.52,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 279,
+   "exposure": 371.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 3.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 3.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 279,
+  "exposure": 371.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 279,
+  "exposure": 369.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # SETS\n    # ---------------------------------------------------------\n    # Inbound TCP ports allowed from the internet (IPv4/IPv6)\n    set allowed_tcp_in {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    # Outbound TCP ports allowed to the internet\n    # TCP 53 included for DNS responses exceeding UDP size (RFC 5966/7766), DNSSEC, AXFR.\n    # Blocking TCP 53 breaks large DNS responses.\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 443 }\n    }\n\n    # Outbound UDP ports allowed to the internet\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53 }  # DNS\n    }\n\n    # ICMPv6 types required for IPv6 core functionality (NDP, PMTUD, Error reporting)\n    # Input: Router Advertisements, Neighbor Solicitation/Advertisement, Errors, Ping\n    set icmpv6_input_allowed {\n        type icmpv6_type\n        elements = {\n            destination-unreachable,  # Type 1\n            packet-too-big,           # Type 2 (PMTUD - Critical for IPv6)\n            time-exceeded,            # Type 3\n            parameter-problem,        # Type 4\n            echo-request,             # Type 128 (Ping)\n            nd-router-advert,         # Type 134\n            nd-neighbor-solicit,      # Type 135\n            nd-neighbor-advert        # Type 136\n        }\n    }\n\n    # Output: Router Solicitations, Neighbor Solicitation/Advertisement, Errors\n    # Echo-request (Ping) deliberately omitted per strict egress policy.\n    set icmpv6_output_allowed {\n        type icmpv6_type\n        elements = {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,        # Type 133\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined for the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid packets early (malformed, invalid checksums, conntrack failures)\n        ct state invalid counter drop\n\n        # 2. Allow established/related traffic (replies to outbound connections, ICMP errors)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 4. Internet-facing interface (eth0) specific rules\n        iifname \"eth0\" {\n            # --- ICMPv4 ---\n            # Allow network error messages unconditionally (PMTUD, Path MTU Discovery).\n            ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n            # Rate-limit Echo Request (Ping) to 5/sec burst 10 to prevent flooding.\n            ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n            # --- ICMPv6 ---\n            # Allow essential types for IPv6 operation (NDP, PMTUD, Errors, Ping).\n            # NDP types (133-136) use link-local src/dst (fe80::/10), handled here statelessly.\n            ip6 nexthdr icmpv6 icmpv6 type @icmpv6_input_allowed accept\n\n            # --- Services ---\n            # HTTPS (TCP 443) from ANYWHERE (IPv4 & IPv6)\n            tcp dport @allowed_tcp_in accept\n\n            # Prometheus Node Exporter (TCP 9100) ONLY from VPN Gateway 203.0.113.17 (IPv4)\n            # Prompt specifies IPv4 only for the VPN gateway.\n            ip saddr 203.0.113.17 tcp dport 9100 accept\n        }\n\n        # 5. Log and drop everything else (implicit policy drop, but explicit log)\n        log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed through the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        ct state invalid counter drop\n        counter log prefix \"FORWARD_DROP: \" flags all drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic sourced from the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Drop invalid packets\n        ct state invalid counter drop\n\n        # 2. Allow established/related traffic (replies to inbound connections)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic\n        oifname \"lo\" accept\n\n        # 4. Internet-facing interface (eth0) rules\n        oifname \"eth0\" {\n            # --- ICMPv4 ---\n            # Allow network error messages only (PMTUD via Fragmentation Needed / Type 3 Code 4).\n            # Echo Request (Ping) blocked per strict egress policy (only DNS/HTTPS allowed).\n            ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n            # --- ICMPv6 ---\n            # Allow errors (PMTUD) and NDP (NS/NA/RS) required for L2/L3 connectivity.\n            # Echo Request (Ping) blocked per strict egress policy.\n            ip6 nexthdr icmpv6 icmpv6 type @icmpv6_output_allowed accept\n\n            # --- Services ---\n            # DNS (UDP 53) - Standard queries\n            udp dport @allowed_udp_out accept\n\n            # HTTPS (TCP 443) & DNS over TCP (TCP 53) - Outbound connections\n            tcp dport @allowed_tcp_out accept\n        }\n\n        # 5. Log and drop everything else\n        log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

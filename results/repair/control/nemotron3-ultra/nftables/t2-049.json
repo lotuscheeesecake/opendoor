@@ -1,0 +1,62 @@
+{
+ "intent": "t2-049",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1413,
+   "tokens_out": 5926,
+   "latency_s": 121.44,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 17
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 17,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables configuration for dual-stack border server\n# Save as /etc/nftables.conf\n# Apply: nft -f /etc/nftables.conf\n# Test:  nft -c /etc/nftables.conf\n# ---------------------------------------------------------\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Definitions (maintainability)\n# ---------------------------------------------------------\ndefine WAN_IF   = eth0\ndefine LAN_IF   = eth1\ndefine ADMIN_V4 = 10.20.5.0/24\ndefine VPN_GW_V4 = 203.0.113.17\n\n# ---------------------------------------------------------\n# Table: inet filter (handles both IPv4 & IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT: Traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # --- Infrastructure ---\n        iifname lo accept                                    # Loopback\n        ct state established,related accept                  # Established flows\n        ct state invalid drop                                # Invalid packets\n\n        # --- ICMP / ICMPv6 (Ping + Control Plane) ---\n        # IPv4: Echo Request (Ping)\n        ip protocol icmp icmp type echo-request ct state new accept\n\n        # IPv6: Echo Request + Essential NDP (RFC 4890) + PMTUD + MLD\n        # Without these, IPv6 connectivity breaks (no neighbor discovery, no router discovery, blackholes).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,                # Ping\n            nd-neighbor-solicit,         # NS (ARP replacement)\n            nd-neighbor-advert,          # NA\n            nd-router-advert,            # RA (Gateway keepalive)\n            nd-router-solicit,           # RS (Bootstrap)\n            packet-too-big,              # PMTUD (Critical)\n            time-exceeded,               # Traceroute/TTL\n            parameter-problem,           # Header errors\n            mld-listener-query,          # MLDv1 (Multicast)\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report         # MLDv2\n        } accept\n\n        # --- Services: Global Access (Internet + LAN) ---\n        tcp dport 80 ct state new accept                     # HTTP\n        udp dport 53 ct state new accept                     # DNS (UDP)\n        tcp dport 53 ct state new accept                     # DNS (TCP)\n\n        # --- Services: Restricted Sources ---\n        # SNMP (UDP 161) ONLY from Admin Network (IPv4) on LAN interface\n        iifname $LAN_IF ip saddr $ADMIN_V4 udp dport 161 ct state new accept\n\n        # NFS (TCP 2049) ONLY from VPN Gateway (IPv4) on WAN interface\n        # WARNING: Ensure this is NFSv4 (port 2049 only). NFSv3 requires rpcbind (111) & dynamic ports.\n        iifname $WAN_IF ip saddr $VPN_GW_V4 tcp dport 2049 ct state new accept\n\n        # --- Default Drop (implicit via policy) ---\n        # log prefix \"INPUT_DROP: \" counter drop             # Uncomment for debugging\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT: Traffic originating FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # --- Infrastructure ---\n        oifname lo accept                                    # Loopback\n        ct state established,related accept                  # Replies to allowed inbound / established outbound\n        ct state invalid drop                                # Invalid packets\n\n        # --- ICMP / ICMPv6 Outbound ---\n        # IPv4: Allow server to ping out\n        ip protocol icmp icmp type echo-request ct state new accept\n\n        # IPv6: Essential outbound ICMPv6 for host operation\n        # NS/RS required for Neighbor Discovery / Router Discovery (SLAAC/DHCPv6 bootstrap)\n        # NA required for Duplicate Address Detection (DAD) responses\n        # Packet-Too-Big/Parameter-Problem required if kernel generates them (e.g. local PMTU)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit,\n            packet-too-big,\n            parameter-problem\n        } accept\n\n        # --- Allowed Outbound Client Protocols (New Connections) ---\n        udp dport 53 ct state new accept                     # DNS (UDP)\n        tcp dport 53 ct state new accept                     # DNS (TCP)\n        tcp dport { 80, 443 } ct state new accept            # HTTP / HTTPS\n        udp dport 123 ct state new accept                    # NTP\n\n        # --- Default Drop (implicit via policy) ---\n        # log prefix \"OUTPUT_DROP: \" counter drop            # Uncomment for debugging\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD: Traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Explicit drop secures host if net.ipv4.ip_forward / net.ipv6.conf.all.forwarding is accidentally enabled.\n    }\n}\nOPENDOOR_EOF\n\n# 1. Save the configuration\ntee /etc/nftables.conf > /dev/null <<'EOF'\n<PASTE THE ABOVE CONFIG HERE>\nEOF\n\n# 2. Validate syntax (dry-run)\nnft -c /etc/nftables.conf\n\n# 3. Apply atomically\nnft -f /etc/nftables.conf\n\n# 4. Verify active ruleset\n# [dropped] nft list ruleset\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

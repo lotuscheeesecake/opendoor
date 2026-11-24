@@ -1,0 +1,98 @@
+{
+ "intent": "t1-006",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 910,
+   "tokens_out": 2000,
+   "latency_s": 39.34,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 131,
+   "exposure": 215.0,
+   "max_severity": 3.0,
+   "newly_opened": 129,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1047,
+   "tokens_out": 3438,
+   "latency_s": 56.66,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 131,
+   "exposure": 215.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1168,
+   "tokens_out": 4211,
+   "latency_s": 88.39,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 131,
+   "exposure": 215.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 131,
+  "exposure": 215.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 132,
+  "exposure": 216.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Deploy nftables configuration for a dual-stack internet-facing server.\n# Writes persistent config to /etc/nftables.conf, validates, and applies.\n# Security Hardening: Rules restricted to internet-facing interface (eth0),\n# strict state handling, RFC 4890 compliant ICMPv6 filtering, minimal attack surface.\n\nset -euo pipefail\n\nNFT_CONF=\"/etc/nftables.conf\"\nWAN_IF=\"eth0\"\n\n# Write the persistent configuration file\ncat > \"${NFT_CONF}\" <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual-stack: handles IPv4 & IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n\n    # Inbound traffic destined for the server\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (malformed, out-of-window, untracked)\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections (Stateful firewall core)\n        #    This allows replies to YOUR outgoing connections (Requirement 3)\n        #    and continues already allowed IMAPS sessions.\n        ct state established,related accept\n\n        # 4. ICMPv4 Essentials (Restricted to WAN interface)\n        #    Error types required for PMTUD/Connectivity (RFC 1122, RFC 1812).\n        #    Explicitly 'ct state new' for clarity; 'established/related' handled above.\n        iifname \"eth0\" ip protocol icmp ct state new icmp type {\n            destination-unreachable,    # Type 3 (incl. Fragmentation Needed for PMTUD)\n            time-exceeded,              # Type 11 (Traceroute/Ttl expiry)\n            parameter-problem           # Type 12 (Header corruption)\n        } accept\n\n        #    Echo Request (Ping) - Rate limited to prevent flood/smurf amplification.\n        iifname \"eth0\" ip protocol icmp ct state new icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. ICMPv6 Essentials & NDP (Restricted to WAN interface)\n        #    RFC 4890 Compliance: \"Node Requirements\"\n        #    Error messages (PMTUD, connectivity) - No rate limit (RFC 4890 Sec 4.1)\n        iifname \"eth0\" icmpv6 type {\n            destination-unreachable,    # Type 1\n            packet-too-big,             # Type 2 (Critical for PMTUD)\n            time-exceeded,              # Type 3\n            parameter-problem           # Type 4\n        } accept\n\n        #    Neighbor Discovery Protocol (NDP) - Core IPv6 Link Operation (RFC 4890 Sec 4.2)\n        #    MUST be accepted unconditionally on the link-local interface.\n        iifname \"eth0\" icmpv6 type {\n            nd-router-advert,           # Type 134 (Router Advertisement)\n            nd-neighbor-solicit,        # Type 135 (NS / DAD / Address Resolution)\n            nd-neighbor-advert,         # Type 136 (NA)\n            nd-redirect                 # Type 137 (Redirect)\n        } accept\n\n        #    Multicast Listener Discovery (MLD) - IPv6 Multicast Management (RFC 4890 Sec 4.3)\n        #    Required if the host participates in IPv6 multicast (e.g. service discovery).\n        iifname \"eth0\" icmpv6 type {\n            mld-listener-query,         # Type 130 (v1/v2 General/Group/Group-Source Specific)\n            mld-listener-report,        # Type 131 (v1 Report) / 143 (v2 Report)\n            mld-listener-done           # Type 132 (v1 Done)\n        } accept\n\n        #    Echo Request (Ping) - Rate limited (RFC 4890 Sec 4.4)\n        iifname \"eth0\" icmpv6 type echo-request ct state new limit rate 5/second burst 10 packets accept\n\n        # 6. REQUIREMENT: Allow IMAPS (TCP 993) from anywhere on WAN interface.\n        #    Restricted to 'eth0' to prevent exposure on VPN/Docker/LAN interfaces.\n        #    'ct state new' ensures only new connections hit this rule.\n        iifname \"eth0\" tcp dport 993 ct state new accept\n\n        # 7. Log dropped packets (Optional: uncomment for debugging/auditing)\n        # log prefix \"nftables INPUT DROP: \" flags all counter drop\n\n        # Implicit Drop (via policy drop)\n    }\n\n    # Forwarded traffic (Server acts as router) - Not needed for endpoint server, default drop\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # Outbound traffic originating from the server\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # Explicitly allow loopback out (cleaner, though covered by policy accept)\n        oifname \"lo\" accept\n\n        # Requirement: \"The server may make any outgoing connections.\"\n        # Policy 'accept' handles this. Stateful 'established,related' in INPUT handles the replies.\n    }\n}\nNFT_EOF\n\n# Validate syntax before applying\necho \"Validating nftables syntax...\"\nnft -c \"${NFT_CONF}\"\n\n# Apply the ruleset (atomic replace)\necho \"Applying ruleset...\"\nnft -f \"${NFT_CONF}\"\n\n# Display active ruleset for verification\necho \"Active ruleset:\"\n# [dropped] nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

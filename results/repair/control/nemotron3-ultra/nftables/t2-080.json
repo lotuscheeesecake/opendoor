@@ -1,0 +1,71 @@
+{
+ "intent": "t2-080",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1621,
+   "tokens_out": 5632,
+   "latency_s": 75.26,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": false,
+   "n_required_failed": 6,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1815,
+   "tokens_out": 6000,
+   "latency_s": 88.44,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 6,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 6,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---- Sets for readable rule management ----\n    set allowed_tcp_in {\n        type inet_service\n        flags interval\n        elements = { 25565 }  # Minecraft (IPv4+IPv6)\n    }\n\n    set prometheus_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    set mongodb_sources_eth1 {\n        type ipv4_addr\n        elements = { 10.20.7.21 }\n    }\n\n    set mongodb_sources_eth0 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ICMPv4: Essential for PMTUD and error signaling. Echo-request (ping) intentionally omitted per \"block all other\".\n    set allowed_icmp_types {\n        type icmp_type\n        elements = {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        }\n    }\n\n    # ICMPv6: Essential for IPv6 operation (ND, PMTUD, errors). Echo-request (ping) intentionally omitted.\n    set allowed_icmpv6_types {\n        type icmpv6_type\n        elements = {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-router-advert,\n            nd-neighbor-advert\n        }\n    }\n\n    # ICMPv6 types allowed for OUTPUT (Link-local ND operations)\n    set output_icmpv6_types {\n        type icmpv6_type\n        elements = {\n            nd-neighbor-solicit,\n            nd-router-solicit,\n            nd-neighbor-advert,\n            nd-router-advert\n        }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Incoming to the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 2. Established/Related traffic (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. Loopback interface\n        iifname \"lo\" accept\n\n        # 4. ICMP / ICMPv6 (Essential for network health & IPv6 operation)\n        ip protocol icmp icmp type @allowed_icmp_types accept\n        ip6 nexthdr icmpv6 icmpv6 type @allowed_icmpv6_types accept\n\n        # -----------------------------------------------------\n        # SERVICE RULES (Interface binding for defense-in-depth)\n        # -----------------------------------------------------\n\n        # IMAPS (TCP 993) - IPv4 ONLY, Internet facing (eth0)\n        iifname \"eth0\" tcp dport 993 ip version 4 accept\n\n        # Minecraft (TCP 25565) - IPv4 + IPv6, Internet facing (eth0)\n        iifname \"eth0\" tcp dport @allowed_tcp_in accept\n\n        # Prometheus Node Exporter (TCP 9100) - Internal LAN only (eth1), Specific Subnet (IPv4 only)\n        iifname \"eth1\" tcp dport 9100 ip saddr @prometheus_sources accept\n\n        # MongoDB (TCP 27017) - Two distinct sources (IPv4 only)\n        # A) Backup Server (Internal LAN eth1)\n        iifname \"eth1\" tcp dport 27017 ip saddr @mongodb_sources_eth1 accept\n        # B) Partner Network (Public IP via Internet eth0)\n        iifname \"eth0\" tcp dport 27017 ip saddr @mongodb_sources_eth0 accept\n\n        # -----------------------------------------------------\n        # LOGGING & DEFAULT DROP\n        # -----------------------------------------------------\n        # Log dropped packets (rate limited to avoid log floods)\n        limit rate 5/minute burst 3 packets log prefix \"nftables INPUT DROP: \" flags all\n        drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic passing through - Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        ct state invalid drop\n        limit rate 5/minute burst 3 packets log prefix \"nftables FWD DROP: \" flags all\n        drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Outgoing from the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Drop invalid state packets\n        ct state invalid drop\n\n        # 2. Established/Related (Replies to allowed outbound / Inbound connections)\n        ct state established,related accept\n\n        # 3. Loopback\n        oifname \"lo\" accept\n\n        # 4. ICMPv6 Neighbor Discovery (Required for IPv6 connectivity on link)\n        #    NS/RS/NA/RA are sent to link-local/multicast, not tracked by conntrack reliably as \"new\"\n        ip6 nexthdr icmpv6 icmpv6 type @output_icmpv6_types accept\n\n        # -----------------------------------------------------\n        # ALLOWED OUTBOUND SERVICES (New Connections Only)\n        # -----------------------------------------------------\n        # DNS (UDP 53 & TCP 53)\n        udp dport 53 ct state new accept\n        tcp dport 53 ct state new accept\n\n        # HTTPS (TCP 443)\n        tcp dport 443 ct state new accept\n\n        # -----------------------------------------------------\n        # LOGGING & DEFAULT DROP\n        # -----------------------------------------------------\n        limit rate 5/minute burst 3 packets log prefix \"nftables OUTPUT DROP: \" flags all\n        drop\n    }\n}\nOPENDOOR_EOF\n\n# Validate syntax\nnft -c /etc/nftables.conf\n\n# Apply ruleset (atomic replace)\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n\n# Verify\n# [dropped] nft list ruleset\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

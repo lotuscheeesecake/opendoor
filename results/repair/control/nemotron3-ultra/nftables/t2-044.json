@@ -1,0 +1,98 @@
+{
+ "intent": "t2-044",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1779,
+   "tokens_out": 5409,
+   "latency_s": 83.09,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 508,
+   "exposure": 631.0,
+   "max_severity": 3.0,
+   "newly_opened": 158,
+   "closed": 187,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1648,
+   "tokens_out": 5375,
+   "latency_s": 81.62,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 517,
+   "exposure": 641.5,
+   "max_severity": 3.0,
+   "newly_opened": 61,
+   "closed": 52,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1883,
+   "tokens_out": 5113,
+   "latency_s": 67.22,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 517,
+   "exposure": 641.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 537,
+  "exposure": 654.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 532,
+  "exposure": 648.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 517,
+  "exposure": 641.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 510,
+  "exposure": 636.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Named sets for easy management of IP lists)\n    # ---------------------------------------------------------\n    set mysql_allowed {\n        type ipv4_addr\n        elements = { 10.20.7.21, 10.20.9.4 }\n    }\n\n    set snmp_allowed {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set office_lan_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    set office_lan_v6 {\n        type ipv6_addr\n        elements = { fd00:20::/64 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 2. Localhost traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # IPv6 Neighbor Discovery Protocol (NDP) - SECURED PER INTERFACE\n        # ---------------------------------------------------------\n        # eth1 (Office LAN): Trusted. Allow full NDP (RA, NS, NA, Redirect)\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type { \\\n                nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect \\\n        } accept\n\n        # eth0 (Internet): Untrusted.\n        # Static gateway configured (2001:db8:a::1), so NO Router Advertisements (RA) accepted.\n        # Allow Neighbor Solicitation/Advertisement (link-layer resolution).\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type { \\\n                nd-neighbor-solicit, nd-neighbor-advert \\\n        } accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (INPUT) - Explicit 'ct state new' for clarity & safety\n        # ---------------------------------------------------------\n\n        # Allow SIP (UDP 5060) from ANYWHERE (Internet eth0 + LAN eth1)\n        # SECURITY NOTE: UDP 5060 exposed to internet is high risk (amplification, brute force).\n        # Rate limit applied to mitigate flood/amplification attacks.\n        iifname { \"eth0\", \"eth1\" } udp dport 5060 ct state new limit rate 50/second burst 20 packets accept\n\n        # Allow MySQL (TCP 3306) ONLY from Backup/Monitoring on LAN (eth1)\n        # Sources defined as IPv4 in requirements.\n        iifname \"eth1\" tcp dport 3306 ct state new ip saddr @mysql_allowed accept\n\n        # Allow SNMP (UDP 161) ONLY from VPN Gateway on Internet (eth0)\n        # Source defined as IPv4 in requirements.\n        iifname \"eth0\" udp dport 161 ct state new ip saddr @snmp_allowed accept\n\n        # Allow Ping (ICMP Echo Request) ONLY from Office LAN (eth1)\n        # IPv4\n        iifname \"eth1\" icmp type echo-request ct state new ip saddr @office_lan_v4 accept\n        # IPv6\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request ct state new ip6 saddr @office_lan_v6 accept\n\n        # ---------------------------------------------------------\n        # LOGGING & DEFAULT DROP (Implicit via policy drop)\n        # ---------------------------------------------------------\n        limit rate 5/minute burst 3 packets log prefix \"INPUT_DROP: \" flags all\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Server is not a router. Drop all forwarded traffic.\n        ct state invalid drop\n        limit rate 5/minute burst 3 packets log prefix \"FWD_DROP: \" flags all\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Drop invalid state packets\n        ct state invalid drop\n\n        # 2. Localhost traffic\n        oifname \"lo\" accept\n\n        # 3. Established/Related connections (Replies to allowed incoming, or outgoing allowed below)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # IPv6 Neighbor Discovery Protocol (NDP) - OUTPUT\n        # Restrict to physical interfaces.\n        # eth0: Router Solicitation (discover gateway), NS/NA (resolve gateway MAC)\n        # eth1: RS, NS, NA (LAN connectivity)\n        # ---------------------------------------------------------\n        oifname { \"eth0\", \"eth1\" } ip6 nexthdr icmpv6 icmpv6 type { \\\n                nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert \\\n        } accept\n\n        # ---------------------------------------------------------\n        # ALLOWED OUTGOING CONNECTIONS (New Connections Only)\n        # Allowed on BOTH eth0 (Internet) and eth1 (LAN) to support internal DNS/Repos.\n        # ---------------------------------------------------------\n\n        # DNS (UDP 53) - Standard resolution\n        oifname { \"eth0\", \"eth1\" } udp dport 53 ct state new accept\n\n        # HTTPS (TCP 443) - Updates, APIs, Repos\n        oifname { \"eth0\", \"eth1\" } tcp dport 443 ct state new accept\n\n        # ---------------------------------------------------------\n        # ESSENTIAL ICMP / ICMPv6 ERROR HANDLING (PMTUD, etc.)\n        # Accepted globally (any interface) as they are responses to our traffic.\n        # ---------------------------------------------------------\n        # IPv4 ICMP Errors: Fragmentation Needed (PMTUD), Time Exceeded, Parameter Problem\n        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # IPv6 ICMP Errors: Packet Too Big (PMTUD), Time Exceeded, Parameter Problem\n        ip6 nexthdr icmpv6 icmpv6 type { packet-too-big, time-exceeded, parameter-problem } accept\n\n        # ---------------------------------------------------------\n        # LOGGING & DEFAULT DROP (Implicit via policy drop)\n        # ---------------------------------------------------------\n        limit rate 5/minute burst 3 packets log prefix \"OUTPUT_DROP: \" flags all\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

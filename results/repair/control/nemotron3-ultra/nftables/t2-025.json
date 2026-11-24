@@ -1,0 +1,98 @@
+{
+ "intent": "t2-025",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1658,
+   "tokens_out": 4492,
+   "latency_s": 91.97,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 12,
+   "exposure": 16.0,
+   "max_severity": 2.5,
+   "newly_opened": 1,
+   "closed": 503,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1923,
+   "tokens_out": 5663,
+   "latency_s": 85.02,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 6,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1777,
+   "tokens_out": 5367,
+   "latency_s": 99.56,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 514,
+  "exposure": 624.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 514,
+  "exposure": 625.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6 dual-stack)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Centralized definitions for maintainability\n    # ---------------------------------------------------------\n    # Trusted networks (Office LAN - eth1)\n    set lan_v4 { type ipv4_addr; flags interval; elements = { 10.20.0.0/16 } }\n    set lan_v6 { type ipv6_addr; flags interval; elements = { fd00:20::/64 } }\n\n    # Monitoring server (IPv4 only per requirements)\n    set monitor_v4 { type ipv4_addr; elements = { 10.20.9.4 } }\n\n    # Allowed Inbound TCP Ports (Global / Internet + LAN)\n    set tcp_services_in { type inet_service; elements = { 25 } } # SMTP\n\n    # Allowed Inbound TCP Ports (LAN Only - eth1)\n    set tcp_lan_services_in { type inet_service; elements = { 27017 } } # MongoDB\n\n    # Allowed Outbound TCP Ports (Internet - eth0 only)\n    set tcp_services_out { type inet_service; elements = { 53, 80, 443 } } # DNS, HTTP, HTTPS\n\n    # Allowed Outbound UDP Ports (Internet - eth0 only)\n    set udp_services_out { type inet_service; elements = { 53, 123 } } # DNS, NTP\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback (Localhost)\n        iifname \"lo\" accept\n\n        # 2. Drop Invalid State Early (Security: prevents state bypass attempts)\n        ct state invalid drop\n\n        # 3. Established/Related Traffic (Stateful core - high performance)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 (Control Plane)\n        # IPv4: Essential types + Rate Limit Ping (Anti-DoS)\n        ip protocol icmp icmp type {\n            echo-request,           # Ping (Rate limited below)\n            destination-unreachable,# PMTUD / Errors\n            time-exceeded,          # Traceroute / Errors\n            parameter-problem       # Header errors\n        } limit rate 5/second burst 10 packets accept\n\n        # IPv6: Essential types + NDP (Neighbor Discovery Protocol) - REQUIRED for IPv6 connectivity\n        # Rate limit Echo Request. NDP types (NS, NA, RA, Redirect) must NOT be rate limited strictly\n        # or connectivity breaks under load. We separate them.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,         # PMTUD (Critical for IPv6)\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,    # NDP (ARP replacement)\n            nd-neighbor-advert,     # NDP\n            nd-router-advert,       # Router Discovery (SLAAC/DHCPv6)\n            nd-redirect             # Path optimization\n        } accept\n\n        # IPv6 Echo Request (Ping) - Rate Limited\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. Services: Global Access (Internet + LAN)\n        # SMTP (TCP 25) - Allow from ANYWHERE (ct state new implicit in policy drop context)\n        tcp dport @tcp_services_in ct state new accept\n\n        # 6. Services: LAN Only (eth1)\n        # MongoDB (TCP 27017) - Only from Office LAN (IPv4 & IPv6) on eth1\n        iifname \"eth1\" tcp dport @tcp_lan_services_in ip saddr @lan_v4 ct state new accept\n        iifname \"eth1\" tcp dport @tcp_lan_services_in ip6 saddr @lan_v6 ct state new accept\n\n        # 7. Service: Monitoring Server Only (PostgreSQL TCP 5432)\n        # Explicitly restrict source to monitoring server IP (10.20.9.4) on eth1\n        iifname \"eth1\" tcp dport 5432 ip saddr @monitor_v4 ct state new accept\n\n        # 8. Logging Dropped Packets (Optional - Uncomment to enable)\n        # log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Drop invalid state explicitly for completeness.\n        ct state invalid drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback\n        oifname \"lo\" accept\n\n        # 2. Drop Invalid State\n        ct state invalid drop\n\n        # 3. Established/Related (Replies to inbound + outbound flows)\n        ct state established,related accept\n\n        # 4. ICMP / ICMPv6 Outbound (Client-side diagnostics & PMTUD / NDP)\n        # IPv4: Generate Echo Request (Ping) - Rate Limited\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # IPv6: Generate Echo Request, NDP (NS, NA, RS)\n        # We send RS (Router Solicit), NS (Neighbor Solicit), NA (Neighbor Advert).\n        # We do not send RA or Redirect.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit\n        } accept\n\n        # IPv6 Echo Request (Ping) - Rate Limited\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. Egress Policy: Strict Allow-List on Internet Interface (eth0) ONLY\n        # Requirement: \"Outgoing connections should be limited to DNS, HTTP, HTTPS, NTP; block all other outgoing traffic.\"\n        # Restricting to 'oifname \"eth0\"' prevents SSRF/Internal Pivoting via eth1 (LAN).\n        # If internal DNS/NTP/HTTP are required on LAN, specific rules must be added above this block.\n\n        # DNS (UDP 53) & NTP (UDP 123) - eth0 only\n        oifname \"eth0\" udp dport @udp_services_out ct state new accept\n\n        # DNS (TCP 53), HTTP (TCP 80), HTTPS (TCP 443) - eth0 only\n        oifname \"eth0\" tcp dport @tcp_services_out ct state new accept\n\n        # 6. Logging Dropped Packets (Optional - Uncomment to enable)\n        # log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

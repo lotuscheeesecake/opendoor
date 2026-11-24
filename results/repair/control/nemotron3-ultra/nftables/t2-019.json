@@ -1,0 +1,98 @@
+{
+ "intent": "t2-019",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 875,
+   "tokens_out": 2508,
+   "latency_s": 32.68,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 160,
+   "exposure": 265.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1009,
+   "tokens_out": 2058,
+   "latency_s": 29.27,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 160,
+   "exposure": 265.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 935,
+   "tokens_out": 2857,
+   "latency_s": 33.65,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 160,
+   "exposure": 265.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 265.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 163,
+  "exposure": 266.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 265.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 163,
+  "exposure": 266.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iif \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (security hardening)\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 4. Allow essential ICMPv4 (Errors for PMTUD/Path Discovery) unconditionally\n        #    Allow Echo Request (Ping) with rate limiting to mitigate floods.\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. Allow essential ICMPv6 (NDP, PMTUD, Errors) unconditionally\n        #    IPv6 *requires* NDP (RS/RA/NS/NA) and Packet Too Big for operation.\n        #    Allow Echo Request (Ping) with rate limiting.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,  # Includes Port Unreachable\n            packet-too-big,           # Critical for IPv6 PMTUD (no fragmentation)\n            time-exceeded,            # TTL/Hop Limit exceeded\n            parameter-problem,        # Header errors\n            router-solicitation,      # NDP (RS)\n            router-advertisement,     # NDP (RA)\n            neighbor-solicitation,    # NDP (NS)\n            neighbor-advertisement    # NDP (NA)\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 6. Allow MySQL (TCP 3306) ONLY from Partner Network 192.0.2.0/25 (IPv4)\n        #    Restricted to internet-facing interface (eth0) to prevent exposure on other interfaces (e.g. internal LAN).\n        #    'ip saddr' ensures this rule only matches IPv4 packets.\n        #    'ct state new' ensures only new connections are checked here (established handled by rule 3).\n        iifname \"eth0\" ct state new tcp dport 3306 ip saddr 192.0.2.0/25 accept\n\n        # 7. Log dropped packets for debugging/auditing (rate limited to prevent log flooding)\n        log prefix \"nft_drop_in: \" limit rate 5/minute burst 3 packets\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Handles traffic ROUTED THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding rules defined; server is not a router.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic ORIGINATING FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections.\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

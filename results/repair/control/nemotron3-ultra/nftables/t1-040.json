@@ -1,0 +1,98 @@
+{
+ "intent": "t1-040",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 620,
+   "tokens_out": 1727,
+   "latency_s": 24.64,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 741,
+   "tokens_out": 2487,
+   "latency_s": 48.97,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1274,
+   "tokens_out": 4082,
+   "latency_s": 47.43,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/bin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets (for readability and performance)\n    # ---------------------------------------------------------\n    set allowed_tcp_ports {\n        type inet_service\n        elements = { 8080 }  # HTTP Alternate\n    }\n\n    set allowed_udp_ports {\n        type inet_service\n        elements = { 1194 }  # OpenVPN\n    }\n\n    # ---------------------------------------------------------\n    # Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost Traffic\n        iifname \"lo\" accept\n\n        # 2. Connection Tracking (Established/Related first for performance)\n        # Handles valid ICMP errors (PMTUD, etc.) automatically via 'related'\n        ct state established,related accept\n\n        # 3. Drop Invalid State Early (Prevents protocol anomalies bypassing rules)\n        ct state invalid drop\n\n        # 4. ICMPv4 (Essential: PMTUD, Diagnostics)\n        # Rate-limit Echo Request (Ping) to mitigate flood risks.\n        # ICMPv4 Errors (Destination Unreachable, Time Exceeded, Parameter Problem)\n        # are handled by 'ct state related' above. Explicit unconditional accepts\n        # are removed to prevent information leakage/reconnaissance.\n        iifname \"eth0\" ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. ICMPv6 (Critical for IPv6 Operation: NDP, PMTUD, MLD, Diagnostics)\n        # RFC 4890 / RFC 4861 Compliance:\n        # - Validate Hop Limit == 255 for Neighbor Discovery packets (on-link only).\n        # - Validate Hop Limit == 1 for MLD (link-local scope).\n        # - Restrict to internet-facing interface (eth0) for defense in depth.\n        # - ICMPv6 Errors handled by 'ct state related' above.\n\n        # 5a. Neighbor Discovery Protocol (NDP) - MUST have Hop Limit 255 (RFC 4861)\n        # Hosts receive: Router Advertisements (RA), Neighbor Solicitations (NS), Neighbor Advertisements (NA).\n        iifname \"eth0\" ip6 nexthdr icmpv6 ip6 hoplimit 255 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 5b. Multicast Listener Discovery (MLDv1/v2) - Link-local scope (Hop Limit 1)\n        # Required for IPv6 Multicast group management (e.g. receiving RAs on ff02::1).\n        iifname \"eth0\" ip6 nexthdr icmpv6 ip6 hoplimit 1 icmpv6 type {\n            mld-listener-query,        # MLDv1 (Router -> Host)\n            mld-listener-report,       # MLDv1 (Host -> Router)\n            mld-listener-done,         # MLDv1 (Host -> Router)\n            mld2-listener-report       # MLDv2 (Host -> Router)\n        } accept\n\n        # 5c. Diagnostics (Ping) - Rate Limited\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 6. Allowed Services (Restricted to Internet-Facing Interface eth0)\n        # OpenVPN (UDP 1194)\n        iifname \"eth0\" udp dport @allowed_udp_ports ct state new accept\n\n        # HTTP Alternate (TCP 8080)\n        iifname \"eth0\" tcp dport @allowed_tcp_ports ct state new accept\n\n        # 7. Optional: Rate-limited Logging for Dropped Packets (Uncomment to enable)\n        # log prefix \"nft-drop-in: \" limit rate 5/minute\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required for this server role\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing (Policy accept)\n        # Drop invalid state outgoing to prevent leaks/malformed packets\n        ct state invalid drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

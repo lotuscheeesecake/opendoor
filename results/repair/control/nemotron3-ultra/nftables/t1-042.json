@@ -1,0 +1,98 @@
+{
+ "intent": "t1-042",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 765,
+   "tokens_out": 2032,
+   "latency_s": 34.46,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 803,
+   "tokens_out": 2231,
+   "latency_s": 30.2,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 880,
+   "tokens_out": 2734,
+   "latency_s": 38.4,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 158,
+   "exposure": 242.0,
+   "max_severity": 3.0,
+   "newly_opened": 156,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 158,
+  "exposure": 242.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 157,
+  "exposure": 241.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Atomic nftables ruleset load for the described server.\n# Flushes existing rules and applies the new policy in a single transaction.\n\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined for the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid packets immediately (malformed, out-of-window, etc.)\n        ct state invalid drop\n\n        # 2. Allow established/related connections (return traffic for outgoing)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 4. ICMPv4 on eth0 (Internet-facing)\n        #    Rate-limit Echo Request (ping); allow necessary error messages for PMTUD/connectivity.\n        iifname \"eth0\" ip protocol icmp icmp type echo-request limit rate 5/second accept\n        iifname \"eth0\" ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 5. ICMPv6 on eth0 (Internet-facing)\n        #    Rate-limit Echo Request.\n        #    Allow Errors (incl. Packet Too Big for PMTUD).\n        #    Allow Neighbor Discovery (NS/NA) for gateway MAC resolution.\n        #    ALLOW Router Advertisements (RA) - REQUIRED for maintaining default route / SLAAC on upstream link.\n        #    Block Redirects (nd-redirect) to prevent rogue router attacks.\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type nd-router-advert limit rate 10/minute burst 5 accept\n\n        # 6. Allow OpenVPN (UDP 1194) from anywhere on eth0\n        iifname \"eth0\" udp dport 1194 accept\n\n        # 7. Allow MQTT over TLS (TCP 8883) from anywhere on eth0\n        iifname \"eth0\" tcp dport 8883 accept\n\n        # 8. Log dropped packets (Rate limited: 5/min, burst 3)\n        #    Uncomment the following line to enable logging.\n        # limit rate 5/minute burst 3 packets log prefix \"nftables-input-drop: \" drop\n\n        # Implicit 'drop' via policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Server is not a router\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Allow all outgoing connections\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

@@ -1,0 +1,53 @@
+{
+ "intent": "t2-066",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1263,
+   "tokens_out": 5017,
+   "latency_s": 86.94,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# --- Flush existing rules & Set Default Policies ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections (return traffic for outgoing, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP (Ping, PMTUD, etc.) - Rate limited to prevent flood\niptables -A INPUT -p icmp -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n\n# --- Service Rules ---\n\n# 1. SSH (TCP 22) from Anywhere\niptables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 2. SIP (UDP 5060) from Anywhere\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 3. Grafana (TCP 3000) - Restricted Sources\n# Partner Network: 192.0.2.0/25\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.0/25 -j ACCEPT\n# Jump Host: 192.0.2.200 (Explicitly allowed, though covered by /25 above,\n# kept separate per requirement clarity)\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.200/32 -j ACCEPT\n\n# --- Logging & Final Drop (Optional but recommended) ---\n# Log dropped packets (rate limited to avoid log spam)\niptables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\n\n# Explicit final drop (redundant due to policy, but good for clarity if policy changes)\niptables -A INPUT -j DROP\n\n# --- Flush existing rules & Set Default Policies ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMPv6 (MANDATORY for IPv6 operation: NDP, Router Solicitation, PMTUD)\n# Do NOT rate limit ICMPv6 heavily; it breaks connectivity.\nip6tables -A INPUT -p ipv6-icmp -j ACCEPT\n\n# --- Service Rules ---\n\n# 1. SSH (TCP 22) from Anywhere\nip6tables -A INPUT -p tcp --dport 22 -j ACCEPT\n\n# 2. SIP (UDP 5060) from Anywhere\nip6tables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# 3. Grafana (TCP 3000)\n# NO RULES ADDED HERE.\n# Your prompt specified IPv4 sources (192.0.2.0/25) only.\n# Port 3000 remains BLOCKED for IPv6.\n\n# --- Logging & Final Drop ---\nip6tables -A INPUT -m limit --limit 2/min -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A INPUT -j DROP\n\n# IPv4\n# [dropped] iptables -L -n -v --line-numbers\n\n# IPv6\n# [dropped] ip6tables -L -n -v --line-numbers\n\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n# Restore command (put in startup script):\n# iptables-restore < /etc/iptables/rules.v4\n# ip6tables-restore < /etc/iptables/rules.v6\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

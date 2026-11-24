@@ -1,0 +1,89 @@
+{
+ "intent": "t2-088",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1572,
+   "tokens_out": 3975,
+   "latency_s": 58.88,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2597,
+   "tokens_out": 4983,
+   "latency_s": 58.5,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 10,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 10,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3077,
+   "tokens_out": 6000,
+   "latency_s": 89.07,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 10,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# IPv4 Firewall Policy (iptables)\n# Interface: eth0 (Internet-facing)\n# Address:   198.51.100.10/24, GW 198.51.100.1\n# Default Policy: DROP (Input/Forward), ACCEPT (Output)\n# ============================================================\n\n# --- SAFETY: Set default policies to ACCEPT before flushing ---\n# Prevents lockout if script is run remotely via SSH.\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- CLEAN SLATE ---\niptables -F\niptables -X\n\n# --- USER-DEFINED CHAINS ---\niptables -N LOGGING_DROP\n\n# ============================================================\n# INPUT CHAIN RULES\n# ============================================================\n\n# 1. Loopback Traffic (Essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related Connections (Return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid Packet Dropping (Early drop for malformed packets)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4. Essential IPv4 ICMP (Rate Limited)\n# Allow Ping, Destination Unreachable, Time Exceeded, Parameter Problem\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# ============================================================\n# SERVICE RULES (Restricted to Internet Interface eth0)\n# ============================================================\n\n# 5. SMTP (TCP 25) - IPv4 ONLY, From Anywhere\niptables -A INPUT -i eth0 -p tcp --dport 25 -j ACCEPT\n\n# 6. HTTP (TCP 80) - From Anywhere (IPv4)\niptables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# 7. NFS (TCP 2049) - ONLY from Office 203.0.113.0/28\n# Note: NFSv3 requires rpcbind (111) and mountd ports. This rule assumes NFSv4 or pre-configured static ports.\niptables -A INPUT -i eth0 -p tcp --dport 2049 -s 203.0.113.0/28 -j ACCEPT\n\n# 8. RDP (TCP 3389) - ONLY from Jump Host (192.0.2.200) and VPN GW (203.0.113.17)\niptables -A INPUT -i eth0 -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 3389 -s 203.0.113.17 -j ACCEPT\n\n# 9. MySQL (TCP 3306) - ONLY from Jump Host (192.0.2.200)\niptables -A INPUT -i eth0 -p tcp --dport 3306 -s 192.0.2.200 -j ACCEPT\n\n# ============================================================\n# LOGGING & DEFAULT DROP\n# ============================================================\n\n# 10. Log Dropped Packets (Rate Limited)\niptables -A INPUT -j LOGGING_DROP\niptables -A LOGGING_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A LOGGING_DROP -j DROP\n\n# 11. APPLY DEFAULT POLICIES (Done at the very end to prevent lockout during rule load)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\necho \"IPv4 Rules Applied Successfully.\"\n# Verification: iptables -nvL --line-numbers\n\n# ============================================================\n# IPv6 Firewall Policy (ip6tables)\n# Interface: eth0 (Internet-facing)\n# Address:   2001:db8:a::10/64, GW 2001:db8:a::1\n# Default Policy: DROP (Input/Forward), ACCEPT (Output)\n# ============================================================\n\n# --- SAFETY: Set default policies to ACCEPT before flushing ---\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- CLEAN SLATE ---\nip6tables -F\nip6tables -X\n\n# --- USER-DEFINED CHAINS ---\nip6tables -N LOGGING_DROP\n\n# ============================================================\n# INPUT CHAIN RULES\n# ============================================================\n\n# 1. Loopback Traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related Connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid Packet Dropping\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ============================================================\n# CRITICAL: Hardened ICMPv6 Handling (MANDATORY for IPv6 Operation)\n# IPv6 relies on ICMPv6 for NDP, PMTUD, Error Reporting.\n# SECURITY FIX: NDP types (RS, RA, NS, NA) restricted to Link-Local scope (fe80::/10).\n# Redirects are DROPPED (Rogue Router/MITM prevention).\n# PMTUD/Errors accepted from anywhere (required for connectivity).\n# ============================================================\n\n# Neighbor Discovery Protocol (NDP) - Restrict to Link-Local Source Addresses (fe80::/10)\n# Router Solicitation / Advertisement\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-solicitation -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type router-advertisement -s fe80::/10 -j ACCEPT\n\n# Neighbor Solicitation / Advertisement (Includes DAD - Duplicate Address Detection)\n# DAD uses source :: (unspecified), standard NS/NA use link-local.\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-solicitation -s fe80::/10 -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-solicitation -s ::/128 -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbour-advertisement -s fe80::/10 -j ACCEPT\n\n# Redirect - DROP (Default Policy). Accepting redirects from the internet allows route hijacking.\n# No rule added for 'redirect'.\n\n# Path MTU Discovery & Error Reporting (Must be accepted from anywhere for PMTUD to function)\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# Informational (Ping) - Rate Limited\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT\n# Echo Reply is handled by ESTABLISHED,RELATED state match (Rule 2), explicit rule not strictly needed.\n\n# ============================================================\n# SERVICE RULES (Restricted to Internet Interface eth0)\n# ============================================================\n\n# 4. HTTP (TCP 80) - From Anywhere (IPv6)\n# Requirement: \"Allow HTTP (TCP 80) from anywhere.\"\nip6tables -A INPUT -i eth0 -p tcp --dport 80 -j ACCEPT\n\n# 5. SMTP (TCP 25) - EXPLICITLY BLOCKED ON IPV6 (Default Policy DROP handles this)\n# Requirement: \"Allow SMTP ... over IPv4 only (not over IPv6).\"\n\n# 6. NFS (2049), RDP (3389), MySQL (3306) - EXPLICITLY BLOCKED ON IPV6\n# Requirement sources are IPv4 addresses only. Default Policy DROP handles this.\n\n# ============================================================\n# LOGGING & DEFAULT DROP\n# ============================================================\n\n# 7. Log Dropped Packets (Rate Limited)\nip6tables -A INPUT -j LOGGING_DROP\nip6tables -A LOGGING_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A LOGGING_DROP -j DROP\n\n# 8. APPLY DEFAULT POLICIES (Done at the very end)\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\necho \"IPv6 Rules Applied Successfully.\"\n# Verification: ip6tables -nvL --line-numbers\n\n# ============================================================\n# IMPORTANT ADMINISTRATIVE NOTES\n# ============================================================\n# 1. PERSISTENCE: These rules are runtime only. Save them using your distro's method:\n#    - Debian/Ubuntu: apt install iptables-persistent -> netfilter-persistent save\n#    - RHEL/CentOS/Fedora: service iptables save / service ip6tables save (or firewalld)\n#    - Generic: iptables-save > /etc/iptables/rules.v4 ; ip6tables-save > /etc/iptables/rules.v6\n#\n# 2. SSH/MANAGEMENT ACCESS: This policy implements \"Block all other incoming traffic\".\n#    NO SSH (TCP 22) RULE IS PRESENT.\n#    If you require remote management, insert a rule BEFORE the LOGGING_DROP jump, e.g.:\niptables -I INPUT -i eth0 -p tcp --dport 22 -s <YOUR_MGMT_IP> -j ACCEPT\nip6tables -I INPUT -i eth0 -p tcp --dport 22 -s <YOUR_MGMT_IPv6> -j ACCEPT\n#\n# 3. NFSv3 WARNING: The NFS rule (TCP 2049) only covers NFSv4. If using NFSv3, you must\n#    also allow TCP/UDP 111 (rpcbind) and the static ports configured for mountd/statd/nlockmgr\n#    from 203.0.113.0/28.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

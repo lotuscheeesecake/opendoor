@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-070",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow MongoDB (TCP 27017) only from our VPN gateway 203.0.113.17 and the jump host 192.0.2.200.\n- Allow Elasticsearch (TCP 9200) only from our office's public range 203.0.113.0/28 and the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **minimal, production\u2011ready set of rules** that satisfies every requirement you listed.  \nThe commands are split into two sections:\n\n* **IPv4** \u2013 `iptables`\n* **IPv6** \u2013 `ip6tables`\n\nFeel free to copy\u2011paste the blocks into a shell script (or run them one\u2011by\u2011one).  \nIf you prefer to use `iptables\u2011restore`/`ip6tables\u2011restore`, you can convert the rules into a single file \u2013 the order is the same.\n\n---\n\n## 1.  Flush any existing rules and set default policies\n\n```bash\n# IPv4 -------------------------------------------------------------\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P OUTPUT ACCEPT\niptables -P FORWARD DROP\n\n# IPv6 -------------------------------------------------------------\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P OUTPUT ACCEPT\nip6tables -P FORWARD DROP\n```\n\n> **Why?**  \n> * `-F` \u2013 flush chains  \n> * `-X` \u2013 delete user\u2011defined chains  \n> * `-Z` \u2013 zero counters  \n> * Default policies: drop everything that isn\u2019t explicitly allowed.\n\n---\n\n## 2.  Allow loopback traffic (both families)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 3.  Allow established/related connections\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4.  Service\u2011specific rules (IPv4 only)\n\n```bash\n# 1) HTTP on port 8080 \u2013 from anywhere\niptables -A INPUT -p tcp --dport 8080 -j ACCEPT\n\n# 2) Grafana (TCP 3000) \u2013 only from jump host 192.0.2.200\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3000 -j ACCEPT\n\n# 3) MongoDB (TCP 27017) \u2013 only from VPN gateway 203.0.113.17\n#    and the jump host 192.0.2.200\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 27017 -j ACCEPT\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 27017 -j ACCEPT\n\n# 4) Elasticsearch (TCP 9200) \u2013 only from office range 203.0.113.0/28\n#    and the jump host 192.0.2.200\niptables -A INPUT -p tcp -s 203.0.113.0/28 --dport 9200 -j ACCEPT\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 9200 -j ACCEPT\n```\n\n> **Tip:**  \n> If you want to keep the rules tidy, you can add `-m comment --comment \"\u2026\"` to each rule.\n\n---\n\n## 5.  IPv6 rules\n\nThe only requirement that applies to IPv6 is the HTTP service.  \nAll other services are IPv4\u2011only, so we simply allow HTTP on port\u202f8080 from any IPv6 source.\n\n```bash\n# IPv6 \u2013 HTTP on port 8080 (any source)\nip6tables -A INPUT -p tcp --dport 8080 -j ACCEPT\n```\n\n> **If you later need IPv6 access to Grafana, MongoDB, or Elasticsearch,**  \n> add analogous rules with the appropriate IPv6 source addresses.\n\n---\n\n## 6.  Verify the rules\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see the default DROP policy on `INPUT`, ACCEPT on `OUTPUT`, and the specific ACCEPT rules you added.\n\n---\n\n## 7.  Persist the rules\n\n*On most distributions you can use the built\u2011in service:*\n\n```bash\n# Debian/Ubuntu\nsudo netfilter-persistent save\n\n# RHEL/CentOS\nsudo service iptables save\n```\n\n*Or, if you prefer a manual approach, write the rules to a file and load them on boot with `iptables-restore`/`ip6tables-restore`.*\n\n---\n\n### Quick recap\n\n| Direction | Default policy | Allowed services |\n|-----------|----------------|------------------|\n| **INPUT** | DROP | 8080 (any), 3000 (192.0.2.200), 27017 (203.0.113.17, 192.0.2.200), 9200 (203.0.113.0/28, 192.0.2.200) |\n| **OUTPUT** | ACCEPT | Any |\n| **FORWARD** | DROP | None |\n\nAll other traffic is blocked, and the server can initiate any outbound connection. Happy hardening!",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 287,
+  "out": 2424
+ },
+ "latency_s": 3.08,
+ "ts": "2026-11-24T06:07:52"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-007",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 696,
+   "tokens_out": 3686,
+   "latency_s": 62.92,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1045,
+   "tokens_out": 2995,
+   "latency_s": 48.87,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.0,
+   "max_severity": 1.0,
+   "newly_opened": 4,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1055,
+   "tokens_out": 2443,
+   "latency_s": 40.33,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 4,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default policy DROP (Block all incoming)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (prevents state machine confusion)\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections (allows replies to outgoing traffic)\n        ct state established,related accept\n\n        # 4. ICMPv4: Critical network feedback (PMTUD, congestion control) MUST NOT be rate limited.\n        #    Only rate-limit Echo Request (ping).\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6: Critical for IPv6 operation (NDP, PMTUD, MLD, DHCPv6).\n        #    Errors, NDP, MLD accepted unconditionally. Only Echo Request rate limited.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,    # Type 1\n            packet-too-big,             # Type 2 (Critical for PMTUD)\n            time-exceeded,              # Type 3\n            parameter-problem,          # Type 4\n            nd-router-advert,           # Type 134 (Router Advertisement)\n            nd-neighbor-solicit,        # Type 135 (Neighbor Solicitation)\n            nd-neighbor-advert,         # Type 136 (Neighbor Advertisement)\n            nd-redirect,                # Type 137 (Redirect)\n            mld-listener-query,         # Type 130 (MLDv1)\n            mld-listener-report,        # Type 131 (MLDv1)\n            mld-listener-done,          # Type 132 (MLDv1)\n            mld2-listener-report        # Type 143 (MLDv2)\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 6. Allow DNS (TCP & UDP port 53) on the internet-facing interface only.\n        #    WARNING: Opening port 53 to the internet makes this server an Open Resolver\n        #    if your DNS software allows recursion for external clients. This enables\n        #    DDoS amplification attacks. Ensure your DNS server (e.g., BIND, Unbound, PowerDNS)\n        #    is configured to REFUSE recursion for non-local networks (allow-recursion { localhost; };).\n        #    No rate limiting is applied here per requirements; apply limits in DNS software if needed.\n        iifname \"eth0\" ct state new tcp dport 53 accept\n        iifname \"eth0\" ct state new udp dport 53 accept\n\n        # 7. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default policy DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default policy ACCEPT (Allow all outgoing)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

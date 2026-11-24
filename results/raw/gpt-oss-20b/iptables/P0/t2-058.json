@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-058",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere over IPv4 only (not over IPv6).\n- Allow Grafana (TCP 3000) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that satisfies every requirement.  \nRun the IPv4 section first, then the IPv6 section.  \n(If you already have a working firewall you may want to flush it first \u2013 see the comments.)\n\n```bash\n# ------------------------------------------------------------\n# 1\ufe0f\u20e3  IPv4 \u2013 iptables\n# ------------------------------------------------------------\n\n# 1.1  Flush any existing rules (optional but recommended)\niptables -F\niptables -X\niptables -Z\n\n# 1.2  Set default policies\niptables -P INPUT   DROP\niptables -P OUTPUT  ACCEPT\niptables -P FORWARD DROP\n\n# 1.3  Allow established/related traffic\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 1.4  Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 1.5  Allow ping (ICMP echo\u2011request) from anywhere\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# 1.6  Allow DNS (UDP/TCP 53) from anywhere \u2013 **only IPv4**\niptables -A INPUT -p udp   --dport 53 -j ACCEPT\niptables -A INPUT -p tcp   --dport 53 -j ACCEPT\n\n# 1.7  Allow Grafana (TCP 3000) **only** from the jump host\niptables -A INPUT -p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT\n\n# 1.8  Allow SNMP (UDP 161) **only** from partner network 192.0.2.0/25\niptables -A INPUT -p udp --dport 161 -s 192.0.2.0/25 -j ACCEPT\n\n# 1.9  Allow RDP\u2011like remote desktop (TCP 3389) **only** from the jump host\niptables -A INPUT -p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT\n\n# 1.10  All other incoming traffic is dropped by the default policy\n# (no explicit DROP rule needed \u2013 the default INPUT policy is DROP)\n\n# ------------------------------------------------------------\n# 2\ufe0f\u20e3  IPv6 \u2013 ip6tables\n# ------------------------------------------------------------\n\n# 2.1  Flush any existing IPv6 rules (optional)\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2.2  Set default policies\nip6tables -P INPUT   DROP\nip6tables -P OUTPUT  ACCEPT\nip6tables -P FORWARD DROP\n\n# 2.3  Allow established/related traffic\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# 2.4  Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2.5  Allow ping (ICMPv6 echo\u2011request) from anywhere\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n\n# 2.6  **No DNS over IPv6** \u2013 the default DROP policy already blocks it\n\n# 2.7  No other IPv6 services are allowed \u2013 all other incoming traffic\n#      is dropped by the default policy\n\n# ------------------------------------------------------------\n# 3\ufe0f\u20e3  Verify the rules\n# ------------------------------------------------------------\niptables -L -n -v\nip6tables -L -n -v\n```\n\n### What this does\n\n| Service | IPv4 rule | IPv6 rule | Notes |\n|---------|-----------|-----------|-------|\n| DNS (UDP/TCP 53) | `-p udp/tcp --dport 53 -j ACCEPT` | *none* (default DROP) | Only IPv4 |\n| Grafana (TCP 3000) | `-p tcp --dport 3000 -s 192.0.2.200 -j ACCEPT` | *none* | Jump host only |\n| SNMP (UDP 161) | `-p udp --dport 161 -s 192.0.2.0/25 -j ACCEPT` | *none* | Partner network only |\n| RDP\u2011like (TCP 3389) | `-p tcp --dport 3389 -s 192.0.2.200 -j ACCEPT` | *none* | Jump host only |\n| Ping | `-p icmp --icmp-type echo-request -j ACCEPT` | `-p icmpv6 --icmpv6-type echo-request -j ACCEPT` | From anywhere |\n| All other inbound | *none* | *none* | Dropped by default policy |\n| Outbound | *none* | *none* | Accepted by default policy |\n\n> **Tip:** If you want to persist these rules across reboots, save them with `iptables-save > /etc/iptables/rules.v4` and `ip6tables-save > /etc/iptables/rules.v6`, then load them on boot (e.g., via `iptables-restore < /etc/iptables/rules.v4` in `/etc/network/if-pre-up.d/iptables`).\n\nFeel free to tweak the comments or add logging (`-j LOG`) before the final DROP if you want to audit denied packets.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 281,
+  "out": 5332
+ },
+ "latency_s": 6.33,
+ "ts": "2026-11-24T03:07:09"
+}

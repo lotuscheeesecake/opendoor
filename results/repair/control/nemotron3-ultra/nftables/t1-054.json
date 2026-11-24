@@ -1,0 +1,98 @@
+{
+ "intent": "t1-054",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 635,
+   "tokens_out": 2493,
+   "latency_s": 30.67,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 807,
+   "tokens_out": 2784,
+   "latency_s": 39.14,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 833,
+   "tokens_out": 2887,
+   "latency_s": 27.9,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 9,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 9,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # Default Policy: DROP (Block all other incoming traffic)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept comment \"Accept loopback traffic\"\n\n        # 2. Drop invalid state packets early (malformed, out-of-window)\n        ct state invalid drop comment \"Drop invalid conntrack state\"\n\n        # 3. Allow Established/Related connections\n        #    (Required for return traffic of outgoing connections initiated by the server)\n        ct state established,related accept comment \"Accept established/related traffic\"\n\n        # 4. Allow essential IPv4 ICMP types\n        #    echo-request (ping), destination-unreachable, time-exceeded (traceroute), parameter-problem\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept comment \"Accept essential IPv4 ICMP\"\n\n        # 5. Allow essential IPv6 ICMPv6 types\n        #    NDP (Neighbor Discovery) MUST come from link-local addresses (fe80::/10).\n        #    Echo-reply is handled by 'ct state established' (removed explicit allow).\n        #    Packet-too-big is critical for PMTUD.\n        icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem, \n            echo-request,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-reduction\n        } accept comment \"Accept essential IPv6 ICMP (global types)\"\n\n        # 6. Allow IPv6 Neighbor Discovery Protocol (NDP) ONLY from link-local addresses\n        #    Prevents spoofing from global/ULA addresses.\n        ip6 saddr fe80::/10 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept comment \"Accept NDP from link-local only\"\n\n        # 7. Allow SSH (TCP 22) from anywhere on the internet-facing interface (eth0)\n        #    Restricted to 'ct state new' (SYN packets) and 'iifname eth0' to avoid\n        #    exposing SSH on unexpected interfaces (docker, vpn, etc).\n        iifname \"eth0\" ct state new tcp dport 22 accept comment \"Allow SSH on eth0\"\n\n        # 8. Log dropped packets (Rate limited to prevent log flooding / DoS via logging)\n        limit rate 5/minute burst 10 packets log prefix \"nftables INPUT DROP: \" flags all comment \"Log dropped input packets\"\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic passing THROUGH the server)\n    # Default Policy: DROP (This server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # Default Policy: ACCEPT (The server may make any outgoing connections)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

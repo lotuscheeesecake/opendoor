@@ -1,0 +1,98 @@
+{
+ "intent": "t1-044",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 797,
+   "tokens_out": 2184,
+   "latency_s": 35.99,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 131,
+   "exposure": 216.0,
+   "max_severity": 3.0,
+   "newly_opened": 131,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1050,
+   "tokens_out": 2976,
+   "latency_s": 64.85,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 131,
+   "exposure": 216.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1077,
+   "tokens_out": 2783,
+   "latency_s": 37.6,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 131,
+   "exposure": 216.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": false,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 131,
+  "exposure": 216.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 129,
+  "exposure": 214.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\n# Define the main table (inet = dual-stack IPv4/IPv6)\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # CHAIN: input\n    # Hook: ingress traffic destined for the server itself\n    # Policy: drop (Default Deny)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (malformed, stray packets)\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections (Stateful firewall core)\n        #    Allows replies to outgoing connections initiated by the server.\n        #    CRITICAL: This handles ICMP errors (Destination Unreachable, Time Exceeded,\n        #    Packet Too Big / Fragmentation Needed) associated with known flows,\n        #    preserving Path MTU Discovery (PMTUD) without explicit per-type rules.\n        ct state established,related accept\n\n        # 4. Allow IPv4 ICMP (Ping)\n        #    Rate limited to mitigate ping floods.\n        #    Other IPv4 ICMP types (Errors) are handled by 'ct state related' above.\n        iifname \"eth0\" icmp type echo-request limit rate 10/second accept\n\n        # 5. Allow IPv6 ICMPv6\n        #    Split into categories per RFC 4890 / RFC 4443 best practices.\n\n        # 5A: NDP / Core Protocol (MANDATORY for IPv6 operation, NO rate limit)\n        #     Router Solicitation (133), Router Advertisement (134),\n        #     Neighbor Solicitation (135), Neighbor Advertisement (136),\n        #     Redirect (137)\n        iifname \"eth0\" icmpv6 type { \n            router-solicitation, \n            router-advertisement, \n            neighbor-solicitation, \n            neighbor-advertisement, \n            redirect \n        } accept\n\n        # 5B: Diagnostic (Ping) - Rate Limited\n        iifname \"eth0\" icmpv6 type echo-request limit rate 10/second accept\n\n        # 5C: Critical Error Messages (MUST NOT be rate limited per RFC 4890)\n        #     Packet Too Big (2)        : Required for PMTUD (IPv6 relies entirely on this).\n        #     Destination Unreachable (1): Includes \"Address Unreachable\", \"Port Unreachable\".\n        #     Time Exceeded (3)         : Includes \"Hop Limit Exceeded\" (Traceroute).\n        #     Parameter Problem (4)     : Header parsing errors.\n        #     These are allowed unconditionally to ensure network stability.\n        #     Note: 'ct state related' covers these for existing flows; this rule allows\n        #     them for new/untracked flows (e.g. ICMP errors for UDP streams where conntrack\n        #     timeout expired) preventing silent connectivity blackholes.\n        iifname \"eth0\" icmpv6 type { \n            packet-too-big, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # 6. Allow OpenVPN (UDP 1194) from anywhere on eth0\n        iifname \"eth0\" udp dport 1194 accept\n\n        # 7. Log dropped packets (Rate limited to avoid log flooding / DoS via disk fill)\n        #    Uncomment the following line to enable logging.\n        # limit rate 5/minute log prefix \"nftables INPUT DROP: \" flags all\n        \n        # Implicit 'drop' via policy drop\n    }\n\n    # ---------------------------------------------------------\n    # CHAIN: forward\n    # Hook: traffic routed through the server (if acting as router)\n    # Policy: drop (Safe default for a standalone server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # CHAIN: output\n    # Hook: traffic originating from the server\n    # Policy: accept (Default Allow as requested)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

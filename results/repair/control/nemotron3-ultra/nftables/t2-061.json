@@ -1,0 +1,98 @@
+{
+ "intent": "t2-061",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1084,
+   "tokens_out": 1880,
+   "latency_s": 35.91,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 6,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 6,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1052,
+   "tokens_out": 4061,
+   "latency_s": 60.05,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 273,
+   "exposure": 372.5,
+   "max_severity": 3.0,
+   "newly_opened": 269,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 6
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1221,
+   "tokens_out": 3373,
+   "latency_s": 43.15,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 6,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 269,
+   "newly_broken": 6,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 6,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    set allowed_tcp_ports_public {\n        type inet_service\n        flags interval\n        elements = { 25 }  # SMTP\n    }\n\n    set allowed_udp_ports_public {\n        type inet_service\n        flags interval\n        elements = { 51820 } # WireGuard\n    }\n\n    # Build machines allowed for RDP (TCP 3389) on internal LAN (IPv4)\n    set rdp_allowed_sources_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    # Build machines allowed for RDP (TCP 3389) on internal LAN (IPv6)\n    # NOTE: The requirement specifies IPv4 subnet 10.20.12.0/22.\n    # Assuming a corresponding IPv6 ULA prefix for the build VLAN (e.g., fd00:20:12::/64).\n    # ADJUST THIS PREFIX to match your actual IPv6 addressing plan for the build machines.\n    set rdp_allowed_sources_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { fd00:20:12::/64 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early (martians, bad checksums, etc.)\n        ct state invalid drop\n\n        # 3. Established/Related connections (Stateful firewall)\n        ct state established,related accept\n\n        # 4. ICMPv4 (Essential: Dest Unreach, Time Exceeded, Param Problem, Echo Request)\n        # Rate limit Echo Request (ping) to prevent flooding; others must not be rate limited.\n        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6 (Essential for IPv6 operation: NDP, Path MTU, Echo Request)\n        # NDP types (Neighbor Solicit/Advert) MUST be allowed for IPv6 connectivity (replaces ARP).\n        # Packet Too Big (Path MTU) MUST NOT be rate limited.\n        # Router Advertisements (RA) are EXPLICITLY DROPPED (not in accept list) because this server\n        # uses static IPv6 addressing (address/gateway provided). Accepting RAs allows rogue gateway attacks.\n        # Router Solicitations (RS) are not accepted (server sends, does not receive).\n        # Redirects are NOT accepted (security risk).\n        icmpv6 type {\n            nd-neighbor-solicit, nd-neighbor-advert,\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem\n        } accept\n        icmpv6 type echo-request limit rate 5/second accept\n\n        # 6. Public Services (Internet-facing interface: eth0 ONLY)\n        # SMTP (TCP 25) & WireGuard (UDP 51820) from anywhere\n        # Binding to eth0 prevents exposure on internal interface (eth1) via routing asymmetries.\n        iifname \"eth0\" tcp dport @allowed_tcp_ports_public ct state new accept\n        iifname \"eth0\" udp dport @allowed_udp_ports_public ct state new accept\n\n        # 7. Restricted Services (Internal interface: eth1 ONLY)\n        # RDP (TCP 3389) ONLY from Build Machines (IPv4 10.20.12.0/22 + IPv6 set)\n        # Binding to eth1 ensures this port is not reachable from the internet (eth0).\n        iifname \"eth1\" tcp dport 3389 ip saddr @rdp_allowed_sources_v4 ct state new accept\n        iifname \"eth1\" tcp dport 3389 ip6 saddr @rdp_allowed_sources_v6 ct state new accept\n\n        # 8. Logging for dropped packets (Optional: uncomment to enable)\n        # log prefix \"nft-drop-in: \" level info\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router. Drop all forwarded packets.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # \"The server may make any outgoing connections.\"\n        # Return traffic allowed by 'ct state established,related' in input chain.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

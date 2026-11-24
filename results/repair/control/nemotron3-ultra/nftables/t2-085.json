@@ -1,0 +1,98 @@
+{
+ "intent": "t2-085",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1301,
+   "tokens_out": 4229,
+   "latency_s": 68.73,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": false,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 463,
+   "exposure": 608.0,
+   "max_severity": 3.0,
+   "newly_opened": 461,
+   "closed": 0,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2205,
+   "tokens_out": 3097,
+   "latency_s": 55.63,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 461,
+   "newly_broken": 0,
+   "fixed": 2
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1579,
+   "tokens_out": 5133,
+   "latency_s": 81.03,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 5,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables configuration for dual-stack server\n# Flush existing ruleset to ensure a clean slate\n# ---------------------------------------------------------\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined for the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback\n        iifname \"lo\" accept comment \"Accept loopback traffic\"\n\n        # 2. Drop invalid state early (protects state machine)\n        ct state invalid counter drop comment \"Drop invalid packets\"\n\n        # 3. Established/Related (Stateful firewall)\n        ct state established,related counter accept comment \"Accept established/related connections\"\n\n        # 4. ICMP / ICMPv6 Essentials (Restricted to eth0)\n        # IPv4: Path MTU Discovery, Errors (from anywhere), Echo Request (Ping) ONLY from authorized nets\n        iifname \"eth0\" ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem,\n            redirect\n        } counter accept comment \"Accept essential IPv4 ICMP errors (PMTUD)\"\n\n        iifname \"eth0\" ip protocol icmp icmp type echo-request ip saddr { 192.0.2.200, 192.0.2.0/25 } counter accept comment \"IPv4 Ping from Jump Host & Partner Net\"\n\n        # IPv6: Neighbor Discovery (MANDATORY) ONLY from link-local on eth0\n        # Errors/PMTUD from anywhere on eth0 (RFC 4443 allows global src for errors)\n        # Echo Request ONLY from link-local (local link)\n        iifname \"eth0\" icmpv6 type {\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } counter accept comment \"Accept essential IPv6 ICMPv6 errors (PMTUD)\"\n\n        iifname \"eth0\" icmpv6 type {\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } ip6 saddr fe80::/10 counter accept comment \"Accept IPv6 Neighbor Discovery (link-local only)\"\n\n        iifname \"eth0\" icmpv6 type echo-request ip6 saddr fe80::/10 counter accept comment \"IPv6 Ping from local link only\"\n\n        # 5. SERVICE: PostgreSQL (TCP 5432) - ONLY from Jump Host 192.0.2.200 (IPv4) on eth0\n        iifname \"eth0\" tcp dport 5432 ip saddr 192.0.2.200 ct state new counter accept comment \"PostgreSQL from Jump Host (IPv4)\"\n\n        # 6. SERVICE: SNMP (UDP 161) - ONLY from Partner Network 192.0.2.0/25 (IPv4) on eth0\n        iifname \"eth0\" udp dport 161 ip saddr 192.0.2.0/25 ct state new counter accept comment \"SNMP from Partner Network (IPv4)\"\n\n        # 7. Log dropped packets (Rate limited to prevent log flooding)\n        limit rate 5/minute burst 10 packets log prefix \"INPUT_DROP: \" flags all counter comment \"Log dropped input\"\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating from the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Loopback\n        oifname \"lo\" accept comment \"Accept loopback traffic\"\n\n        # 2. Drop invalid state\n        ct state invalid counter drop comment \"Drop invalid packets\"\n\n        # 3. Established/Related (Replies to allowed inbound, DNS responses, HTTP downloads, NTP replies)\n        ct state established,related counter accept comment \"Accept established/related connections\"\n\n        # 4. ICMP / ICMPv6 Essentials (Outbound on eth0)\n        # IPv4: Ping, Errors\n        oifname \"eth0\" ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } counter accept comment \"Allow outbound IPv4 ICMP\"\n\n        # IPv6: ND (Router Solicit, Neighbor Solicit/Advert), Errors, Ping\n        oifname \"eth0\" icmpv6 type {\n            echo-request,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } counter accept comment \"Allow outbound IPv6 ICMPv6 (ND, Errors, Ping)\"\n\n        # 5. ALLOWED OUTBOUND SERVICES (New connections only, restricted to eth0)\n        # DNS (UDP 53 & TCP 53)\n        oifname \"eth0\" udp dport 53 ct state new counter accept comment \"DNS UDP (IPv4/IPv6)\"\n        oifname \"eth0\" tcp dport 53 ct state new counter accept comment \"DNS TCP (IPv4/IPv6)\"\n\n        # HTTP / HTTPS (TCP 80, 443)\n        oifname \"eth0\" tcp dport { 80, 443 } ct state new counter accept comment \"HTTP/HTTPS (IPv4/IPv6)\"\n\n        # NTP (UDP 123)\n        oifname \"eth0\" udp dport 123 ct state new counter accept comment \"NTP (IPv4/IPv6)\"\n\n        # 6. Log dropped packets (Rate limited)\n        limit rate 5/minute burst 10 packets log prefix \"OUTPUT_DROP: \" flags all counter comment \"Log dropped output\"\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed through the server)\n    # Default Policy: DROP (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Log forwarded packets if IP forwarding is accidentally enabled\n        limit rate 5/minute burst 5 packets log prefix \"FORWARD_DROP: \" flags all counter comment \"Log forwarded packets (should be zero)\"\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

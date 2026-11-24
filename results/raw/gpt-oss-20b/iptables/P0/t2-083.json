@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-083",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow MySQL (TCP 3306) only from our VPN gateway 203.0.113.17.\n- Allow NFS (TCP 2049) only from our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below are the **iptables** (IPv4) and **ip6tables** (IPv6) commands that implement the policy you described.  \nRun them as root (or with `sudo`) on the server that has the interface **eth0**.\n\n> **Assumptions**  \n> * The server is not using any other firewall framework (e.g. firewalld, nftables).  \n> * You want the rules to be applied immediately; they will not survive a reboot unless you save them (e.g. with `iptables-save` / `ip6tables-save` or a service such as `iptables-persistent`).\n\n---\n\n## 1. Flush any existing rules and set default policies\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 2. Allow traffic on the loopback interface (always safe)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n## 3. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Allow ICMP (ping) from anywhere\n\n```bash\n# IPv4 \u2013 ICMP echo\u2011request / echo\u2011reply\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type echo-reply   -j ACCEPT\n\n# IPv6 \u2013 ICMPv6 echo\u2011request / echo\u2011reply\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply   -j ACCEPT\n```\n\n---\n\n## 5. Allow MySQL (TCP 3306) **only** from the VPN gateway 203.0.113.17\n\n```bash\n# IPv4\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 3306 -j ACCEPT\n\n# IPv6 \u2013 if the VPN gateway also has an IPv6 address, replace with that address\n# (otherwise omit this rule or use the appropriate IPv6 address)\n# ip6tables -A INPUT -p tcp -s <vpn\u2011ipv6> --dport 3306 -j ACCEPT\n```\n\n---\n\n## 6. Allow NFS (TCP 2049) **only** from the VPN gateway 203.0.113.17\n\n```bash\n# IPv4\niptables -A INPUT -p tcp -s 203.0.113.17 --dport 2049 -j ACCEPT\n\n# IPv6 \u2013 same note as above\n# ip6tables -A INPUT -p tcp -s <vpn\u2011ipv6> --dport 2049 -j ACCEPT\n```\n\n---\n\n## 7. (Optional) Log dropped packets \u2013 useful for debugging\n\n```bash\n# IPv4\niptables -A INPUT -j LOG --log-prefix \"IPTABLES DROP: \" --log-level 4\n\n# IPv6\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES DROP: \" --log-level 4\n```\n\n> **Tip:** If you add the LOG rule, remember that it will generate a lot of log entries for every dropped packet. Remove or comment it out once you\u2019re satisfied with the rule set.\n\n---\n\n## 8. Verify the rules\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\n---\n\n## 9. Persist the rules\n\n*On Debian/Ubuntu:*  \n```bash\napt-get install iptables-persistent\n# During installation, choose to save current rules.\n```\n\n*On CentOS/RHEL:*  \n```bash\nservice iptables save\nservice ip6tables save\n```\n\n*Or manually:*  \n```bash\niptables-save   > /etc/iptables/rules.v4\nip6tables-save  > /etc/iptables/rules.v6\n```\nand load them on boot with a script or systemd service.\n\n---\n\n### Summary of the policy\n\n| Direction | Protocol | Port | Source | Destination | Action |\n|-----------|----------|------|--------|-------------|--------|\n| Incoming  | TCP      | 3306 | 203.0.113.17 | eth0 | ACCEPT |\n| Incoming  | TCP      | 2049 | 203.0.113.17 | eth0 | ACCEPT |\n| Incoming  | ICMP     | any  | any    | eth0 | ACCEPT |\n| Incoming  | ICMPv6   | any  | any    | eth0 | ACCEPT |\n| Incoming  | any      | any  | any    | eth0 | DROP (default) |\n| Outgoing  | any      | any  | any    | any   | ACCEPT (default) |\n\nAll other traffic is blocked, while the server can initiate any outbound connection.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 233,
+  "out": 2255
+ },
+ "latency_s": 2.97,
+ "ts": "2026-11-24T09:08:37"
+}

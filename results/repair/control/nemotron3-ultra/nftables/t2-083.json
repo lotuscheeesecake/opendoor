@@ -1,0 +1,98 @@
+{
+ "intent": "t2-083",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 688,
+   "tokens_out": 2403,
+   "latency_s": 39.94,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 211,
+   "exposure": 340.0,
+   "max_severity": 3.0,
+   "newly_opened": 211,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 9
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 896,
+   "tokens_out": 3402,
+   "latency_s": 61.06,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 211,
+   "exposure": 340.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1051,
+   "tokens_out": 4447,
+   "latency_s": 64.72,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 211,
+   "exposure": 340.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 9,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 211,
+  "exposure": 340.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 213,
+  "exposure": 342.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for Maintainability ---\n    set vpn_gateway_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set vpn_tcp_ports {\n        type inet_service\n        elements = { 3306, 2049 }\n    }\n\n    # --- Input Chain: Default Deny ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Connection Tracking Hardening\n        ct state invalid drop\n        ct state established,related accept\n\n        # 2. Loopback\n        iifname \"lo\" accept\n\n        # 3. ICMP / ICMPv6 (Restricted to internet-facing interface eth0)\n        \n        # IPv4 Ping (Echo Request) - Rate limited\n        iifname \"eth0\" ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # IPv6 Essential ICMPv6 (NDP, PMTUD, Errors) - Required for IPv6 operation\n        # These types are allowed unconditionally (no rate limit) as per RFC 4890 / RFC 8028\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,    # Type 1\n            packet-too-big,             # Type 2 (PMTUD - Critical)\n            time-exceeded,              # Type 3\n            parameter-problem,          # Type 4\n            router-solicitation,        # Type 133 (NDP)\n            router-advertisement,       # Type 134 (NDP)\n            neighbor-solicitation,      # Type 135 (NDP)\n            neighbor-advertisement,     # Type 136 (NDP)\n            redirect                    # Type 137 (NDP)\n        } accept\n\n        # IPv6 Ping (Echo Request) - Rate limited\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 4. Services (MySQL & NFS) - ONLY from VPN Gateway via eth0\n        # IPv4 Source Matching\n        iifname \"eth0\" tcp dport @vpn_tcp_ports ip saddr @vpn_gateway_v4 accept\n\n        # IPv6 Source Matching\n        # UNCOMMENT BELOW AND POPULATE 'vpn_gateway_v6' SET IF YOUR VPN GATEWAY HAS IPv6 CONNECTIVITY\n        # set vpn_gateway_v6 { type ipv6_addr; elements = { 2001:db8:b::17 }; }\n        # iifname \"eth0\" tcp dport @vpn_tcp_ports ip6 saddr @vpn_gateway_v6 accept\n\n        # All other traffic dropped implicitly by 'policy drop'\n    }\n\n    # --- Forward Chain: Default Deny (Not a Router) ---\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # --- Output Chain: Allow All ---\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

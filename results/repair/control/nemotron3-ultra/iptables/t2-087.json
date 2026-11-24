@@ -1,0 +1,71 @@
+{
+ "intent": "t2-087",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2520,
+   "tokens_out": 4388,
+   "latency_s": 50.84,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 10,
+   "exposure": 12.5,
+   "max_severity": 2.5,
+   "newly_opened": 6,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2669,
+   "tokens_out": 6000,
+   "latency_s": 80.2,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 7.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 10,
+  "exposure": 12.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 10,
+  "exposure": 12.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration for dual-stack server (eth0: Internet, eth1: Office LAN)\n# IPv4: eth0=198.51.100.10/24, eth1=10.20.0.10/16\n# IPv6: eth0=2001:db8:a::10/64, eth1=fd00:20::10/64\n\n# ---------------------------------------------------------\n# IPv4 Rules (iptables)\n# ---------------------------------------------------------\n\n# Flush existing rules and delete user-defined chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback Traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related Connections (Stateful Inspection)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow Essential ICMPv4\n# Type 0: Echo Reply, Type 3: Dest Unreachable, Type 11: Time Exceeded, Type 8: Echo Request\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT\n\n# --- SERVICE RULES (INPUT Chain) ---\n\n# 4. Allow HTTP (TCP 80) from ANYWHERE (Internet eth0 + LAN eth1)\niptables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 5. Allow NFS (TCP 2049) ONLY from Admin Network (10.20.5.0/24) via eth1\n# NOTE: NFSv3/v4 often requires rpcbind (port 111 TCP/UDP) and mountd ports.\n# This rule strictly follows the requirement for TCP 2049.\niptables -A INPUT -i eth1 -p tcp --dport 2049 -s 10.20.5.0/24 -j ACCEPT\n\n# 6. Allow SNMP (UDP 161) from VPN Gateway (eth0) AND Admin Network (eth1)\n# VPN Gateway 203.0.113.17 arrives on eth0 (Internet interface)\niptables -A INPUT -i eth0 -p udp --dport 161 -s 203.0.113.17 -j ACCEPT\n# Admin Network 10.20.5.0/24 arrives on eth1 (Internal interface)\niptables -A INPUT -i eth1 -p udp --dport 161 -s 10.20.5.0/24 -j ACCEPT\n\n# 7. Allow Grafana (TCP 3000) from Build Machines (10.20.12.0/22) AND Admin Network (10.20.5.0/24) via eth1\niptables -A INPUT -i eth1 -p tcp --dport 3000 -s 10.20.12.0/22 -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 3000 -s 10.20.5.0/24 -j ACCEPT\n\n# 8. Log Dropped Packets (Rate Limited)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\n\n# ---------------------------------------------------------\n# IPv6 Rules (ip6tables)\n# ---------------------------------------------------------\n\n# Flush existing rules and delete user-defined chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 1. Allow Loopback Traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Allow Established/Related Connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Allow Essential ICMPv6 (MANDATORY for IPv6 Operation)\n# NDP (133,134,135,136), PMTUD (2), Errors (1,3,4), Echo (128,129), MLD (130,131,132,143)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 1    -j ACCEPT  # Destination Unreachable\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 2    -j ACCEPT  # Packet Too Big (PMTUD)\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 3    -j ACCEPT  # Time Exceeded\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 4    -j ACCEPT  # Parameter Problem\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 128  -j ACCEPT  # Echo Request\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 129  -j ACCEPT  # Echo Reply\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 133  -j ACCEPT  # Router Solicitation\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 134  -j ACCEPT  # Router Advertisement\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 135  -j ACCEPT  # Neighbor Solicitation\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 136  -j ACCEPT  # Neighbor Advertisement\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 130  -j ACCEPT  # MLD Listener Query\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 131  -j ACCEPT  # MLD Listener Report v1\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 132  -j ACCEPT  # MLD Listener Done\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type 143  -j ACCEPT  # MLD Listener Report v2\n\n# --- SERVICE RULES (INPUT Chain) ---\n\n# 4. Allow HTTP (TCP 80) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 80 -j ACCEPT\n\n# 5. Allow NFS (TCP 2049) ONLY from Admin Network via eth1\n# IPv6 Prefix for Admin Network (10.20.5.0/24) not provided in spec.\n# Restricting by interface (eth1) enforces \"Internal Only\" security posture.\nip6tables -A INPUT -i eth1 -p tcp --dport 2049 -j ACCEPT\n\n# 6. Allow SNMP (UDP 161)\n# VPN Gateway IPv6 address not provided (only 203.0.113.17 given).\n# Rule for VPN Gateway MUST be added manually if IPv6 is configured on VPN.\n# Admin Network via eth1:\nip6tables -A INPUT -i eth1 -p udp --dport 161 -j ACCEPT\n\n# 7. Allow Grafana (TCP 3000) from Build Machines AND Admin Network via eth1\n# IPv6 Prefixes for Build (10.20.12.0/22) and Admin not provided.\n# Restricting by interface (eth1) enforces \"Internal Only\" security posture.\nip6tables -A INPUT -i eth1 -p tcp --dport 3000 -j ACCEPT\n\n# 8. Log Dropped Packets (Rate Limited)\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6Tables-Dropped: \" --log-level 4\n\n# ---------------------------------------------------------\n# Persistence Instructions (Distribution Specific)\n# ---------------------------------------------------------\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#\n# RHEL/CentOS/Fedora (iptables-services):\n#   service iptables save\n#   service ip6tables save\n#   (Saves to /etc/sysconfig/iptables and /etc/sysconfig/ip6tables)\n#\n# Generic systemd (if using iptables-restore units):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   systemctl enable --now iptables-restore ip6tables-restore (unit names vary)\n\n# ---------------------------------------------------------\n# Verification Commands\n# ---------------------------------------------------------\n# [dropped] iptables  -L -v -n --line-numbers\n# [dropped] ip6tables -L -v -n --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

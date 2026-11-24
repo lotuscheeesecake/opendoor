@@ -1,0 +1,98 @@
+{
+ "intent": "t2-066",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 867,
+   "tokens_out": 3113,
+   "latency_s": 43.94,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 1,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 1,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1146,
+   "tokens_out": 3747,
+   "latency_s": 63.26,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 246,
+   "exposure": 357.5,
+   "max_severity": 3.0,
+   "newly_opened": 244,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 1
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1084,
+   "tokens_out": 3658,
+   "latency_s": 72.79,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 246,
+   "exposure": 357.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 246,
+  "exposure": 357.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 254,
+  "exposure": 371.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Load the nftables ruleset atomically\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual-stack IPv4/IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for readable rule management\n    # ---------------------------------------------------------\n    set allowed_grafana_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25, 192.0.2.200 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        iifname \"lo\" accept                                    # Loopback traffic\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # 2. ICMP / ICMPv6 (Restricted to required types)\n        # IPv4: Allow Echo Request (ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # IPv6: Allow essential NDP, PMTUD, Redirects, and Echo Request.\n        # Types: destination-unreachable(1), packet-too-big(2), time-exceeded(3), parameter-problem(4),\n        # echo-request(128), nd-router-solicit(133), nd-router-advert(134), nd-neighbor-solicit(135),\n        # nd-neighbor-advert(136), redirect(137)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            echo-request,\n            nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            redirect\n        } accept\n\n        # 3. Services: Allow from Anywhere (IPv4 + IPv6) with Per-Source Rate Limiting\n        # SSH (TCP 22): Limit new connections to ~10/min per source IP (burst 5) to mitigate brute force.\n        # 'ct original saddr' works for both IPv4 and IPv6 in the inet table.\n        tcp dport 22 ct state new limit rate over ct original saddr 10/minute burst 5 packets accept\n\n        # SIP (UDP 5060): Signaling only.\n        # REQUIRES: Kernel module 'nf_conntrack_sip' loaded (and 'nf_nat_sip' if NAT involved).\n        # The ct helper dynamically opens RTP ports based on SDP negotiation.\n        udp dport 5060 ct state new limit rate over ct original saddr 100/second burst 50 packets ct helper set \"sip\" accept\n\n        # 4. Services: Restricted Sources (Grafana TCP 3000)\n        # Partner networks are IPv4 only. IPv6 traffic to port 3000 falls through to policy drop.\n        ip saddr @allowed_grafana_v4 tcp dport 3000 ct state new accept\n\n        # 5. Logging (Dropped packets - rate limited to prevent log flooding)\n        log prefix \"nft-drop-in: \" limit rate 5/minute burst 3 packets\n\n        # Default policy 'drop' handles everything else.\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required for a standalone server.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing connections (requirement).\n        # Stateful 'established' in input chain handles the replies.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

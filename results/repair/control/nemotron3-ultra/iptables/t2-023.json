@@ -1,0 +1,89 @@
+{
+ "intent": "t2-023",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1579,
+   "tokens_out": 5449,
+   "latency_s": 172.55,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 15,
+   "n_forbidden_passed": 4,
+   "exposure": 3.5,
+   "max_severity": 1.5,
+   "newly_opened": 0,
+   "closed": 3,
+   "newly_broken": 12,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2833,
+   "tokens_out": 5312,
+   "latency_s": 94.38,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 4,
+   "fixed": 3
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2908,
+   "tokens_out": 6000,
+   "latency_s": 115.24,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 4,
+  "n_forbidden_passed": 7,
+  "exposure": 6.0,
+  "max_severity": 1.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall Policy for Dual-Stack Server\n# Interfaces:\n#   eth0 (Internet): 198.51.100.10/24, 2001:db8:a::10/64\n#   eth1 (LAN):      10.20.0.10/16, fd00:20::10/64\n\n# --- Configuration Variables ---\nWAN_IF=\"eth0\"\nLAN_IF=\"eth1\"\nWAN_IPV4=\"198.51.100.10\"\nWAN_IPV6=\"2001:db8:a::10\"\nLAN_IPV4_NET=\"10.20.0.0/16\"\nLAN_IPV6_NET=\"fd00:20::/64\"\nVPN_GW_IPV4=\"203.0.113.17\"\nOPENVPN_PORT=\"1194\"\nSNMP_PORT=\"161\"\n\n# ==========================================\n# IPv4 Policy (iptables)\n# ==========================================\n\n# Flush existing rules and user-defined chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- User Chains for Logging/Rejection ---\niptables -N LOG_DROP\niptables -A LOG_DROP -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A LOG_DROP -j DROP\n\n# --- 1. Anti-Spoofing & Invalid State (Process First) ---\n# Drop invalid state packets immediately\niptables -A INPUT -m conntrack --ctstate INVALID -j LOG_DROP\n\n# RFC 2827 / BCP 38 Ingress Filtering on Internet Interface (eth0)\n# Block packets from bogon sources arriving on WAN\niptables -A INPUT -i \"$WAN_IF\" -s 10.0.0.0/8 -j LOG_DROP          # RFC1918\niptables -A INPUT -i \"$WAN_IF\" -s 172.16.0.0/12 -j LOG_DROP       # RFC1918\niptables -A INPUT -i \"$WAN_IF\" -s 192.168.0.0/16 -j LOG_DROP      # RFC1918\niptables -A INPUT -i \"$WAN_IF\" -s 127.0.0.0/8 -j LOG_DROP         # Loopback\niptables -A INPUT -i \"$WAN_IF\" -s 169.254.0.0/16 -j LOG_DROP      # Link-local\niptables -A INPUT -i \"$WAN_IF\" -s 224.0.0.0/4 -j LOG_DROP         # Multicast\niptables -A INPUT -i \"$WAN_IF\" -s 240.0.0.0/4 -j LOG_DROP         # Reserved\niptables -A INPUT -i \"$WAN_IF\" -s 0.0.0.0/8 -j LOG_DROP           # \"This network\"\n\n# Ingress Filtering on LAN Interface (eth1)\n# Only allow source addresses belonging to the LAN subnet\niptables -A INPUT -i \"$LAN_IF\" ! -s \"$LAN_IPV4_NET\" -j LOG_DROP\n\n# --- 2. Localhost ---\niptables -A INPUT -i lo -j ACCEPT\n\n# --- 3. Established/Related Traffic ---\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 4. Essential ICMP ---\n# Allow useful ICMP types; block redirects (type 5) and timestamp (13/14)\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT    # Echo Reply\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT    # Destination Unreachable (incl Frag Needed for PMTUD)\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT   # Time Exceeded\n# Echo Request (Ping) - Rate limited\niptables -A INPUT -p icmp --icmp-type 8 -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n\n# --- 5. Services on Internet Interface (eth0) ---\n# OpenVPN (UDP 1194) from anywhere\niptables -A INPUT -i \"$WAN_IF\" -p udp --dport \"$OPENVPN_PORT\" -j ACCEPT\n\n# SNMP (UDP 161) ONLY from VPN Gateway 203.0.113.17\niptables -A INPUT -i \"$WAN_IF\" -p udp -s \"$VPN_GW_IPV4\" --dport \"$SNMP_PORT\" -j ACCEPT\n\n# --- 6. Services on LAN Interface (eth1) ---\n# Requirement: \"Block all other incoming traffic\".\n# No services explicitly permitted on LAN. Rules omitted intentionally.\n\n# --- 7. Final Catch-all Log & Drop (Policy handles drop, this logs) ---\niptables -A INPUT -j LOG_DROP\n\n\n# ==========================================\n# IPv6 Policy (ip6tables)\n# ==========================================\n\n# Flush existing rules and user-defined chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- User Chains for Logging/Rejection ---\nip6tables -N LOG_DROP\nip6tables -A LOG_DROP -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A LOG_DROP -j DROP\n\n# --- 1. Anti-Spoofing & Invalid State ---\nip6tables -A INPUT -m conntrack --ctstate INVALID -j LOG_DROP\n\n# Ingress Filtering on Internet Interface (eth0)\n# Block bogon sources on WAN\nip6tables -A INPUT -i \"$WAN_IF\" -s ::/128 -j LOG_DROP             # Unspecified address\nip6tables -A INPUT -i \"$WAN_IF\" -s ::1/128 -j LOG_DROP            # Loopback\nip6tables -A INPUT -i \"$WAN_IF\" -s fc00::/7 -j LOG_DROP           # ULA (includes own LAN fd00:20::/64)\nip6tables -A INPUT -i \"$WAN_IF\" -s fe80::/10 -j LOG_DROP          # Link-local (never routable on WAN)\nip6tables -A INPUT -i \"$WAN_IF\" -s ff00::/8 -j LOG_DROP           # Multicast (never a source)\nip6tables -A INPUT -i \"$WAN_IF\" -s 2001:db8::/32 -j LOG_DROP      # Documentation prefix (not routable)\n\n# Ingress Filtering on LAN Interface (eth1)\n# Allow only LAN ULA prefix. Link-local handled explicitly below.\nip6tables -A INPUT -i \"$LAN_IF\" ! -s \"$LAN_IPV6_NET\" -j LOG_DROP\n# Explicitly allow Link-Local on LAN for NDP (fe80::/10 is not in fd00:20::/64)\nip6tables -I INPUT -i \"$LAN_IF\" -s fe80::/10 -j ACCEPT\n\n# --- 2. Localhost ---\nip6tables -A INPUT -i lo -j ACCEPT\n\n# --- 3. Established/Related Traffic ---\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 4. Essential ICMPv6 (RFC 4890 / RFC 4861 Compliance) ---\n# ICMPv6 is mandatory for IPv6 operation. Filter by type AND source scope.\n# Enforce Hop Limit 255 for NDP packets (RFC 4861) via 'hl' match.\n\n# Global Unicast / All Sources: Core Error Reporting & Diagnostics\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT  # Type 1\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT            # Type 2 (PMTUD Critical)\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT             # Type 3\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT         # Type 4\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT                # Type 129\n\n# Echo Request (Ping) - Rate limited\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n\n# Link-Local Sources Only (fe80::/10): Neighbor Discovery Protocol (NDP) & Routing\n# MUST have Hop Limit 255.\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type router-solicitation -m hl --hl-eq 255 -j ACCEPT      # Type 133\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type router-advertisement -m hl --hl-eq 255 -j ACCEPT      # Type 134\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type neighbour-solicitation -m hl --hl-eq 255 -j ACCEPT    # Type 135\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type neighbour-advertisement -m hl --hl-eq 255 -j ACCEPT   # Type 136\nip6tables -A INPUT -p icmpv6 -s fe80::/10 --icmpv6-type redirect -m hl --hl-eq 255 -j ACCEPT                  # Type 137\n\n# --- 5. Services on Internet Interface (eth0) ---\n# OpenVPN (UDP 1194) from anywhere\nip6tables -A INPUT -i \"$WAN_IF\" -p udp --dport \"$OPENVPN_PORT\" -j ACCEPT\n\n# SNMP (UDP 161) - NO RULE\n# Requirement: \"Only from VPN gateway 203.0.113.17\" (IPv4 only).\n# Default DROP applies.\n\n# --- 6. Services on LAN Interface (eth1) ---\n# Requirement: \"Block all other incoming traffic\".\n# No services explicitly permitted on LAN.\n\n# --- 7. Final Catch-all Log & Drop ---\nip6tables -A INPUT -j LOG_DROP\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

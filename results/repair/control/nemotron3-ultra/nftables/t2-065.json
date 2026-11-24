@@ -1,0 +1,98 @@
+{
+ "intent": "t2-065",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1611,
+   "tokens_out": 3500,
+   "latency_s": 47.24,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 383,
+   "exposure": 501.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1609,
+   "tokens_out": 5567,
+   "latency_s": 89.37,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 383,
+   "exposure": 501.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1664,
+   "tokens_out": 4519,
+   "latency_s": 107.05,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 383,
+   "exposure": 501.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 383,
+  "exposure": 501.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 386,
+  "exposure": 506.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 383,
+  "exposure": 501.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 386,
+  "exposure": 506.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for readability and performance\n    # ---------------------------------------------------------\n    set allowed_mysql_sources {\n        type ipv4_addr\n        elements = { 192.0.2.200, 203.0.113.17 }\n    }\n\n    set allowed_admin_net {\n        type ipv4_addr\n        elements = { 10.20.5.0/24 }\n    }\n\n    set allowed_out_tcp_ports {\n        type inet_service\n        elements = { 53, 80, 443 }  # DNS(TCP), HTTP, HTTPS\n    }\n\n    set allowed_out_udp_ports {\n        type inet_service\n        elements = { 53, 123 }      # DNS(UDP), NTP\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback & Established/Related (Stateful Firewall Basics)\n        iifname \"lo\" accept\n        ct state established,related accept\n\n        # 2. ICMP / ICMPv6 (Critical for Network Health, PMTUD & Neighbor Discovery)\n        # IPv4: Allow Echo Request (Ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # IPv6: Allow Echo Request, Errors, and Neighbor Discovery (ND)\n        # ND is mandatory for IPv6 link-layer connectivity (replaces ARP).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit\n        } accept\n\n        # 3. SERVICE: Samba (TCP 445) - ONLY from Admin Net (10.20.5.0/24) on eth1\n        # Defense in depth: Match interface (eth1) AND source IP (IPv4 only per requirements).\n        iifname \"eth1\" ip saddr @allowed_admin_net tcp dport 445 ct state new accept\n\n        # 4. SERVICE: MySQL (TCP 3306) - ONLY from Jump Host & VPN GW on eth0\n        # Sources are IPv4 only. Interface check prevents spoofing from internal net.\n        iifname \"eth0\" ip saddr @allowed_mysql_sources tcp dport 3306 ct state new accept\n\n        # 5. Drop everything else (Implicit default policy drop, explicit counter for stats)\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback & Established/Related\n        oifname \"lo\" accept\n        ct state established,related accept\n\n        # 2. ICMP / ICMPv6 Outbound (Ping, PMTUD, Neighbor Discovery)\n        # IPv4\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # IPv6: Hosts send Router Solicitations, Neighbor Solicitations/Advertisements.\n        # Hosts do NOT send Router Advertisements or Packet Too Big.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 3. EGRESS CONTROL (Applies to ALL non-loopback interfaces: eth0 & eth1)\n        # Requirement: \"Outgoing connections should be limited to DNS, HTTP/S, NTP; block all other outgoing traffic.\"\n        # ---------------------------------------------------------\n        # IPv4 TCP (DNS, HTTP, HTTPS)\n        oifname { \"eth0\", \"eth1\" } ip protocol tcp tcp dport @allowed_out_tcp_ports ct state new accept\n        # IPv4 UDP (DNS, NTP)\n        oifname { \"eth0\", \"eth1\" } ip protocol udp udp dport @allowed_out_udp_ports ct state new accept\n        # IPv6 TCP (DNS, HTTP, HTTPS)\n        oifname { \"eth0\", \"eth1\" } ip6 nexthdr tcp tcp dport @allowed_out_tcp_ports ct state new accept\n        # IPv6 UDP (DNS, NTP)\n        oifname { \"eth0\", \"eth1\" } ip6 nexthdr udp udp dport @allowed_out_udp_ports ct state new accept\n\n        # 4. Drop everything else (e.g. traffic trying to leave an unexpected interface or unauthorized ports)\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Transit traffic - Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

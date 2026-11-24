@@ -1,0 +1,89 @@
+{
+ "intent": "t2-078",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 946,
+   "tokens_out": 3373,
+   "latency_s": 119.67,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1045,
+   "tokens_out": 5911,
+   "latency_s": 130.67,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 324,
+   "exposure": 452.0,
+   "max_severity": 3.0,
+   "newly_opened": 323,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1501,
+   "tokens_out": 6000,
+   "latency_s": 105.59,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 324,
+  "exposure": 452.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 321,
+  "exposure": 441.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Address Sets for Clarity and Maintainability ---\n    set snmp_allowed {\n        type ipv4_addr\n        elements = { 192.0.2.0/25, 203.0.113.17 }\n    }\n\n    # IPv4 Martians (RFC 6890 / BCP 38) - Sources that should never appear on eth0\n    # Note: Documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) are explicitly allowed/used per requirements.\n    set ipv4_martians {\n        type ipv4_addr\n        elements = {\n            0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16,\n            172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4\n        }\n    }\n\n    # IPv6 Martians - Sources that should never appear on eth0\n    set ipv6_martians {\n        type ipv6_addr\n        elements = {\n            ::1/128, fc00::/7, fe80::/10, ff00::/8\n        }\n    }\n\n    # 1. INPUT CHAIN: Default policy DROP\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # --- Essential Infrastructure ---\n        iifname \"lo\" accept\n\n        # Drop invalid state packets immediately\n        ct state invalid drop\n\n        # Allow established/related connections (Stateful firewall)\n        ct state established,related accept\n\n        # --- ICMPv4 (Essential only) ---\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } limit rate 5/second accept\n\n        # --- ICMPv6 (Essential + NDP) ---\n        # ICMPv6 Errors: Mandatory for PMTUD and connectivity\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # ICMPv6 Echo Request (Ping): Rate limited\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # NDP (Neighbor Discovery Protocol): MANDATORY for IPv6 link-layer operation.\n        # Allow only Neighbor Solicitation/Advertisement (ARP equivalent).\n        # SECURITY:\n        # 1. Restrict strictly to link-local source addresses (fe80::/10).\n        # 2. EXCLUDE Router Advertisements (nd-router-advert) and Redirects (nd-redirect).\n        #    Accepting RAs on a statically configured server allows rogue gateway/prefix attacks.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } ip6 saddr fe80::/10 accept\n\n        # --- Ingress Anti-Spoofing / Martian Filtering (eth0) ---\n        # Must come AFTER NDP (which uses fe80::/10) but BEFORE service rules.\n        iifname \"eth0\" ip saddr @ipv4_martians drop\n        iifname \"eth0\" ip saddr 198.51.100.10 drop       # Block own IPv4 (prevent reflection/spoof)\n        iifname \"eth0\" ip6 saddr @ipv6_martians drop\n        iifname \"eth0\" ip6 saddr 2001:db8:a::10 drop     # Block own IPv6\n\n        # --- Explicit Service Allowances (Bound to eth0) ---\n        # HTTP on TCP 8080 (from anywhere)\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # WireGuard on UDP 51820 (from anywhere)\n        iifname \"eth0\" udp dport 51820 accept\n\n        # SNMP on UDP 161 (Restricted Sources: Partner IPv4 net + VPN Gateway IPv4)\n        # 'ip saddr' matches IPv4 only; implicitly denies IPv6 SNMP traffic as required.\n        iifname \"eth0\" udp dport 161 ip saddr @snmp_allowed accept\n\n        # Optional: Log dropped packets (rate limited) for debugging\n        # limit rate 5/minute log prefix \"nft-drop-in: \" flags all\n    }\n\n    # 2. FORWARD CHAIN: Default policy DROP (Server is not a router)\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # 3. OUTPUT CHAIN: Default policy ACCEPT (Unrestricted egress)\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

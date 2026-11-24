@@ -1,0 +1,53 @@
+{
+ "intent": "t2-035",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2445,
+   "tokens_out": 5087,
+   "latency_s": 71.35,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Flush existing rules and delete custom chains\niptables -F\niptables -X\n\n# Set default policies to ACCEPT temporarily (safety while building rules)\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- Variables ---\nIFACE=\"eth0\"\nIPV4_ADDR=\"198.51.100.10\"\nOFFICE_V4=\"203.0.113.0/28\"\nPARTNER_V4=\"192.0.2.0/25\"\n\n# --- Base Chains ---\n# Allow Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related traffic (Stateful firewall core)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow essential ICMP (Ping, PMTUD, etc.)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A OUTPUT -p icmp -j ACCEPT\n\n# --- INPUT Rules (Incoming Connections - NEW state) ---\n\n# 1. Minecraft (TCP 25565) - From Anywhere\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 25565 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. DNS (UDP/TCP 53) - From Anywhere\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 3. SSH (TCP 22) - Office ONLY\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -s \"$OFFICE_V4\" -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 4. SSH (TCP 22) - Partner ONLY\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -s \"$PARTNER_V4\" -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. Prometheus Node Exporter (TCP 9100) - Partner ONLY\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -s \"$PARTNER_V4\" -p tcp --dport 9100 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Redis (TCP 6379) - Office ONLY\niptables -A INPUT -i \"$IFACE\" -d \"$IPV4_ADDR\" -s \"$OFFICE_V4\" -p tcp --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- OUTPUT Rules (Outgoing Connections - NEW state) ---\n# Default Policy will be DROP. Only allow DNS and HTTPS.\n\n# DNS Outbound (UDP/TCP 53)\niptables -A OUTPUT -o \"$IFACE\" -s \"$IPV4_ADDR\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -o \"$IFACE\" -s \"$IPV4_ADDR\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS Outbound (TCP 443)\niptables -A OUTPUT -o \"$IFACE\" -s \"$IPV4_ADDR\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Set Restrictive Default Policies (APPLY LAST) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\necho \"IPv4 Rules Applied.\"\n\n#!/bin/bash\n# Flush existing rules and delete custom chains\nip6tables -F\nip6tables -X\n\n# Set default policies to ACCEPT temporarily\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- Variables ---\nIFACE=\"eth0\"\nIPV6_ADDR=\"2001:db8:a::10\"\n# NOTE: No IPv6 prefixes provided for Office/Partner.\n# Restricted ports (SSH, Prometheus, Redis) will NOT be open on IPv6.\n\n# --- Base Chains ---\n# Allow Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Allow Established/Related\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# CRITICAL: Allow ICMPv6 (Required for IPv6 operation: NDP, RA, PMTUD)\n# Allow all ICMPv6 types for simplicity and correctness, or restrict to:\n# 1 (Destination Unreachable), 2 (Packet Too Big), 3 (Time Exceeded), 4 (Parameter Problem)\n# 128 (Echo Request), 133-137 (Router Solicitation/Advertisement, Neighbor Solicitation/Advertisement, Redirect)\nip6tables -A INPUT  -p ipv6-icmp -j ACCEPT\nip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT\nip6tables -A FORWARD -p ipv6-icmp -j ACCEPT\n\n# --- INPUT Rules (Incoming - NEW state) ---\n\n# 1. Minecraft (TCP 25565) - From Anywhere (::/0)\nip6tables -A INPUT -i \"$IFACE\" -d \"$IPV6_ADDR\" -p tcp --dport 25565 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. DNS (UDP/TCP 53) - From Anywhere (::/0)\nip6tables -A INPUT -i \"$IFACE\" -d \"$IPV6_ADDR\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -i \"$IFACE\" -d \"$IPV6_ADDR\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 3. SSH (TCP 22) - BLOCKED on IPv6 (No source prefix provided)\n# 4. Prometheus (TCP 9100) - BLOCKED on IPv6 (No source prefix provided)\n# 5. Redis (TCP 6379) - BLOCKED on IPv6 (No source prefix provided)\n\n# --- OUTPUT Rules (Outgoing - NEW state) ---\n\n# DNS Outbound (UDP/TCP 53)\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$IPV6_ADDR\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$IPV6_ADDR\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS Outbound (TCP 443)\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$IPV6_ADDR\" -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Set Restrictive Default Policies (APPLY LAST) ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\necho \"IPv6 Rules Applied.\"\n\n# IPv4\n# [dropped] iptables -nvL --line-numbers\n# [dropped] iptables -S\n\n# IPv6\n# [dropped] ip6tables -nvL --line-numbers\n# [dropped] ip6tables -S\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

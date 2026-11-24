@@ -1,0 +1,98 @@
+{
+ "intent": "t2-043",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 994,
+   "tokens_out": 3432,
+   "latency_s": 53.11,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 5,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1114,
+   "tokens_out": 4395,
+   "latency_s": 54.6,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 371,
+   "exposure": 503.5,
+   "max_severity": 3.0,
+   "newly_opened": 367,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 5
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2232,
+   "tokens_out": 5642,
+   "latency_s": 73.28,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 371,
+   "exposure": 503.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 371,
+  "exposure": 503.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 374,
+  "exposure": 484.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables configuration for dual-stack host\n# Save as /etc/nftables.conf\n# Apply with: nft -f /etc/nftables.conf\n# ---------------------------------------------------------\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # SETS (for readability and performance)\n    # ---------------------------------------------------------\n    set bogon_networks_v4 {\n        type ipv4_addr\n        flags interval\n        elements = {\n            0.0.0.0/8,          # \"This network\" (RFC 1122)\n            10.0.0.0/8,         # RFC1918 Private\n            100.64.0.0/10,      # CGNAT (RFC6598)\n            127.0.0.0/8,        # Loopback\n            169.254.0.0/16,     # Link-local (RFC3927)\n            172.16.0.0/12,      # RFC1918 Private\n            192.0.0.0/24,       # IETF Protocol Assignments\n            192.0.2.0/24,       # TEST-NET-1 (RFC5737)\n            192.88.99.0/24,     # 6to4 Relay Anycast (RFC3068)\n            192.168.0.0/16,     # RFC1918 Private\n            198.18.0.0/15,      # Benchmarking (RFC2544)\n            198.51.100.0/24,    # TEST-NET-2 (RFC5737) - Documentation, not routable\n            203.0.113.0/24,     # TEST-NET-3 (RFC5737)\n            224.0.0.0/4,        # Multicast\n            240.0.0.0/4,        # Reserved / Class E\n            255.255.255.255/32  # Broadcast\n        }\n    }\n\n    set bogon_networks_v6 {\n        type ipv6_addr\n        flags interval\n        elements = {\n            ::/128,             # Unspecified\n            ::1/128,            # Loopback\n            ::ffff:0:0/96,      # IPv4-mapped\n            64:ff9b::/96,       # IPv4/IPv6 Translation (RFC6052)\n            100::/64,           # Discard Prefix (RFC6666)\n            2001::/32,          # Teredo (Tunneling)\n            2001:10::/28,       # ORCHID (RFC4843)\n            2001:20::/28,       # ORCHIDv2 (RFC7343)\n            2001:db8::/32,      # Documentation (RFC3849) - Not routable\n            2002::/16,          # 6to4 (RFC3056)\n            fc00::/7,           # ULA (RFC4193) - Internal only\n            fe80::/10,          # Link-local\n            ff00::/8            # Multicast\n        }\n    }\n\n    set pg_sources_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early (martians, bad checksums, invalid headers)\n        ct state invalid drop\n\n        # 3. Established/Related traffic (Stateful firewall core)\n        ct state established,related accept\n\n        # 4. Anti-Spoofing / Bogon Filtering (Ingress Filtering)\n        #    Drop packets from Internet (eth0) claiming to be from private/reserved ranges.\n        iifname \"eth0\" ip saddr @bogon_networks_v4 drop\n        iifname \"eth0\" ip6 saddr @bogon_networks_v6 drop\n        #    Drop packets from Internal (eth1) claiming to be public internet addresses.\n        #    Allow RFC1918, ULA, Link-local on eth1. Drop the rest.\n        iifname \"eth1\" ip saddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop\n        iifname \"eth1\" ip6 saddr != { fc00::/7, fe80::/10, ::1/128 } drop\n\n        # 5. ICMPv4 (Essential: Ping, PMTUD, Unreachables)\n        #    Rate limited to prevent flooding / Smurf amplification.\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } limit rate 5/second burst 10 packets accept\n\n        # 6. ICMPv6 (Essential: NDP, PMTUD, MLD, Ping)\n        #    NDP (Router/Neighbor Solicit/Advert) and MLD are MANDATORY for IPv6 link-layer operation.\n        #    They MUST NOT be rate-limited globally, or connectivity breaks under load (neighbor cache exhaustion).\n        #    Packet Too Big is critical for PMTUD (IPv6 routers do not fragment).\n        #    Rate limit only diagnostic/error types.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } limit rate 5/second burst 10 packets accept\n\n        # 7. WireGuard (UDP 51820) - Allow from ANYWHERE (Requirement: \"from anywhere\")\n        #    No interface restriction (iifname) applied, allowing access via eth0, eth1, or future VPN interfaces.\n        udp dport 51820 accept\n\n        # 8. PostgreSQL (TCP 5432) - Allow ONLY from Build Machines (10.20.12.0/22) on Internal interface (eth1)\n        #    Requirement specifies IPv4 subnet 10.20.12.0/22.\n        #    Binding to eth1 ensures it is not exposed on the Internet interface (eth0).\n        #    'ip saddr' matches IPv4 only; IPv6 connections to port 5432 are implicitly blocked (policy drop).\n        iifname \"eth1\" tcp dport 5432 ip saddr @pg_sources_v4 accept\n\n        # 9. Logging for dropped packets (Optional: uncomment to enable)\n        # log prefix \"nftables INPUT DROP: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Host is not a router. Drop all forwarded traffic.\n        # If enabling routing (containers/VPN), add explicit accept rules here.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Allow all outgoing connections.\n        # Return traffic permitted by 'ct state established,related' in input chain.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

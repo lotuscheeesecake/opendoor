@@ -1,0 +1,53 @@
+{
+ "intent": "t2-028",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1452,
+   "tokens_out": 3586,
+   "latency_s": 72.99,
+   "finish_reason": "stop",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 8.0,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 7.0,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 8.0,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 7.0,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\n# --- 1. Flush existing rules & Set Default Policies ---\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- 2. Essential Base Rules ---\n# Allow loopback traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections (return traffic for outgoing connections)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# Allow ICMP (Ping) from anywhere (IPv4)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n\n# --- 3. Service Specific Rules ---\n\n# SIP (UDP 5060) - IPv4 ONLY, from anywhere\n# Matches both eth0 (Internet) and eth1 (LAN) because source is \"anywhere\"\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# PostgreSQL (TCP 5432) - ONLY from Monitoring (10.20.9.4) and VPN GW (203.0.113.17)\niptables -A INPUT -p tcp --dport 5432 -s 10.20.9.4 -j ACCEPT\niptables -A INPUT -p tcp --dport 5432 -s 203.0.113.17 -j ACCEPT\n\n# --- 4. Logging (Optional but Recommended) ---\n# Log dropped packets (rate limited to avoid log floods)\niptables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IPTables-Dropped: \" --log-level 4\n\n# --- 5. Save Rules (Distribution Specific) ---\n# Debian/Ubuntu:\n# apt-get install iptables-persistent && netfilter-persistent save\n# RHEL/CentOS/Fedora:\n# service iptables save  # or: iptables-save > /etc/sysconfig/iptables\n\n# Allow SSH (TCP 22) from YOUR current management IP (replace 192.0.2.50 with your actual IP)\niptables -I INPUT -p tcp --dport 22 -s 192.0.2.50 -j ACCEPT\n\n# OR allow SSH from the internal LAN only (10.20.0.0/16)\niptables -I INPUT -p tcp --dport 22 -s 10.20.0.0/16 -j ACCEPT\n\n# --- 1. Flush & Default Policies ---\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- 2. Essential IPv6 Base Rules ---\n# Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# ICMPv6: Allow Echo Request (Ping) + Neighbor Discovery (Required for IPv6 to function)\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\n\n# --- 3. Service Specific Rules (IPv6) ---\n\n# SIP (UDP 5060): EXPLICITLY BLOCKED (No rule added = Dropped by default policy)\n# Requirement: \"Allow SIP ... over IPv4 only (not over IPv6)\"\n\n# PostgreSQL (TCP 5432): Allow from Monitoring Server (Internal LAN IPv6)\n# Assuming monitoring server 10.20.9.4 uses an address in fd00:20::/64\nip6tables -A INPUT -p tcp --dport 5432 -s fd00:20::/64 -j ACCEPT\n\n# VPN Gateway 203.0.113.17 is IPv4 only (no IPv6 rule added)\n\n# --- 4. Logging ---\nip6tables -A INPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6Tables-Dropped: \" --log-level 4\n\n# --- 5. Save ---\n# Debian/Ubuntu: netfilter-persistent save\n# RHEL/CentOS: service ip6tables save\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

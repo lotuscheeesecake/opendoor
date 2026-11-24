@@ -1,0 +1,71 @@
+{
+ "intent": "t2-009",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1043,
+   "tokens_out": 3355,
+   "latency_s": 49.17,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1090,
+   "tokens_out": 6000,
+   "latency_s": 83.46,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default Deny\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        ct state established,related accept\n        iifname \"lo\" accept\n\n        # IPv4 ICMP (Ping, Dest Unreach, Time Exceeded, Param Problem)\n        icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # IPv6 ICMPv6 (Essential for ND, PMTU, etc.)\n        icmpv6 type { \n            echo-request, \n            nd-neighbor-solicit, \n            nd-router-advert, \n            nd-neighbor-advert, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # ---------------------------------------------------------\n        # 2. Services: Allow from Anywhere (IPv4 + IPv6)\n        # ---------------------------------------------------------\n        # SIP (UDP 5060)\n        udp dport 5060 accept\n\n        # Minecraft (TCP 25565)\n        tcp dport 25565 accept\n\n        # ---------------------------------------------------------\n        # 3. Services: Restricted to Specific Sources + Interface\n        # ---------------------------------------------------------\n        # MySQL (TCP 3306) - Build Machines 10.20.12.0/22 (Internal LAN only)\n        iifname \"eth1\" ip saddr 10.20.12.0/22 tcp dport 3306 accept\n\n        # SNMP (UDP 161) - Office LAN 10.20.0.0/16 (IPv4) + fd00:20::/64 (IPv6) on eth1\n        iifname \"eth1\" ip saddr 10.20.0.0/16 udp dport 161 accept\n        iifname \"eth1\" ip6 saddr fd00:20::/64 udp dport 161 accept\n\n        # Elasticsearch (TCP 9200) - Partner 192.0.2.0/25 (Internet-facing only)\n        iifname \"eth0\" ip saddr 192.0.2.0/25 tcp dport 9200 accept\n\n        # ---------------------------------------------------------\n        # 4. Logging (Optional: Uncomment to log dropped packets)\n        # ---------------------------------------------------------\n        # log prefix \"nft-drop-in: \" limit rate 5/minute\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default Allow\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default Deny (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-026",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 791,
+   "tokens_out": 2524,
+   "latency_s": 25.69,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1260,
+   "tokens_out": 3115,
+   "latency_s": 49.61,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1373,
+   "tokens_out": 3799,
+   "latency_s": 42.04,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# /etc/nftables.conf\n# Firewall for server with public interface eth0\n# IPv4: 198.51.100.10/24 (GW 198.51.100.1)\n# IPv6: 2001:db8:a::10/64 (GW 2001:db8:a::1)\n#\n# Policy:\n#  - Allow IMAPS (TCP 993) from anywhere on eth0\n#  - Allow HTTP (TCP 80) from anywhere on eth0\n#  - Block all other incoming traffic\n#  - Allow all outgoing traffic\n#\n# Security Hardening:\n#  - Drops 'related' state (avoids conntrack helper attack surface)\n#  - Drops 'invalid' state early\n#  - Drops ICMPv6 Redirect (Type 137) to prevent MITM on local link\n#  - Explicit counters on drop policy for monitoring\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Invalid State: Drop immediately (prevents conntrack exhaustion/confusion)\n        ct state invalid drop\n\n        # 2. Established Traffic: Allow replies to outbound connections\n        #    NOTE: 'related' is intentionally omitted. It requires kernel helpers (ftp, sip, etc.)\n        #    which increase attack surface and are not needed for IMAPS/HTTP.\n        ct state established accept\n\n        # 3. Loopback: Essential for local services\n        iifname \"lo\" accept\n\n        # 4. ICMPv4: Critical types for PMTUD/Errors unconditionally; Echo Request rate-limited\n        #    Destination Unreachable (3), Time Exceeded (11), Parameter Problem (12)\n        iifname \"eth0\" ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        iifname \"eth0\" ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6: Critical for IPv6 operation (NDP, PMTUD) unconditionally; Echo Request rate-limited\n        #    Packet Too Big (2) -> PMTUD (MANDATORY for IPv6)\n        #    Parameter Problem (4), Time Exceeded (3) -> Errors\n        #    NDP: Router Solicit (133), Router Advert (134), Neighbor Solicit (135), Neighbor Advert (136)\n        #    SECURITY: 'nd-redirect' (137) is BLOCKED. Accepting redirects allows on-link MITM attacks.\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type {\n            packet-too-big,\n            parameter-problem,\n            time-exceeded,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n        iifname \"eth0\" ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 6. REQUIREMENT: Allow IMAPS (TCP 993) & HTTP (TCP 80) from anywhere on eth0\n        #    Explicit 'ct state new' clarifies intent (handled by rule 2 otherwise).\n        iifname \"eth0\" tcp dport { 80, 993 } ct state new accept\n\n        # 7. MANAGEMENT ACCESS (SAFETY NET):\n        #    WARNING: This policy blocks SSH (TCP 22) by default to satisfy \"Block all other incoming traffic\".\n        #    If you require remote administration, UNCOMMENT ONE of the following lines and restrict the source IP (saddr).\n        #    Failure to do so before applying may lock you out.\n        # iifname \"eth0\" tcp dport 22 ip saddr 203.0.113.0/24 accept   # Example: SSH from specific IPv4 management subnet\n        # iifname \"eth0\" tcp dport 22 ip6 saddr 2001:db8:mgmt::/64 accept # Example: SSH from specific IPv6 management subnet\n\n        # 8. Logging: Log dropped packets (rate limited to prevent log floods/DoS)\n        #    Logs via kernel (dmesg/journald). 'flags all' logs packet headers.\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" flags all level info\n\n        # 9. Explicit Drop with Counter: Allows 'nft list ruleset' to show hit counts for dropped traffic.\n        #    Policy 'drop' handles the action silently; this rule provides visibility.\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic routed THROUGH the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # No forwarding expected on a standard server.\n        # If enabling Docker/VPN/Container networking, add specific rules here\n        # (e.g., 'iifname \"docker0\" oifname \"eth0\" accept').\n        ct state invalid drop\n        ct state established,related accept\n        counter drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Traffic FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # REQUIREMENT: The server may make any outgoing connections.\n        # Default policy 'accept' allows all outbound traffic.\n        # Replies are handled by 'ct state established' in INPUT chain.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

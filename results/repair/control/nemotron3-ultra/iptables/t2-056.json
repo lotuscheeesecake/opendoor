@@ -1,0 +1,89 @@
+{
+ "intent": "t2-056",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1920,
+   "tokens_out": 5381,
+   "latency_s": 90.68,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 1,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 1,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2811,
+   "tokens_out": 5801,
+   "latency_s": 88.31,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 1,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3676,
+   "tokens_out": 6000,
+   "latency_s": 89.3,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration for dual-stack server (IPv4/IPv6)\n# Interfaces:\n#   eth0: Internet (198.51.100.10/24, 2001:db8:a::10/64, GW 198.51.100.1 / 2001:db8:a::1)\n#   eth1: Office LAN (10.20.0.10/16, fd00:20::10/64)\n#\n# Policy:\n#   - Default DROP for INPUT, FORWARD, OUTPUT.\n#   - Allow SIP (UDP/5060) from anywhere (IPv4 & IPv6). **WARNING: High risk exposure.**\n#   - Allow RDP (TCP/3389) ONLY from jump host 192.0.2.200 (IPv4 only, via eth0).\n#   - Allow Redis (TCP/6379) from jump host 192.0.2.200 (IPv4, eth0) AND build machines 10.20.12.0/22 (IPv4, eth1).\n#   - Allow OUTGOING (NEW) only for DNS (UDP/53) and HTTPS (TCP/443) on ANY interface.\n#   - Block all other traffic (including Ping/ICMP Echo Request).\n#   - Explicitly allow essential ICMP/v6 control messages (PMTUD, NDP, Errors).\n\nset -e\n\n### Kernel Runtime Tuning (Recommended) ###\n# Enable reverse path filtering (anti-spoofing) on all interfaces\nsysctl -w net.ipv4.conf.all.rp_filter=1 >/dev/null\nsysctl -w net.ipv4.conf.eth0.rp_filter=1 >/dev/null\nsysctl -w net.ipv4.conf.eth1.rp_filter=1 >/dev/null\n# Disable IPv6 router advertisements acceptance on eth0 (static config assumed)\nsysctl -w net.ipv6.conf.eth0.accept_ra=0 >/dev/null\n# Do not forward packets (not a router)\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsysctl -w net.ipv6.conf.all.forwarding=0 >/dev/null\n\n### IPv4 (iptables) ###\necho \"Configuring IPv4 rules (iptables)...\"\n\n# 1. Flush & Default Policies\niptables -F\niptables -X\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 2. Essential Base Chains\n# Loopback\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related Traffic (Return traffic for allowed OUTGOING, and replies for allowed INCOMING)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n# Drop INVALID state packets early (e.g. stray packets not matching connections)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\niptables -A OUTPUT -m conntrack --ctstate INVALID -j DROP\niptables -A FORWARD -m conntrack --ctstate INVALID -j DROP\n\n# 3. ICMPv4 (Essential control messages ONLY)\n# Allow Destination Unreachable (Type 3) - critical for PMTUD/TCP\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\n# Allow Time Exceeded (Type 11) - critical for traceroute/PMTUD\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n# Allow Parameter Problem (Type 12)\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n# NOTE: Echo Request (Ping, Type 8) is BLOCKED by default policy to satisfy \"Block all other incoming\".\n\n# 4. INPUT Rules (Incoming Services) -- Explicitly match NEW state\n\n# SIP (UDP 5060) - From ANYWHERE (Internet eth0 or LAN eth1), IPv4\n# WARNING: Exposing SIP to the entire Internet invites toll fraud, amplification, and scanning.\niptables -A INPUT -p udp --dport 5060 -m conntrack --ctstate NEW -j ACCEPT\n\n# RDP (TCP 3389) - ONLY from Jump Host 192.0.2.200 via Internet interface eth0\niptables -A INPUT -i eth0 -s 192.0.2.200 -p tcp --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# Redis (TCP 6379) - From Jump Host 192.0.2.200 via eth0\niptables -A INPUT -i eth0 -s 192.0.2.200 -p tcp --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# Redis (TCP 6379) - From Build Machines 10.20.12.0/22 via Internal interface eth1\niptables -A INPUT -i eth1 -s 10.20.12.0/22 -p tcp --dport 6379 -m conntrack --ctstate NEW -j ACCEPT\n\n# 5. OUTPUT Rules (Outgoing Client Connections)\n# Policy: Only NEW connections for DNS (UDP 53) and HTTPS (TCP 443) permitted.\n# Interface NOT restricted to eth0, allowing use of LAN resolvers/mirrors on eth1 if needed.\n# Established/Related already allowed globally above.\n\n# DNS (UDP 53)\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Logging (Rate limited) - Log drops before default policy hits\niptables -A INPUT  -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 4\niptables -A FORWARD -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-FWD-DROP: \" --log-level 4\n\n\n### IPv6 (ip6tables) ###\necho \"Configuring IPv6 rules (ip6tables)...\"\n\n# 1. Flush & Default Policies\nip6tables -F\nip6tables -X\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 2. Essential Base Chains\n# Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# Established/Related Traffic\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n# Drop INVALID state\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A OUTPUT -m conntrack --ctstate INVALID -j DROP\nip6tables -A FORWARD -m conntrack --ctstate INVALID -j DROP\n\n# 3. ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, Router Discovery)\n# Allow only required types. Block Echo Request (Ping) per \"Block all other incoming\".\n# Types:\n# 1=Destination Unreachable, 2=Packet Too Big (PMTUD), 3=Time Exceeded, 4=Parameter Problem\n# 133=Router Solicitation, 134=Router Advertisement, 135=Neighbor Solicitation, 136=Neighbor Advertisement\n# 141=Inverse Neighbor Discovery Solicitation, 142=Inverse Neighbor Discovery Advertisement (RFC 3122, rare but safe)\n# 148=Multicast Listener Report v2 (MLDv2), 130/131/132/143 (MLD) - Allow MLD for multicast membership if needed.\n# Minimal safe set for host operation:\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n# MLD (Multicast Listener Discovery) - Required for IPv6 multicast (e.g. mDNS, routing protocols)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT  # MLDv1 Query\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT  # MLDv1 Report\nip6tables -A INPUT -p icmpv6 --icmpv6-type 132 -j ACCEPT  # MLDv1 Done\nip6tables -A INPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT  # MLDv2 Report\n\n# Allow ICMPv6 Output for local operations (RS, NS, MLD Reports)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT  # MLDv1 Report\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type 143 -j ACCEPT  # MLDv2 Report\n# NOTE: Echo Request (Ping, Type 128) is BLOCKED on INPUT/OUTPUT by default policy.\n\n# 4. INPUT Rules (Incoming Services) -- Explicitly match NEW state\n\n# SIP (UDP 5060) - From ANYWHERE (::/0), IPv6\n# WARNING: Exposing SIP to the entire Internet invites toll fraud, amplification, and scanning.\nip6tables -A INPUT -p udp --dport 5060 -m conntrack --ctstate NEW -j ACCEPT\n\n# RDP (TCP 3389) - NO IPv6 source defined for jump host (192.0.2.200 is IPv4).\n# Port remains BLOCKED on IPv6 (Default Policy DROP).\n\n# Redis (TCP 6379) - NO IPv6 sources defined for jump host or build machines (10.20.12.0/22 is IPv4).\n# Port remains BLOCKED on IPv6 (Default Policy DROP).\n\n# 5. OUTPUT Rules (Outgoing Client Connections)\n# Policy: Only NEW connections for DNS (UDP 53) and HTTPS (TCP 443) permitted.\n# Interface NOT restricted.\n\n# DNS (UDP 53)\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443)\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Logging (Rate limited)\nip6tables -A INPUT  -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 4\nip6tables -A FORWARD -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-FWD-DROP: \" --log-level 4\n\n\n### Persistence ###\necho \"Rules applied to running kernel. Saving to /etc/iptables/ ...\"\n\n# Ensure directory exists (Debian/Ubuntu standard path, adjust for RHEL/CentOS /etc/sysconfig/)\nmkdir -p /etc/iptables\n\n# Save rules\n# Uncomment the following lines to persist rules after verification:\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n\necho \"Done. Rules saved to memory only.\"\necho \"Verify with: iptables -nvL --line-numbers && ip6tables -nvL --line-numbers\"\necho \"Ensure your init system (netfilter-persistent, iptables-services, or systemd unit) loads /etc/iptables/rules.v4 and .v6 on boot.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

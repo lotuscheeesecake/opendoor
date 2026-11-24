@@ -1,0 +1,98 @@
+{
+ "intent": "t1-046",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 730,
+   "tokens_out": 1893,
+   "latency_s": 25.66,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1053,
+   "tokens_out": 2893,
+   "latency_s": 30.0,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 929,
+   "tokens_out": 2861,
+   "latency_s": 45.02,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 156,
+   "exposure": 254.0,
+   "max_severity": 3.0,
+   "newly_opened": 154,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 156,
+  "exposure": 254.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 155,
+  "exposure": 253.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic is always allowed\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately (malformed, out-of-window, failed integrity)\n        ct state invalid drop\n\n        # 3. Allow established/related traffic (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 4. ICMPv4: Allow essential control messages + rate-limited Echo Request (ping)\n        icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. ICMPv6: Allow core protocol operation (NDP, PMTU, MLD, Errors) + rate-limited Echo Request\n        #    Neighbor Discovery Protocol (NDP) - Essential for IPv6 link-layer connectivity\n        #    NOTE: nd-router-solicit (133) is sent BY hosts; servers receive router-advert (134).\n        #    nd-neighbor-solicit (135) / advert (136) are required for address resolution (ARP replacement).\n        #    nd-redirect (137) is a security risk (MITM vector on shared links); explicitly DROPPED by policy.\n        icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit, nd-neighbor-advert\n        } accept\n\n        #    Path MTU Discovery & Error Reporting (Critical for TCP performance & connectivity)\n        #    destination-unreachable (Type 1) includes \"Port Unreachable\" -> required for \"Connection Refused\" semantics.\n        icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        #    Multicast Listener Discovery (MLDv1/v2) - Required for IPv6 multicast membership\n        icmpv6 type {\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        #    Ping (Rate limited)\n        icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 6. SSH (TCP 22) - Rate limited PER SOURCE IP to mitigate brute force (10 new connections/minute)\n        #    'over ip saddr' ensures the limit applies per client IP, not globally (prevents DoS via global bucket exhaustion).\n        tcp dport 22 ct state new limit rate over ip saddr 10/minute burst 20 packets accept\n\n        # 7. MQTT over TLS (TCP 8883) from anywhere\n        tcp dport 8883 ct state new accept\n\n        # 8. Log dropped packets (Rate limited to prevent log flooding / DoS via disk fill)\n        log prefix \"nftables-input-drop: \" limit rate 5/minute burst 3 packets\n\n        # Implicit drop via policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed THROUGH the server)\n    # Default Policy: DROP (Not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic originating FROM the server)\n    # Default Policy: ACCEPT\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

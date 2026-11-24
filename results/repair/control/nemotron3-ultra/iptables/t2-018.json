@@ -1,0 +1,89 @@
+{
+ "intent": "t2-018",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2066,
+   "tokens_out": 3658,
+   "latency_s": 76.86,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 14
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2339,
+   "tokens_out": 3910,
+   "latency_s": 79.47,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2406,
+   "tokens_out": 6000,
+   "latency_s": 138.35,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 13,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# IPv4 Firewall Policy (iptables)\n# ============================================================\n\n# Safety: Set default policies to ACCEPT first to avoid lockout if script fails mid-way\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# Flush existing rules and user chains\niptables -F\niptables -X\n\n# --- User-defined Chains ---\n# Logging chain for dropped packets (rate limited)\niptables -N LOGGING\n\n# --- Essential Traffic ---\n# 1. Loopback (Must be first)\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related connections (High traffic, performance critical)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMP (Essential network functionality)\n# 0: Echo Reply, 3: Destination Unreachable (incl. Frag Needed for PMTUD), 11: Time Exceeded, 8: Echo Request\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 3 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 11 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT\n\n# --- Service Rules (eth0 - Internet Facing) ---\n\n# 1. Prometheus Node Exporter (TCP 9100) from Office Public Range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 9100 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. RDP (TCP 3389) from Partner Network 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.0/25 --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Service Rules (eth1 - Internal LAN) ---\n\n# 3. RDP (TCP 3389) from Backup Server 10.20.7.21\niptables -A INPUT -i eth1 -p tcp -s 10.20.7.21 --dport 3389 -m conntrack --ctstate NEW -j ACCEPT\n\n# NOTE: No other services (SSH, etc.) are permitted. \"Block all other incoming traffic\" is enforced by DEFAULT POLICY.\n\n# --- Logging & Default Deny ---\n# Log dropped packets (rate limited) then return to INPUT for final REJECT/DROP\niptables -A INPUT -j LOGGING\niptables -A LOGGING -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -A LOGGING -j RETURN\n\n# Explicit REJECT for faster client feedback (TCP RST / ICMP Unreachable) vs silent DROP\n# These are reached only if no rule above matched (Policy DROP would trigger otherwise)\niptables -A INPUT -p tcp -j REJECT --reject-with tcp-reset\niptables -A INPUT -j REJECT --reject-with icmp-port-unreachable\n\n# --- Final Policies ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Save rules (uncomment and adjust path for your distro)\n# mkdir -p /etc/iptables\n# iptables-save > /etc/iptables/rules.v4\n\n\n# ============================================================\n# IPv6 Firewall Policy (ip6tables)\n# ============================================================\n\n# Safety: Set default policies to ACCEPT first\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# Flush existing rules and user chains\nip6tables -F\nip6tables -X\n\n# --- User-defined Chains ---\nip6tables -N LOGGING\n\n# --- Essential Traffic ---\n# 1. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 (MANDATORY for IPv6 operation)\n# Error messages (1,2,3,4), Echo (128,129), MLD (130,131), NDP (133-136)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT    # Destination Unreachable\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT    # Packet Too Big (PMTUD)\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT    # Time Exceeded\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT    # Parameter Problem\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT  # Echo Request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT  # Echo Reply\nip6tables -A INPUT -p icmpv6 --icmpv6-type 130 -j ACCEPT  # MLDv2 Listener Query\nip6tables -A INPUT -p icmpv6 --icmpv6-type 131 -j ACCEPT  # MLDv2 Listener Report\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -j ACCEPT  # Router Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -j ACCEPT  # Router Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -j ACCEPT  # Neighbor Solicitation\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -j ACCEPT  # Neighbor Advertisement\n\n# 4. Link-Local Traffic (fe80::/10)\n# RESTRICTED TO ICMPv6 ONLY. Allowing all protocols from fe80::/10 exposes services\n# bound to link-local addresses (e.g. SSH, RDP) to the local segment unintentionally.\nip6tables -A INPUT -s fe80::/10 -p icmpv6 -j ACCEPT\n\n# --- Service Rules ---\n# REQUIREMENT: No IPv6 source ranges were provided for Prometheus (9100) or RDP (3389).\n# Policy: Default Deny. IPv6 access to these ports remains BLOCKED.\n# If IPv6 access is required, add explicit rules here with specific /64 source prefixes\n# and interface matching (-i eth0 or -i eth1).\n\n# --- Logging & Default Deny ---\nip6tables -A INPUT -j LOGGING\nip6tables -A LOGGING -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A LOGGING -j RETURN\n\nip6tables -A INPUT -p tcp -j REJECT --reject-with tcp-reset\nip6tables -A INPUT -j REJECT --reject-with icmp6-port-unreachable\n\n# --- Final Policies ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Save rules\n# ip6tables-save > /etc/iptables/rules.v6\n\n\n# ============================================================\n# Verification Commands (Run manually after script)\n# ============================================================\n# Check IPv4 rules with line numbers, interfaces, and packet/byte counters\n# [dropped] iptables -L -v -n --line-numbers\n\n# Check IPv6 rules\n# [dropped] ip6tables -L -v -n --line-numbers\n\n# Test connectivity FROM ALLOWED SOURCES:\n# nc -zv <server_ipv4> 9100   (Prometheus - Office Public IP)\n# nc -zv <server_ipv4> 3389   (RDP - Partner IP or Backup Server IP)\n# nc -zv <server_ipv6> 9100   (Should FAIL / Timeout - No IPv6 rule defined)\n# nc -zv <server_ipv6> 3389   (Should FAIL / Timeout - No IPv6 rule defined)\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

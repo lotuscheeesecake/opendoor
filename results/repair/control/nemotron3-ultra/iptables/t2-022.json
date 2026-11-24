@@ -1,0 +1,98 @@
+{
+ "intent": "t2-022",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1371,
+   "tokens_out": 4777,
+   "latency_s": 97.91,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2837,
+   "tokens_out": 5548,
+   "latency_s": 98.86,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 343,
+   "exposure": 439.5,
+   "max_severity": 3.0,
+   "newly_opened": 341,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2785,
+   "tokens_out": 5097,
+   "latency_s": 91.57,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 343,
+   "exposure": 439.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 343,
+  "exposure": 439.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 338,
+  "exposure": 443.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall configuration for Linux server (eth0)\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n#\n# Policy:\n# - INPUT:  Allow HTTPS (443) from anywhere; Prometheus (9100) from VPN gateway only.\n# - OUTPUT: Allow DNS (UDP/TCP 53) and HTTPS (TCP 443) only.\n# - Default DROP for INPUT, FORWARD, OUTPUT.\n# - IPv4/IPv6 parity.\n# - Atomic application via iptables-restore / ip6tables-restore.\n# - Stateful inspection (conntrack) for ESTABLISHED/RELATED traffic.\n#\n\nset -euo pipefail\n\n# --- Configuration ---\nIFACE=\"eth0\"\nVPN_IPV4=\"203.0.113.17\"\n# Set VPN_IPV6 if your VPN gateway has an IPv6 address (e.g., \"2001:db8:vpn::17\")\n# Leave empty or unset if VPN is IPv4 only.\nVPN_IPV6=\"\"\n\nRULES_DIR=\"/etc/iptables\"\nmkdir -p \"$RULES_DIR\"\n\n### --- IPv4 Ruleset --- ###\n# We use a heredoc with variable expansion for atomic restore.\n# Note: 'EOF' (unquoted) allows $VAR expansion. 'EOF_IPTABLES' (quoted) does not.\niptables-restore -n <<EOF\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n\n# --- Custom Chains ---\n:LOG_DROP - [0:0]\n-A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPT_DROP: \" --log-level 4\n-A LOG_DROP -j DROP\n\n# --- INPUT Chain ---\n# Loopback\n-A INPUT -i lo -j ACCEPT\n\n# Connection Tracking (Stateful)\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv4 (Essential: PMTUD, Errors; Rate-limited Ping)\n-A INPUT -p icmp --icmp-type 3 -j ACCEPT     # Destination Unreachable\n-A INPUT -p icmp --icmp-type 11 -j ACCEPT    # Time Exceeded\n-A INPUT -p icmp --icmp-type 12 -j ACCEPT    # Parameter Problem\n-A INPUT -p icmp --icmp-type 8 -m limit --limit 1/s --limit-burst 5 -j ACCEPT # Echo Request (Ping)\n-A INPUT -p icmp --icmp-type 0 -j ACCEPT     # Echo Reply\n\n# Services (New Connections Only)\n-A INPUT -i ${IFACE} -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n-A INPUT -i ${IFACE} -p tcp --dport 9100 -s ${VPN_IPV4} -m conntrack --ctstate NEW -j ACCEPT\n\n# Default Log & Drop\n-A INPUT -j LOG_DROP\n\n# --- FORWARD Chain ---\n-A FORWARD -j LOG_DROP\n\n# --- OUTPUT Chain ---\n# Loopback\n-A OUTPUT -o lo -j ACCEPT\n\n# Connection Tracking (Stateful)\n-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A OUTPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv4 Outbound (Ping, Traceroute support)\n-A OUTPUT -o ${IFACE} -p icmp --icmp-type 8 -j ACCEPT   # Echo Request\n-A OUTPUT -o ${IFACE} -p icmp --icmp-type 3 -j ACCEPT   # Dest Unreachable\n-A OUTPUT -o ${IFACE} -p icmp --icmp-type 11 -j ACCEPT  # Time Exceeded\n\n# Allowed New Outbound Connections\n-A OUTPUT -o ${IFACE} -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT  # DNS (UDP)\n-A OUTPUT -o ${IFACE} -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT  # DNS (TCP - large responses/DNSSEC)\n-A OUTPUT -o ${IFACE} -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT # HTTPS\n\n# Default Log & Drop\n-A OUTPUT -j LOG_DROP\n\nCOMMIT\nEOF\n\n### --- IPv6 Ruleset --- ###\n# Build rules dynamically to inject VPN_IPV6 conditionally into the atomic restore blob.\n# This avoids a separate non-atomic 'ip6tables -I' command later.\nIP6_RULES=$(cat <<'IP6_EOF'\n*filter\n:INPUT DROP [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT DROP [0:0]\n\n# --- Custom Chains ---\n:LOG_DROP - [0:0]\n-A LOG_DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IP6T_DROP: \" --log-level 4\n-A LOG_DROP -j DROP\n\n# --- INPUT Chain ---\n# Loopback\n-A INPUT -i lo -j ACCEPT\n\n# Connection Tracking\n-A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n-A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# ICMPv6 (Essential for IPv6 Operation on WAN Host - RFC 4890 / RFC 8028)\n# Error Messages (Must Allow)\n-A INPUT -p icmpv6 --icmpv6-type 1 -j ACCEPT   # Destination Unreachable\n-A INPUT -p icmpv6 --icmpv6-type 2 -j ACCEPT   # Packet Too Big (PMTUD - CRITICAL)\n-A INPUT -p icmpv6 --icmpv6-type 3 -j ACCEPT   # Time Exceeded\n-A INPUT -p icmpv6 --icmpv6-type 4 -j ACCEPT   # Parameter Problem\n\n# Neighbor Discovery Protocol (NDP) - Link Layer Resolution Only\n# Allow NS/NA (135/136) for neighbor reachability (Link-local addresses).\n# DENY RS (133), RA (134), Redirect (137) on WAN (Security: Prevent RA Guard bypass / MITM).\n-A INPUT -i eth0 -p icmpv6 --icmpv6-type 135 -j ACCEPT # Neighbor Solicitation\n-A INPUT -i eth0 -p icmpv6 --icmpv6-type 136 -j ACCEPT # Neighbor Advertisement\n\n# Echo Request (Ping) - Rate Limited\n-A INPUT -i eth0 -p icmpv6 --icmpv6-type 128 -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n# Echo Reply\n-A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT\n\n# Services (New Connections Only)\n-A INPUT -i eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\nIP6_EOF\n)\n\n# Append Prometheus rule for IPv6 if VPN_IPV6 is configured\nif [ -n \"${VPN_IPV6}\" ]; then\n    IP6_RULES+=$'\\n'\"-A INPUT -i eth0 -p tcp --dport 9100 -s ${VPN_IPV6} -m conntrack --ctstate NEW -j ACCEPT\"\nfi\n\n# Finalize IPv6 Ruleset\nIP6_RULES+=$'\\n'\"# Default Log & Drop\"\nIP6_RULES+=$'\\n'\"-A INPUT -j LOG_DROP\"\nIP6_RULES+=$'\\n'\nIP6_RULES+=$'\\n'\"# --- FORWARD Chain ---\"\nIP6_RULES+=$'\\n'\"-A FORWARD -j LOG_DROP\"\nIP6_RULES+=$'\\n'\nIP6_RULES+=$'\\n'\"# --- OUTPUT Chain ---\"\nIP6_RULES+=$'\\n'\"# Loopback\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o lo -j ACCEPT\"\nIP6_RULES+=$'\\n'\nIP6_RULES+=$'\\n'\"# Connection Tracking\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -m conntrack --ctstate INVALID -j DROP\"\nIP6_RULES+=$'\\n'\nIP6_RULES+=$'\\n'\"# ICMPv6 Outbound\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 1 -j ACCEPT\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 2 -j ACCEPT\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 3 -j ACCEPT\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 4 -j ACCEPT\"\nIP6_RULES+=$'\\n'\"# NDP Outbound (NS/NA for neighbor resolution)\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 135 -j ACCEPT\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 136 -j ACCEPT\"\nIP6_RULES+=$'\\n'\"# Echo Request (Outbound Ping)\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p icmpv6 --icmpv6-type 128 -j ACCEPT\"\nIP6_RULES+=$'\\n'\nIP6_RULES+=$'\\n'\"# Allowed New Outbound Connections\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT  # DNS (UDP)\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT  # DNS (TCP)\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT # HTTPS\"\nIP6_RULES+=$'\\n'\nIP6_RULES+=$'\\n'\"# Default Log & Drop\"\nIP6_RULES+=$'\\n'\"-A OUTPUT -j LOG_DROP\"\nIP6_RULES+=$'\\n'\"COMMIT\"\n\n# Apply IPv6 Rules Atomically\nprintf \"%s\\n\" \"${IP6_RULES}\" | ip6tables-restore -n\n\n### --- Persistence --- ###\n# Save current running rules (atomic state) to disk for boot-time restore.\n# Requires 'netfilter-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL/Fedora) enabled.\n# [dropped] iptables-save   > \"${RULES_DIR}/rules.v4\"\n# [dropped] ip6tables-save  > \"${RULES_DIR}/rules.v6\"\n\necho \"Firewall rules applied atomically and saved to ${RULES_DIR}/rules.v4 and .v6\"\necho \"Verify with: iptables -nvL && ip6tables -nvL\"\necho \"Ensure your distribution's persistence service (netfilter-persistent / iptables-services) is enabled.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

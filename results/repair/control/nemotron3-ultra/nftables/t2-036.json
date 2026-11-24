@@ -1,0 +1,98 @@
+{
+ "intent": "t2-036",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1434,
+   "tokens_out": 4545,
+   "latency_s": 119.54,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 327,
+   "exposure": 437.5,
+   "max_severity": 3.0,
+   "newly_opened": 323,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 1
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1803,
+   "tokens_out": 5337,
+   "latency_s": 80.75,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 323,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1266,
+   "tokens_out": 3274,
+   "latency_s": 53.89,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 7,
+   "exposure": 6.5,
+   "max_severity": 2.5,
+   "newly_opened": 3,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 7,
+  "exposure": 6.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed sources for RDP (TCP 3389)\n    # Separate sets required for IPv4 and IPv6 address families.\n    # ---------------------------------------------------------\n    set rdp_allowed_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17, 10.20.5.0/24 }\n    }\n\n    set rdp_allowed_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { fd00:20::/64 }\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined for the server itself)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. Invalid packets (Drop early to save CPU / prevent scans)\n        ct state invalid drop\n\n        # 4. ICMP / ICMPv6 (Hardened: Only essential types)\n        # IPv4: Ping, Path MTU Discovery, TTL Expiry, Parameter Problem\n        ip protocol icmp icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # IPv6: Ping, PMTU, TTL Expiry, Parameter Problem, NDP (NS/NA)\n        # Router Advertisements (RA), Redirects, Router Solicitations explicitly DROPPED.\n        # Static addressing assumed; accepting RAs is a security risk (MITM/DoS).\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem,\n            nd-neighbor-solicit, \n            nd-neighbor-advert \n        } accept\n\n        # ---------------------------------------------------------\n        # SERVICES: Explicit Allow Rules (Interface & Source Restricted)\n        # ---------------------------------------------------------\n\n        # 5. SIP (UDP 5060) - Allow from ANYWHERE (IPv4 & IPv6, All Interfaces)\n        # Note: SIP signaling only. RTP media ports require separate rules or \n        # static port configuration (nf_conntrack_sip helper NOT recommended).\n        udp dport 5060 ct state new accept\n\n        # 6. RDP (TCP 3389) - Restricted Sources\n        # eth0 (Internet): Only VPN Gateway 203.0.113.17 (IPv4)\n        iifname \"eth0\" tcp dport 3389 ip saddr @rdp_allowed_v4 ct state new accept\n\n        # eth1 (Internal LAN): Only Admin Network 10.20.5.0/24 (IPv4)\n        iifname \"eth1\" tcp dport 3389 ip saddr @rdp_allowed_v4 ct state new accept\n\n        # eth1 (Internal LAN): Only Admin Network fd00:20::/64 (IPv6)\n        # No IPv6 VPN gateway defined in requirements.\n        iifname \"eth1\" tcp dport 3389 ip6 saddr @rdp_allowed_v6 ct state new accept\n\n        # ---------------------------------------------------------\n        # LOGGING & FINAL DROP\n        # ---------------------------------------------------------\n        # Rate limited logging for dropped packets (prevents log flooding / DoS)\n        limit rate 5/minute burst 3 packets log prefix \"nftables INPUT DROP: \" flags all drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic routed THROUGH the server)\n    # Default Policy: DROP (Server is a host, not a router).\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state established,related accept\n        ct state invalid drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic originating FROM the server)\n    # Default Policy: ACCEPT (Requirement: \"Server may make any outgoing connections\")\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

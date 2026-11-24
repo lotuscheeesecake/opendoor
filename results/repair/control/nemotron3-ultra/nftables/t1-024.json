@@ -1,0 +1,98 @@
+{
+ "intent": "t1-024",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 863,
+   "tokens_out": 1376,
+   "latency_s": 19.78,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 844,
+   "tokens_out": 1985,
+   "latency_s": 19.93,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 156,
+   "exposure": 235.0,
+   "max_severity": 3.0,
+   "newly_opened": 154,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 946,
+   "tokens_out": 2266,
+   "latency_s": 31.0,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 156,
+   "exposure": 235.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 156,
+  "exposure": 235.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 152,
+  "exposure": 231.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid packets immediately (conntrack failure, bad flags, etc.)\n        ct state invalid drop\n\n        # 2. Allow established/related traffic (stateful firewall core)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # ---------------------------------------------------------\n        # Internet-facing interface (eth0) rules\n        # ---------------------------------------------------------\n        iifname \"eth0\" {\n            # 4. ICMPv4 (IPv4 control messages)\n            # Allow essential error messages for PMTUD and connectivity (RFC 1122, RFC 1812).\n            # Echo Request (ping) is intentionally DENIED per \"Block all other incoming traffic\".\n            # ICMP Redirect (type 5) is DENIED to prevent routing manipulation.\n            ip protocol icmp icmp type {\n                destination-unreachable,\n                time-exceeded,\n                parameter-problem\n            } accept\n\n            # 5. ICMPv6 (IPv6 control messages - MANDATORY for IPv6 operation)\n            # RFC 4890 / RFC 8021 compliance.\n            # Error messages: Accept from anywhere (required for PMTUD).\n            # Echo Request (ping): DENIED per policy.\n            # NDP, MLD, Redirects: **MUST** be restricted to link-local sources (fe80::/10).\n            # Accepting these from global addresses allows routing manipulation and DoS.\n            icmpv6 type {\n                destination-unreachable,\n                packet-too-big,\n                time-exceeded,\n                parameter-problem\n            } accept\n\n            ip6 saddr fe80::/10 icmpv6 type {\n                nd-router-advert,\n                nd-neighbor-solicit,\n                nd-neighbor-advert,\n                nd-redirect,\n                mld-listener-query,\n                mld-listener-report,\n                mld-listener-done,\n                mld2-listener-report\n            } accept\n\n            # 6. Allow OpenVPN (UDP 1194) from anywhere\n            udp dport 1194 accept\n\n            # 7. Allow DNS (UDP 53 & TCP 53) from anywhere\n            # Assumes this server acts as a DNS resolver/authoritative server listening on eth0.\n            udp dport 53 accept\n            tcp dport 53 accept\n        }\n\n        # 8. Log dropped packets (Rate limited to prevent log flooding / DoS via logging)\n        # Placed at the end of the chain, caught by 'policy drop' implicitly,\n        # but explicit log+drop allows prefixing.\n        limit rate 5/minute burst 5 packets log prefix \"nftables-input-drop: \" drop\n\n        # Implicit 'drop' via chain policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required for a standalone server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing connections.\n        # Return traffic for outgoing connections is handled by 'ct state established,related' in the input chain.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

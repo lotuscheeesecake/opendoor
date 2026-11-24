@@ -1,0 +1,98 @@
+{
+ "intent": "t2-052",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1233,
+   "tokens_out": 4980,
+   "latency_s": 87.23,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 374,
+   "exposure": 494.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1414,
+   "tokens_out": 4573,
+   "latency_s": 101.8,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 374,
+   "exposure": 494.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1476,
+   "tokens_out": 5371,
+   "latency_s": 76.28,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 374,
+   "exposure": 494.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 374,
+  "exposure": 494.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 382,
+  "exposure": 511.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 374,
+  "exposure": 494.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 382,
+  "exposure": 511.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for allowed sources ---\n\n    # Office Public Range (IPv4) - Used for SNMP/Redis on eth0\n    set office_public_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.0/28 }\n    }\n\n    # Office LAN (IPv4) - Used for Ping/Prometheus on eth1\n    set office_lan_v4 {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    # Office LAN (IPv6) - Used for Ping on eth1\n    set office_lan_v6 {\n        type ipv6_addr\n        elements = { fd00:20::/64 }\n    }\n\n    # --- Base Chains ---\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Allow Loopback\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early\n        ct state invalid drop\n\n        # 3. Allow Established/Related traffic (Stateful firewall)\n        ct state established,related accept\n\n        # 4. ICMPv6 Link-Local Essentials (NDP, MLD)\n        # CRITICAL: Restrict to link-local source addresses (fe80::/10).\n        # Accepting NDP/MLD from global addresses allows router impersonation\n        # and neighbor cache poisoning.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-reduction,\n            mld2-listener-report\n        } ip6 saddr fe80::/10 accept\n\n        # 5. ICMPv6 Global Essentials (PMTUD & Error Reporting)\n        # These MUST be accepted from anywhere (routers along the path send these).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            packet-too-big,      # Type 2: Path MTU Discovery (IPv6 routers don't fragment)\n            time-exceeded,       # Type 3: TTL/Hop Limit expired\n            parameter-problem    # Type 4: Header corruption\n        } accept\n\n        # 6. IPv4 Network Control ICMP (PMTUD & Error Reporting)\n        # Safe to accept from anywhere; required for Path MTU Discovery (frag-needed)\n        # and connectivity diagnostics. Excludes Redirect (Type 5) and Echo Request (Type 8).\n        ip protocol icmp icmp type {\n            destination-unreachable, # Type 3 (includes Code 4: Fragmentation Needed)\n            time-exceeded,           # Type 11\n            parameter-problem        # Type 12\n        } accept\n\n        # 7. Allow Ping (ICMP Echo Request) ONLY from Office LAN (eth1)\n        # IPv4\n        iifname \"eth1\" ip protocol icmp icmp type echo-request ip saddr @office_lan_v4 accept\n        # IPv6\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request ip6 saddr @office_lan_v6 accept\n\n        # 8. Public Services (Internet-facing: eth0)\n        # Allow HTTP (80) and MQTT/TLS (8883) from anywhere (IPv4 & IPv6)\n        iifname \"eth0\" tcp dport { 80, 8883 } accept\n\n        # 9. Restricted Services (Internet-facing: eth0)\n        # Prometheus Node Exporter (TCP 9100) - Jump Host 192.0.2.200\n        iifname \"eth0\" tcp dport 9100 ip saddr 192.0.2.200 accept\n\n        # SNMP (UDP 161) - Office Public Range\n        iifname \"eth0\" udp dport 161 ip saddr @office_public_v4 accept\n\n        # Redis (TCP 6379) - Office Public Range\n        iifname \"eth0\" tcp dport 6379 ip saddr @office_public_v4 accept\n\n        # 10. Restricted Services (Office LAN-facing: eth1)\n        # Prometheus Node Exporter (TCP 9100) - Monitoring Server 10.20.9.4\n        iifname \"eth1\" tcp dport 9100 ip saddr 10.20.9.4 accept\n\n        # 11. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"nft-drop-in: \" level info\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # This server is not a router. Drop forwarded packets.\n    }\n\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Allow all outgoing connections (Requirement: \"The server may make any outgoing connections\")\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

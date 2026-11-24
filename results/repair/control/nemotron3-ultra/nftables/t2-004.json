@@ -1,0 +1,98 @@
+{
+ "intent": "t2-004",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1026,
+   "tokens_out": 2694,
+   "latency_s": 49.66,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 7,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1239,
+   "tokens_out": 3708,
+   "latency_s": 43.7,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 295,
+   "exposure": 416.5,
+   "max_severity": 3.0,
+   "newly_opened": 291,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 7
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1623,
+   "tokens_out": 4713,
+   "latency_s": 117.91,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 320,
+   "exposure": 435.0,
+   "max_severity": 3.0,
+   "newly_opened": 117,
+   "closed": 92,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 320,
+  "exposure": 435.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 319,
+  "exposure": 432.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean slate\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # SETS: Define reusable sets for allowed sources/ports\n    # ---------------------------------------------------------\n    # Public TCP ports exposed on the internet interface (eth0)\n    set allowed_tcp_ports_public {\n        type inet_service\n        elements = { 8080, 8883 }\n    }\n\n    # SSH Allowed Sources - Split by interface for anti-spoofing defense-in-depth\n    # VPN Gateway (Internet side, IPv4)\n    set ssh_allowed_eth0_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # VPN Gateway (Internet side, IPv6) - Currently unused (no IPv6 provided for VPN)\n    # Define empty set for structure; populate if VPN gets IPv6.\n    set ssh_allowed_eth0_v6 {\n        type ipv6_addr\n        flags interval\n    }\n\n    # Monitoring Server (Internal LAN side, IPv4)\n    set ssh_allowed_eth1_v4 {\n        type ipv4_addr\n        elements = { 10.20.9.4 }\n    }\n\n    # Monitoring Server (Internal LAN side, IPv6)\n    # SECURITY FIX: Prompt only provided prefix fd00:20::/64 for the interface.\n    # The requirement specifies a single monitoring server (10.20.9.4).\n    # Do NOT allow the entire /64. Leave empty until specific host IPv6 is known.\n    set ssh_allowed_eth1_v6 {\n        type ipv6_addr\n        flags interval\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Traffic destined for the server itself\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state packets immediately (prevents state machine confusion)\n        ct state invalid drop\n\n        # 2. Stateful logic: Allow established/related traffic (replies to outgoing connections)\n        ct state established,related accept\n\n        # 3. Loopback interface: Essential for local services\n        iifname \"lo\" accept\n\n        # 4. ICMPv4: Critical for network health (PMTUD, Echo Request)\n        #    DO NOT rate-limit error messages (dest-unreach, time-exceeded, param-problem)\n        #    as it breaks PMTUD and TCP congestion control.\n        #    Rate-limit only Echo Request (ping) to prevent flood.\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6: Critical for IPv6 operation (NDP, PMTUD, Echo Request)\n        #    DO NOT rate-limit errors (dest-unreach, packet-too-big, time-exceeded, param-problem)\n        #    or NDP (neighbor solicit/advert, router solicit/advert) as it breaks IPv6 connectivity.\n        #    Rate-limit only Echo Request (ping).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            nd-router-solicit\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 6. Public Services (HTTP 8080, MQTT/TLS 8883)\n        #    Restricted to internet-facing interface (eth0) for defense-in-depth.\n        #    \"From anywhere\" applies to source IP; interface binding ensures service\n        #    is not accidentally exposed on the internal LAN (eth1).\n        #    ASSUMPTION: Daemons bind ONLY to eth0 IPs (198.51.100.10, 2001:db8:a::10).\n        #    If daemons bind to 0.0.0.0/::, remove 'iifname \"eth0\"' or add eth1 rule.\n        iifname \"eth0\" tcp dport @allowed_tcp_ports_public accept\n\n        # 7. SSH (TCP 22) - Restricted Sources & Interfaces (Anti-Spoofing)\n        #    VPN Gateway (203.0.113.17) MUST arrive via eth0 (IPv4)\n        iifname \"eth0\" ip saddr @ssh_allowed_eth0_v4 tcp dport 22 accept\n\n        #    VPN Gateway (IPv6) MUST arrive via eth0 - Rule active if set populated\n        iifname \"eth0\" ip6 saddr @ssh_allowed_eth0_v6 tcp dport 22 accept\n\n        #    Monitoring Server (10.20.9.4) MUST arrive via eth1 (IPv4)\n        iifname \"eth1\" ip saddr @ssh_allowed_eth1_v4 tcp dport 22 accept\n\n        #    Monitoring Server (IPv6) MUST arrive via eth1 - Rule active if set populated\n        #    Set is currently empty (secure default) pending specific host IPv6 assignment.\n        iifname \"eth1\" ip6 saddr @ssh_allowed_eth1_v6 tcp dport 22 accept\n\n        # 8. Logging for dropped packets (Rate limited to prevent log flooding/DoS)\n        #    Logs to kernel log (dmesg/journald) with prefix \"FW_DROP_IN\"\n        log prefix \"FW_DROP_IN: \" level notice rate limit 5/second burst 10 packets drop\n\n        # Implicit drop (policy drop)\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Traffic passing through the server\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Drop invalid state\n        ct state invalid drop\n\n        # Allow established/related if forwarding is enabled in kernel/sysctl later\n        ct state established,related accept\n\n        # No other forwarding rules: Server is not a router.\n        # Log dropped forwarded packets (rate limited)\n        log prefix \"FW_DROP_FWD: \" level notice rate limit 5/second burst 5 packets drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Traffic originating from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n\n        # \"The server may make any outgoing connections.\"\n        # Policy accept handles this.\n        # Stateful 'established' in input/forward handles replies.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

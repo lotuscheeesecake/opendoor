@@ -1,0 +1,89 @@
+{
+ "intent": "t2-056",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1474,
+   "tokens_out": 4311,
+   "latency_s": 84.85,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 506,
+   "exposure": 637.5,
+   "max_severity": 3.0,
+   "newly_opened": 502,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1835,
+   "tokens_out": 3902,
+   "latency_s": 40.45,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 506,
+   "exposure": 637.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1863,
+   "tokens_out": 6000,
+   "latency_s": 95.79,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 506,
+  "exposure": 637.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 506,
+  "exposure": 634.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed sources for easy maintenance\n    # ---------------------------------------------------------\n    # Jump Host (Public/Internet side - eth0)\n    set jump_host_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200 }\n    }\n\n    set jump_host_v6 {\n        type ipv6_addr\n        flags interval\n        # Add IPv6 address of jump host here when available, e.g. 2001:db8:jump::200\n        elements = { }\n    }\n\n    # Build Machines (Internal LAN side - eth1)\n    set build_machines_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    set build_machines_v6 {\n        type ipv6_addr\n        flags interval\n        # Add IPv6 prefix of build machines here when available, e.g. fd00:20:12::/64\n        elements = { }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain: Incoming traffic to the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        iifname \"lo\" accept comment \"Allow Loopback\"\n        ct state established,related accept comment \"Allow Established/Related\"\n        ct state invalid drop comment \"Drop Invalid State\"\n\n        # 2. ICMP/IPv6-ICMP: Allow essential control messages ONLY (PMTU, NDP, Errors)\n        # Explicitly NO echo-request (ping) allowed inbound per \"block all other incoming\"\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept comment \"ICMPv4 Errors/PMTU\"\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        } accept comment \"ICMPv6 Errors/PMTU/NDP\"\n\n        # 3. SIP (UDP 5060) - Allow from ANYWHERE (any interface)\n        # Requirement: \"from anywhere\". Do not restrict by interface.\n        udp dport 5060 accept comment \"SIP (UDP 5060) - Anywhere\"\n\n        # 4. RDP (TCP 3389) - ONLY from Jump Host on Internet interface (eth0)\n        # Jump host IP 192.0.2.200 is public, so it only arrives via eth0.\n        iifname \"eth0\" tcp dport 3389 ip saddr @jump_host_v4 accept comment \"RDP (TCP 3389) - Jump Host v4 (eth0)\"\n        # IPv6 rule active but set empty until populated\n        iifname \"eth0\" tcp dport 3389 ip6 saddr @jump_host_v6 accept comment \"RDP (TCP 3389) - Jump Host v6 (eth0)\"\n\n        # 5. Redis (TCP 6379) - Split by Interface/Source for Anti-Spoofing\n        # 5a. From Jump Host via Internet (eth0)\n        iifname \"eth0\" tcp dport 6379 ip saddr @jump_host_v4 accept comment \"Redis (TCP 6379) - Jump Host v4 (eth0)\"\n        iifname \"eth0\" tcp dport 6379 ip6 saddr @jump_host_v6 accept comment \"Redis (TCP 6379) - Jump Host v6 (eth0)\"\n\n        # 5b. From Build Machines via Internal LAN (eth1)\n        iifname \"eth1\" tcp dport 6379 ip saddr @build_machines_v4 accept comment \"Redis (TCP 6379) - Build Machines v4 (eth1)\"\n        iifname \"eth1\" tcp dport 6379 ip6 saddr @build_machines_v6 accept comment \"Redis (TCP 6379) - Build Machines v6 (eth1)\"\n\n        # 6. Implicit Drop (Policy)\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain: Transit traffic (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain: Outgoing traffic from the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Essential Infrastructure & Localhost\n        oifname \"lo\" accept comment \"Allow Loopback\"\n        ct state established,related accept comment \"Allow Established/Related\"\n        ct state invalid drop comment \"Drop Invalid State\"\n\n        # 2. ICMP/IPv6-ICMP: Allow essential control messages ONLY\n        # Explicitly NO echo-request (ping) allowed outbound per \"limit to DNS/HTTPS\"\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept comment \"ICMPv4 Errors/PMTU Out\"\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert\n        } accept comment \"ICMPv6 Errors/PMTU/NDP Out\"\n\n        # 3. ALLOWED OUTGOING: DNS (UDP 53) & HTTPS (TCP 443) on ANY interface\n        # Requirement: \"Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443)\"\n        # Restricting to eth0 would break internal LAN connectivity (e.g. internal DNS/APT mirrors on eth1).\n        udp dport 53 accept comment \"DNS (UDP 53) Outgoing\"\n        tcp dport 443 accept comment \"HTTPS (TCP 443) Outgoing\"\n\n        # 4. Implicit Drop (Policy)\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-064",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1271,
+   "tokens_out": 4188,
+   "latency_s": 77.24,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 16,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1452,
+   "tokens_out": 4761,
+   "latency_s": 73.71,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1448,
+   "tokens_out": 5638,
+   "latency_s": 90.26,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets for restricted access sources (IPv4 only per requirements)\n    # ---------------------------------------------------------\n    set mongo_allowed {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set grafana_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall)\n        # Must be early to allow return traffic for outgoing connections on any interface (eth0, eth1, tun*, etc.)\n        ct state established,related accept\n\n        # 3. ICMPv4 (Essential connectivity & PMTUD)\n        # Allow standard error types and Echo Request (Ping)\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 4. ICMPv6 (Essential connectivity, PMTUD, Core NDP)\n        # ---------------------------------------------------------\n        # Echo Request (Ping): Allow from anywhere (standard visibility)\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # ICMPv6 Error Messages: Restrict to Link-Local sources (fe80::/10)\n        # Per RFC 4890 / RFC 4861, routers and hosts use link-local addresses for:\n        # - Destination Unreachable (incl. Port Unreachable)\n        # - Packet Too Big (Critical for PMTUD)\n        # - Time Exceeded (Traceroute)\n        # - Parameter Problem\n        # Accepting these from global addresses allows spoofing attacks (MTU reduction, connection reset).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } ip6 saddr fe80::/10 accept\n\n        # Neighbor Discovery Protocol (NDP) & Router Discovery: Link-Local only\n        # Required for:\n        #   - Router Advertisements (Maintains default gateway on eth0/eth1)\n        #   - Neighbor Solicitation/Advertisement (NUD, DAD, Address Resolution)\n        #   - Redirects (Path optimization)\n        # Restricting to fe80::/10 prevents spoofing from routed prefixes (Internet or LAN).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } ip6 saddr fe80::/10 accept\n\n        # Multicast Listener Discovery (MLD): Link-Local only\n        # Required for IPv6 multicast group management on all interfaces.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } ip6 saddr fe80::/10 accept\n\n        # ---------------------------------------------------------\n        # Service Rules: \"From Anywhere\" (Internet + Internal LAN + VPN/Tunnels)\n        # No interface restriction (iifname) applied, per requirement \"from anywhere\".\n        # 'dport' in 'inet' table matches both IPv4 and IPv6.\n        # ---------------------------------------------------------\n\n        # DNS (TCP & UDP 53)\n        tcp dport 53 accept\n        udp dport 53 accept\n\n        # OpenVPN (UDP 1194)\n        udp dport 1194 accept\n\n        # ---------------------------------------------------------\n        # Restricted Service Rules (Interface & Source Restricted)\n        # ---------------------------------------------------------\n\n        # MongoDB (TCP 27017) -> Only Jump Host 192.0.2.200 via Internet (eth0)\n        # 'ip saddr' matches IPv4 only. IPv6 traffic to this port falls to policy drop (implicit deny).\n        # Interface restriction (eth0) enforces ingress filtering: prevents spoofing the jump host IP from eth1/VPN.\n        iifname \"eth0\" tcp dport 27017 ip saddr @mongo_allowed accept\n\n        # Grafana (TCP 3000) -> Only Build Machines 10.20.12.0/22 via Internal LAN (eth1)\n        # Interface restriction (eth1) ensures internal services aren't exposed on eth0/VPN.\n        iifname \"eth1\" tcp dport 3000 ip saddr @grafana_allowed accept\n\n        # ---------------------------------------------------------\n        # Logging & Final Drop\n        # ---------------------------------------------------------\n        # Rate limited logging for dropped packets\n        limit rate 5/minute burst 3 packets log prefix \"nft-drop-in: \" flags all\n\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Forwarding disabled.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections.\"\n        # Policy accept handles this. Stateful 'established,related' in input handles replies.\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

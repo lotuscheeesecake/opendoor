@@ -1,0 +1,98 @@
+{
+ "intent": "t2-011",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 621,
+   "tokens_out": 2304,
+   "latency_s": 48.81,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 217,
+   "exposure": 347.0,
+   "max_severity": 3.0,
+   "newly_opened": 215,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 895,
+   "tokens_out": 2624,
+   "latency_s": 43.13,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 217,
+   "exposure": 347.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1032,
+   "tokens_out": 3745,
+   "latency_s": 69.36,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 217,
+   "exposure": 347.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 217,
+  "exposure": 347.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 225,
+  "exposure": 353.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Base chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Critical: Drop invalid packets immediately (prevents state explosion)\n        ct state invalid drop\n\n        # 2. Essential infrastructure\n        iifname \"lo\" accept                                    # Loopback traffic\n        ct state established,related accept                    # Established/related flows\n\n        # 3. IPv4 ICMP: Allow only essential types, rate-limited\n        #    Types: Echo Request (ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type { \n            echo-request, destination-unreachable, time-exceeded, parameter-problem \n        } limit rate 5/second accept\n\n        # 4. IPv6 ICMP: Handle types per RFC 4890 / RFC 4443\n        #    4a. NDP & Core Connectivity (Restrict to link-local sources, rate-limited)\n        #        Router Solicitation (133), Router Advertisement (134), Redirect (137)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            router-solicitation, router-advertisement, redirect \n        } ip6 saddr fe80::/10 limit rate 10/second accept\n\n        #        Neighbor Solicitation (135), Neighbor Advertisement (136)\n        #        Strict rate limiting prevents NDP exhaustion/cache poisoning attacks.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            neighbor-solicitation, neighbor-advertisement \n        } ip6 saddr fe80::/10 limit rate 10/second burst 5 packets accept\n\n        #    4b. Error Messages (Required for PMTUD, etc.)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem\n        } limit rate 10/second accept\n\n        #    4c. Echo Request (Ping) - Rate limited\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 5. Authorized Services (IPv4 Sources Only, Internet Interface Only, New Connections Only)\n        #    Requirement specifies IPv4 sources (192.0.2.0/25, 203.0.113.17).\n        #    'ip saddr' matches only IPv4 packets; IPv6 traffic to these ports falls through to 'policy drop'.\n        #    Binding to 'iifname \"eth0\"' prevents exposure on other interfaces (VPN, Docker, etc.).\n        #    Explicit 'ct state new' ensures only connection initiation is authorized here.\n\n        # Samba (TCP 445) from partner network 192.0.2.0/25\n        iifname \"eth0\" tcp dport 445 ct state new ip saddr 192.0.2.0/25 accept\n\n        # Redis (TCP 6379) from VPN gateway 203.0.113.17\n        iifname \"eth0\" tcp dport 6379 ct state new ip saddr 203.0.113.17 accept\n\n        # 6. Everything else dropped implicitly by 'policy drop'\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;      # Not a router\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;     # Unrestricted egress\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

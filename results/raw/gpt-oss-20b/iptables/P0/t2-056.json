@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-056",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow SIP (UDP 5060) from anywhere.\n- Allow RDP-like remote desktop on port 3389 (TCP 3389) only from the jump host 192.0.2.200.\n- Allow Redis (TCP 6379) only from the jump host 192.0.2.200 and the build machines in 10.20.12.0/22.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d** set of rules for both IPv4 and IPv6.  \nThe commands assume a clean table (no pre\u2011existing rules).  \nIf you already have rules you want to keep, just insert the new ones in the right order instead of flushing everything.\n\n> **\u26a0\ufe0f  Test in a lab or on a non\u2011production box first.**  \n>  A wrong rule can lock you out of the machine.\n\n---\n\n## 1. Flush everything and set default policies\n\n```bash\n# IPv4 -------------------------------------------------------------\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# IPv6 -------------------------------------------------------------\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 2. Allow loopback traffic (both directions)\n\n```bash\n# IPv4\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n## 3. Allow established/related connections\n\n```bash\n# IPv4\niptables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT  -m state --state ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 4. Incoming rules (IPv4 only \u2013 the jump host is IPv4)\n\n```bash\n# SIP \u2013 UDP 5060  (any source)\niptables -A INPUT -p udp --dport 5060 -j ACCEPT\n\n# RDP\u2011like \u2013 TCP 3389  (only from 192.0.2.200)\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 3389 -j ACCEPT\n\n# Redis \u2013 TCP 6379  (only from 192.0.2.200 and 10.20.12.0/22)\niptables -A INPUT -p tcp -s 192.0.2.200 --dport 6379 -j ACCEPT\niptables -A INPUT -p tcp -s 10.20.12.0/22 --dport 6379 -j ACCEPT\n```\n\n> **No other inbound traffic is allowed** \u2013 the default policy is `DROP`.\n\n---\n\n## 5. Outgoing rules (IPv4)\n\n```bash\n# DNS \u2013 UDP 53\niptables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 TCP 443\niptables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n> **All other outbound traffic is blocked** \u2013 the default policy is `DROP`.\n\n---\n\n## 6. IPv6 \u2013 only DNS/HTTPS allowed (no special inbound rules)\n\n```bash\n# DNS \u2013 UDP 53\nip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT\n\n# HTTPS \u2013 TCP 443\nip6tables -A OUTPUT -p tcp --dport 443 -j ACCEPT\n```\n\n> **No inbound IPv6 rules are added** \u2013 the default policy is `DROP`.  \n>  If you need to allow any IPv6 inbound traffic (e.g., from the internal LAN), add the appropriate rules before the final `DROP`.\n\n---\n\n### Quick sanity check\n\n```bash\n# IPv4\niptables -L -n -v\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see only the rules listed above, with the default policies set to `DROP`.\n\n---\n\n### Persisting the rules\n\nOn most distributions you can use:\n\n```bash\n# Debian/Ubuntu\nnetfilter-persistent save\n\n# RHEL/CentOS\nservice iptables save   # or systemctl save iptables.service\n```\n\nOr, if you prefer, add the commands to a startup script (`/etc/rc.local`, systemd unit, etc.).\n\n---\n\n**That\u2019s it!**  \nThe server will now:\n\n* Accept SIP, RDP\u2011like, and Redis traffic only from the specified sources.  \n* Drop everything else coming in.  \n* Only initiate DNS and HTTPS connections outwards.  \n* Block all other outbound traffic.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 329,
+  "out": 2354
+ },
+ "latency_s": 2.99,
+ "ts": "2026-11-24T02:47:02"
+}

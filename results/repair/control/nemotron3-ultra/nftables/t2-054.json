@@ -1,0 +1,89 @@
+{
+ "intent": "t2-054",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1393,
+   "tokens_out": 3124,
+   "latency_s": 40.25,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 5,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1264,
+   "tokens_out": 4512,
+   "latency_s": 86.46,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 1,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 5
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1473,
+   "tokens_out": 6000,
+   "latency_s": 93.49,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 5,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/bin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets (IPv4 only sources for SSH/SNMP)\n    # ---------------------------------------------------------\n    set ssh_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 203.0.113.0/28 }\n    }\n\n    set snmp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Localhost traffic (always allowed)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # 3. ICMPv4 (Essential: Ping, PMTUD, Errors)\n        meta nfproto ipv4 icmp type { \n            echo-request, \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem \n        } accept\n\n        # 4. ICMPv6 (Critical: NDP, PMTUD, Errors, Ping)\n        # NDP (Router/Neighbor Discovery): 133, 134, 135, 136, 137\n        # Errors: packet-too-big (2), parameter-problem (4), time-exceeded (3)\n        # Ping: echo-request (128), echo-reply (129)\n        meta nfproto ipv6 icmpv6 type { \n            nd-router-solicit, nd-router-advert, \n            nd-neighbor-solicit, nd-neighbor-advert, \n            nd-redirect,\n            packet-too-big, parameter-problem, time-exceeded,\n            echo-request, echo-reply\n        } accept\n\n        # ---------------------------------------------------------\n        # INBOUND SERVICE RULES (Restricted to internet-facing interface eth0)\n        # ---------------------------------------------------------\n\n        # 5. HTTPS (TCP 443) - ANY (IPv4 + IPv6)\n        iifname \"eth0\" tcp dport 443 accept\n\n        # 6. Minecraft (TCP 25565) - IPv4 ONLY\n        iifname \"eth0\" meta nfproto ipv4 tcp dport 25565 accept\n\n        # 7. SSH (TCP 22) - Only from Jump Host & Office (IPv4 Only)\n        iifname \"eth0\" meta nfproto ipv4 ip saddr @ssh_allowed tcp dport 22 accept\n\n        # 8. SNMP (UDP 161) - Only from Office (IPv4 Only)\n        iifname \"eth0\" meta nfproto ipv4 ip saddr @snmp_allowed udp dport 161 accept\n\n        # 9. Drop everything else (with counter for visibility)\n        counter drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Drop all forwarded traffic.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Localhost traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections (Replies to allowed outbound)\n        ct state established,related accept\n\n        # ---------------------------------------------------------\n        # CRITICAL: IPv6 Neighbor Discovery Protocol (NDP) - OUTPUT\n        # ---------------------------------------------------------\n        # Without these, IPv6 connectivity breaks (no router discovery, \n        # no neighbor resolution/ARP equivalent, no DAD).\n        meta nfproto ipv6 icmpv6 type {\n            nd-router-solicit,      # Sent on boot/link-up to find routers\n            nd-neighbor-solicit,    # Sent for DAD (Duplicate Address Detection) & Neighbor Resolution\n            nd-neighbor-advert      # Sent for Unsolicited NA (DAD) & Solicited replies\n        } accept\n\n        # ---------------------------------------------------------\n        # OUTBOUND ALLOWLIST (New Connections Only - Restricted to eth0)\n        # Strictly limited to DNS (53 UDP/TCP) and HTTPS (443 TCP) per requirements.\n        # ---------------------------------------------------------\n\n        # 3. DNS (UDP 53 & TCP 53) - IPv4 + IPv6\n        oifname \"eth0\" udp dport 53 accept\n        oifname \"eth0\" tcp dport 53 accept\n\n        # 4. HTTPS (TCP 443) - IPv4 + IPv6 (Updates, API calls, etc.)\n        oifname \"eth0\" tcp dport 443 accept\n\n        # 5. Drop everything else (with counter for visibility)\n        counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

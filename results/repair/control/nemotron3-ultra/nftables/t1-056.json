@@ -1,0 +1,62 @@
+{
+ "intent": "t1-056",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 718,
+   "tokens_out": 1124,
+   "latency_s": 16.39,
+   "finish_reason": "stop",
+   "label": "correct",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "correct",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Handles traffic destined FOR the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid packets immediately (malformed, out-of-window, etc.)\n        ct state invalid drop\n\n        # 2. Allow established/related traffic (return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 4. Allow ICMPv4 (Ping + essential control messages)\n        ip protocol icmp accept\n\n        # 5. Allow ICMPv6 (Ping + essential control messages)\n        #    Required types for IPv6 operation (RFC 4890):\n        #    - echo-request (128) / echo-reply (129): Ping\n        #    - destination-unreachable (1), packet-too-big (2), time-exceeded (3), parameter-problem (4): Error reporting / PMTUD\n        #    - nd-router-solicit (133), nd-router-advert (134), nd-neighbor-solicit (135), nd-neighbor-advert (136): NDP (replaces ARP)\n        #    - mld-listener-query (130), mld-listener-report (131), mld-listener-done (132), mld2-listener-report (143): Multicast management\n        icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        # 6. Allow HTTP (TCP 80) from anywhere (IPv4 & IPv6 via inet table)\n        tcp dport 80 accept\n\n        # 7. Log dropped packets (Rate limited: 5/minute burst 5)\n        #    Uncomment the following line to enable logging.\n        # limit rate 5/minute burst 5 packets log prefix \"nft-drop-in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Handles traffic FROM the server\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Policy 'accept' allows all outgoing connections as requested.\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Only needed if this server acts as a router\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": true,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

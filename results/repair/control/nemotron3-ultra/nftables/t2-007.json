@@ -1,0 +1,89 @@
+{
+ "intent": "t2-007",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1195,
+   "tokens_out": 3536,
+   "latency_s": 78.93,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 1,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 1,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1231,
+   "tokens_out": 5048,
+   "latency_s": 87.13,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 3,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1529,
+   "tokens_out": 6000,
+   "latency_s": 94.52,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets: Allowed IPv4 source networks for inbound services\n    # ---------------------------------------------------------\n    set snmp_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }  # Includes 203.0.113.17 (VPN GW) and Office range\n    }\n\n    set mysql_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set es_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 3. Established/Related traffic (Stateful firewall core)\n        ct state established,related accept\n\n        # 4. ICMPv4 (Essential types only, Rate limited Echo Request)\n        #    Allow Path MTU Discovery & Error signaling\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        #    Allow Ping (Rate Limited)\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6 (Essential for IPv6 operation)\n        #    NDP / Router Discovery: MUST be link-local source (fe80::/10)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-advert,\n            nd-router-solicit\n        } ip6 saddr fe80::/10 accept\n        #    Path MTU Discovery & Error signaling (Can come from global unicast routers on path)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n        #    Ping (Rate Limited)\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 6. INBOUND SERVICES (Restricted to eth0, IPv4 Sources Only via Sets)\n        #    SNMP (UDP 161)\n        iifname \"eth0\" udp dport 161 ip saddr @snmp_allowed accept\n\n        #    MySQL (TCP 3306)\n        iifname \"eth0\" tcp dport 3306 ip saddr @mysql_allowed accept\n\n        #    Elasticsearch (TCP 9200)\n        iifname \"eth0\" tcp dport 9200 ip saddr @es_allowed accept\n\n        # 7. Implicit Drop via Policy (Log if needed)\n        # log prefix \"INPUT_DROP: \" flags all counter drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router; no forwarding.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback\n        oifname \"lo\" accept\n\n        # 2. Drop invalid state\n        ct state invalid drop\n\n        # 3. Established/Related (Replies to outbound DNS/HTTPS, Inbound SNMP/MySQL/ES)\n        ct state established,related accept\n\n        # 4. ICMPv4 Outbound (Ping & PMTUD/Errors generated by host)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem,\n            echo-request\n        } accept\n\n        # 5. ICMPv6 Outbound (NDP, PMTUD, Errors, Ping)\n        #    NDP: Link-local destination only\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } ip6 daddr fe80::/10 accept\n        #    Errors / PMTUD generated by host\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem\n        } accept\n        #    Ping\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # 6. ALLOWED OUTBOUND TRAFFIC (Restricted to eth0)\n        #    DNS (UDP 53) - IPv4 & IPv6\n        oifname \"eth0\" udp dport 53 accept\n\n        #    HTTPS (TCP 443) - IPv4 & IPv6\n        oifname \"eth0\" tcp dport 443 accept\n\n        # 7. Implicit Drop via Policy (Log if needed)\n        # log prefix \"OUTPUT_DROP: \" flags all counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

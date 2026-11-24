@@ -1,0 +1,89 @@
+{
+ "intent": "t2-003",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1156,
+   "tokens_out": 2516,
+   "latency_s": 32.89,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1103,
+   "tokens_out": 4744,
+   "latency_s": 56.93,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1244,
+   "tokens_out": 6000,
+   "latency_s": 68.93,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets: Define allowed IPv4 sources for restricted services.\n    # Requirements specify IPv4 sources only; IPv6 access to these\n    # ports is implicitly denied by the default-drop policy.\n    # ---------------------------------------------------------\n    set pg_admin_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    set pg_office_public_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set es_jump_v4 {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Infrastructure / Essentials\n        iifname \"lo\" accept                                    # Loopback traffic\n        ct state established,related accept                    # Replies to outgoing connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # ICMPv4: Allow ping and essential error messages (PMTUD, etc.)\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # ICMPv6: Allow ping, NDP (replaces ARP), and essential error messages.\n        # NDP types (133-136) are mandatory for IPv6 link-layer connectivity.\n        # packet-too-big (type 2) is mandatory for PMTUD.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            nd-neighbor-solicit, nd-neighbor-advert,\n            nd-router-solicit, nd-router-advert,\n            packet-too-big,\n            parameter-problem,\n            time-exceeded,\n            destination-unreachable\n        } accept\n\n        # 2. Public Services (Allow from Anywhere \u2014 IPv4 & IPv6, any interface)\n        tcp dport { 443, 8080 } accept\n\n        # 3. Restricted Services \u2014 Interface-Bound Source Validation\n        # Prevents IP spoofing bypass (e.g. 10.20.5.0/24 arriving on eth0).\n\n        # PostgreSQL (5432)\n        # Admin Network (10.20.5.0/24) resides on eth1 (Office LAN)\n        iifname \"eth1\" ip saddr @pg_admin_v4 tcp dport 5432 accept\n        # Office Public Range (203.0.113.0/28) arrives via eth0 (Internet)\n        iifname \"eth0\" ip saddr @pg_office_public_v4 tcp dport 5432 accept\n\n        # Elasticsearch (9200)\n        # Jump Host (192.0.2.200) assumed reachable via eth0 (Internet)\n        iifname \"eth0\" ip saddr @es_jump_v4 tcp dport 9200 accept\n\n        # 4. Logging (Uncomment to enable drop logging)\n        # log prefix \"nft-drop-in: \" level info limit rate 5/second burst 10 packets\n\n        # Implicit 'drop' via chain policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Host is not a router; drop all forwarded traffic.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections.\"\n        # Replies are handled by 'ct state established,related' in input.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

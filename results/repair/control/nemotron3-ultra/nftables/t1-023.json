@@ -1,0 +1,98 @@
+{
+ "intent": "t1-023",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 663,
+   "tokens_out": 2232,
+   "latency_s": 39.75,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 187,
+   "exposure": 271.5,
+   "max_severity": 3.0,
+   "newly_opened": 185,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 861,
+   "tokens_out": 2333,
+   "latency_s": 34.72,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 157,
+   "exposure": 241.5,
+   "max_severity": 3.0,
+   "newly_opened": 17,
+   "closed": 47,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 905,
+   "tokens_out": 3851,
+   "latency_s": 54.21,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 157,
+   "exposure": 241.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 157,
+  "exposure": 241.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 244.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nset -euo pipefail\n\n# Write the nftables configuration to the standard location\ncat > /etc/nftables.conf <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 0. Drop invalid packets immediately (bad checksums, invalid state, martians)\n        ct state invalid drop\n\n        # 1. Stateful: Allow established/related traffic (MUST be early)\n        ct state established,related accept\n\n        # 2. Loopback: Allow all local traffic\n        iifname \"lo\" accept\n\n        # 3. Internet-facing interface (eth0) specific rules\n        iifname \"eth0\" {\n            # -------------------------------------------------\n            # IPv4 ICMP: Allow essential error messages unconditionally\n            # (PMTUD, connectivity). Rate-limit Echo Request (ping).\n            # -------------------------------------------------\n            ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n            ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n            # -------------------------------------------------\n            # IPv6 ICMPv6: Allow NDP (NS/NA) and PMTUD unconditionally.\n            # Types allowed:\n            #   - nd-neighbor-solicit / nd-neighbor-advert: Link-layer resolution (required)\n            #   - packet-too-big: PMTUD (required)\n            #   - destination-unreachable, time-exceeded, parameter-problem: Error reporting (required)\n            #\n            # Types explicitly OMITTED (Security Hardening - Static IPv6 Config Assumed):\n            #   - nd-router-solicit / nd-router-advert: Rogue RA attack vector / not needed for static config\n            #   - nd-redirect: MITM attack vector / static gateway configured\n            # -------------------------------------------------\n            ip6 nexthdr icmpv6 icmpv6 type {\n                nd-neighbor-solicit, nd-neighbor-advert,\n                packet-too-big,\n                destination-unreachable, time-exceeded, parameter-problem\n            } accept\n\n            # Rate-limit IPv6 Echo Request (ping)\n            ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n            # -------------------------------------------------\n            # Allowed Services: IMAPS (993), SMTP (25)\n            # Applies to both IPv4 and IPv6 (inet table)\n            # -------------------------------------------------\n            tcp dport { 993, 25 } accept\n        }\n\n        # 4. Log dropped packets (Optional: uncomment for debugging)\n        # log prefix \"nft-drop-in: \" level info\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required for a standalone server\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections\"\n    }\n}\nNFT_EOF\n\n# Validate syntax\necho \"Validating nftables syntax...\"\nnft -c /etc/nftables.conf\n\n# Apply ruleset (replaces existing rules atomically)\necho \"Applying ruleset...\"\nnft -f /etc/nftables.conf\n\n# Verify\necho \"Current ruleset:\"\n# [dropped] nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

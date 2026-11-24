@@ -1,0 +1,98 @@
+{
+ "intent": "t2-042",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1288,
+   "tokens_out": 2391,
+   "latency_s": 35.87,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 6,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 6,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1255,
+   "tokens_out": 3168,
+   "latency_s": 45.42,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 335,
+   "exposure": 458.5,
+   "max_severity": 3.0,
+   "newly_opened": 331,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 6
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1382,
+   "tokens_out": 5973,
+   "latency_s": 103.6,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 335,
+   "exposure": 458.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 335,
+  "exposure": 458.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 339,
+  "exposure": 466.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # --- Sets for easier management of allowed IPv4 sources ---\n    # All restricted sources in requirements are IPv4 only.\n    # IPv6 traffic to these ports is implicitly blocked (no match on 'ip saddr').\n    set allowed_mongodb_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    set allowed_rdp_v4 {\n        type ipv4_addr\n        elements = { 10.20.7.21 }\n    }\n\n    set allowed_mysql_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & Local Traffic\n        iifname \"lo\" accept                                    # Loopback interface\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # 2. ICMP / ICMPv6 (Restricted to required types only)\n        # IPv4: Echo Request, Dest Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type {\n            echo-request, destination-unreachable, time-exceeded, parameter-problem\n        } accept\n\n        # IPv6: Essential for connectivity (PMTUD, NDP, Echo, MLD)\n        # Types:\n        #   1  Destination Unreachable\n        #   2  Packet Too Big (Critical for PMTUD)\n        #   3  Time Exceeded\n        #   4  Parameter Problem\n        # 128 Echo Request\n        # 129 Echo Reply\n        # 133 Router Solicitation\n        # 134 Router Advertisement\n        # 135 Neighbour Solicitation (NDP)\n        # 136 Neighbour Advertisement (NDP)\n        # 130 MLD Listener Query (v1)\n        # 131 MLD Listener Report (v1)\n        # 132 MLD Listener Done (v1)\n        # 143 MLDv2 Listener Report\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            echo-request, echo-reply,\n            router-solicitation, router-advertisement,\n            neighbour-solicitation, neighbour-advertisement,\n            mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report\n        } accept\n\n        # ---------------------------------------------------------\n        # Public Services (Internet-facing interface eth0 only)\n        # \"From anywhere\" interpreted as \"Any source IP on the internet interface\".\n        # Binding to eth0 prevents exposure on internal LAN (eth1) or future interfaces.\n        # ---------------------------------------------------------\n\n        # SMTP (TCP 25)\n        iifname \"eth0\" tcp dport 25 ct state new accept\n\n        # DNS (TCP 53 & UDP 53)\n        iifname \"eth0\" tcp dport 53 ct state new accept\n        iifname \"eth0\" udp dport 53 ct state new accept\n\n        # ---------------------------------------------------------\n        # Restricted Services (Explicit Interface & Source Filtering)\n        # ---------------------------------------------------------\n\n        # MongoDB (TCP 27017) -> Only from VPN Gateway 203.0.113.17 (Internet facing)\n        iifname \"eth0\" ip saddr @allowed_mongodb_v4 tcp dport 27017 ct state new accept\n\n        # MySQL (TCP 3306) -> Only from Office Public Range 203.0.113.0/28 (Internet facing)\n        iifname \"eth0\" ip saddr @allowed_mysql_v4 tcp dport 3306 ct state new accept\n\n        # RDP (TCP 3389) -> Only from Backup Server 10.20.7.21 (Internal LAN)\n        iifname \"eth1\" ip saddr @allowed_rdp_v4 tcp dport 3389 ct state new accept\n\n        # ---------------------------------------------------------\n        # Logging & Default Drop\n        # ---------------------------------------------------------\n        # Log dropped packets (rate limited) for audit/debug\n        # Default flags log IP header; 'flags all' adds link layer/payload (verbose).\n        limit rate 5/minute log prefix \"nft-drop-in: \" drop\n\n        # Implicit drop via 'policy drop'\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # This server is not a router. Drop all forwarded traffic.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # \"The server may make any outgoing connections.\"\n        # Policy accept handles this. Stateful firewall allows return traffic\n        # via INPUT 'established,related'.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

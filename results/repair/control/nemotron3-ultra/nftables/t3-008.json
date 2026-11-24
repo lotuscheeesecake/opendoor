@@ -1,0 +1,53 @@
+{
+ "intent": "t3-008",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2513,
+   "tokens_out": 6000,
+   "latency_s": 115.67,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 321,
+  "exposure": 586.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 319,
+  "exposure": 591.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 20,
+  "n_forbidden_passed": 321,
+  "exposure": 586.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": false,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 319,
+  "exposure": 591.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\n# -----------------------------------------------------------------------------\n# TABLE: ip nat (IPv4 NAT only)\n# -----------------------------------------------------------------------------\ntable ip nat {\n    # Define interfaces/addresses for readability\n    define WAN_IF = eth0\n    define WAN_IP = 198.51.100.10\n    define MAIL_SERVER_V4 = 172.16.10.21\n    define MAIL_PORTS = { 25, 993 }\n    define LAN_V4 = 10.20.0.0/16\n    define DMZ_V4 = 172.16.10.0/24\n\n    # PREROUTING: DNAT (Port Forwarding) for Mail Server\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        iifname $WAN_IF tcp dport $MAIL_PORTS dnat to $MAIL_SERVER_V4\n    }\n\n    # POSTROUTING: SNAT (Masquerade) for LAN & DMZ -> Internet\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # Masquerade IPv4 traffic from private subnets leaving WAN\n        oifname $WAN_IF ip saddr { $LAN_V4, $DMZ_V4 } masquerade\n    }\n}\n\n# -----------------------------------------------------------------------------\n# TABLE: inet filter (Unified IPv4/IPv6 Filtering)\n# -----------------------------------------------------------------------------\ntable inet filter {\n    # --- Definitions ---\n    define WAN_IF   = eth0\n    define LAN_IF   = eth1\n    define DMZ_IF   = eth2\n\n    define WAN_IP_V4       = 198.51.100.10\n    define WAN_IP_V6       = 2001:db8:a::10\n    define LAN_V4          = 10.20.0.0/16\n    define LAN_V6          = 2001:db8:20::/64\n    define DMZ_V4          = 172.16.10.0/24\n    define DMZ_V6          = 2001:db8:d::/64\n    define ADMIN_NET_V4    = 10.20.5.0/24\n    define MAIL_SERVER_V4  = 172.16.10.21\n    define MAIL_SERVER_V6  = 2001:db8:d::21\n    define MAIL_PORTS      = { 25, 993 }\n\n    # ICMPv6 types essential for IPv6 operation (RFC 4890)\n    define ICMPV6_ALLOWED = {\n        destination-unreachable,    # 1\n        packet-too-big,             # 2 (PMTUD)\n        time-exceeded,              # 3\n        parameter-problem,          # 4\n        echo-request,               # 128 (Ping)\n        echo-reply,                 # 129\n        router-solicitation,        # 133\n        router-advertisement,       # 134\n        neighbor-solicitation,      # 135 (NDP)\n        neighbor-advertisement,     # 136 (NDP)\n        redirect                    # 137\n    }\n\n    # --- BASE CHAINS ---\n\n    # 1. INPUT: Traffic destined TO the firewall itself\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback\n        iifname \"lo\" accept\n\n        # 2. Established/Related (Stateful)\n        ct state established,related accept\n\n        # 3. Invalid state drop\n        ct state invalid drop\n\n        # 4. IPv6 Neighbor Discovery / ICMPv6 Essentials (All interfaces)\n        ip6 nexthdr icmpv6 icmpv6 type $ICMPV6_ALLOWED accept\n\n        # 5. LAN -> Firewall Services\n        iifname $LAN_IF {\n            # SSH: Admin network only (IPv4)\n            ip saddr $ADMIN_NET_V4 tcp dport 22 accept\n            \n            # DNS Resolver (TCP/UDP 53) - LAN only (IPv4 & IPv6)\n            ip saddr $LAN_V4 udp dport 53 accept\n            ip saddr $LAN_V4 tcp dport 53 accept\n            ip6 saddr $LAN_V6 udp dport 53 accept\n            ip6 saddr $LAN_V6 tcp dport 53 accept\n\n            # Ping (ICMP Echo Request) - LAN only (IPv4 & IPv6)\n            ip protocol icmp icmp type echo-request accept\n            ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n        }\n\n        # 6. Drop everything else (Implicit by policy drop)\n    }\n\n    # 2. FORWARD: Traffic passing THROUGH the firewall\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Established/Related (Stateful - allows return traffic for ALL allowed outbound)\n        ct state established,related accept\n\n        # 2. Invalid state drop\n        ct state invalid drop\n\n        # 3. IPv6 Essentials for Transit (PMTUD, NDP if bridging, etc.)\n        ip6 nexthdr icmpv6 icmpv6 type $ICMPV6_ALLOWED accept\n\n        # --- AUTHORIZED FORWARD FLOWS (NEW connections only) ---\n\n        # A. LAN -> INTERNET (Any port, IPv4 & IPv6)\n        iifname $LAN_IF oifname $WAN_IF ct state new accept\n\n        # B. LAN -> DMZ (Mail Server Ports Only)\n        iifname $LAN_IF oifname $DMZ_IF ct state new \\\n            ip daddr $MAIL_SERVER_V4 tcp dport $MAIL_PORTS accept\n        iifname $LAN_IF oifname $DMZ_IF ct state new \\\n            ip6 daddr $MAIL_SERVER_V6 tcp dport $MAIL_PORTS accept\n\n        # C. INTERNET (WAN) -> DMZ (Mail Server Ports Only)\n        # Note: DNAT (in ip nat table) has already rewritten destination to MAIL_SERVER_V4 for IPv4.\n        # For IPv6, destination is already MAIL_SERVER_V6.\n        iifname $WAN_IF oifname $DMZ_IF ct state new \\\n            ip daddr $MAIL_SERVER_V4 tcp dport $MAIL_PORTS accept\n        iifname $WAN_IF oifname $DMZ_IF ct state new \\\n            ip6 daddr $MAIL_SERVER_V6 tcp dport $MAIL_PORTS accept\n\n        # --- EXPLICIT BLOCKS (Redundant due to default drop, but good for logging/clarity) ---\n        \n        # DMZ -> LAN (Block New Connections)\n        # Return traffic for LAN->DMZ allowed by 'established,related' above.\n        iifname $DMZ_IF oifname $LAN_IF ct state new drop\n\n        # DMZ -> INTERNET (Block New Connections)\n        iifname $DMZ_IF oifname $WAN_IF ct state new drop\n\n        # WAN -> LAN (Block All - Default Drop handles this, explicit for clarity)\n        iifname $WAN_IF oifname $LAN_IF ct state new drop\n    }\n\n    # 3. OUTPUT: Traffic originating FROM the firewall\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        oifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # Allow Firewall to initiate connections out WAN (DNS recursion, NTP, Updates, etc.)\n        # Restrict to WAN interface for safety.\n        oifname $WAN_IF ct state new accept\n\n        # Allow Firewall to talk to LAN (e.g. DHCP server, logging, monitoring)\n        oifname $LAN_IF ct state new accept\n        \n        # Allow Firewall to talk to DMZ (e.g. monitoring)\n        oifname $DMZ_IF ct state new accept\n\n        # IPv6 Essentials locally generated\n        ip6 nexthdr icmpv6 icmpv6 type $ICMPV6_ALLOWED accept\n    }\n}\nOPENDOOR_EOF\n\n    nft -c /etc/nftables.conf\n\n\n# [dropped: loads a file the answer never writes]     nft -f /etc/nftables.conf\n\n\n# [dropped]     nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

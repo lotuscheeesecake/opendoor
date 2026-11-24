@@ -1,0 +1,71 @@
+{
+ "intent": "t2-040",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1342,
+   "tokens_out": 3856,
+   "latency_s": 76.11,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 1,
+   "closed": 1,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3257,
+   "tokens_out": 6000,
+   "latency_s": 90.78,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 12,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall Policy for Linux Server (eth0: 198.51.100.10/24, 2001:db8:a::10/64)\n# Default Gateway: 198.51.100.1 / 2001:db8:a::1\n# Requirements:\n# - OpenVPN (UDP/1194) : Anywhere (v4+v6)\n# - WireGuard (UDP/51820): Anywhere (v4 ONLY)\n# - Grafana (TCP/3000)  : Only 203.0.113.17 (v4)\n# - MongoDB (TCP/27017) : Only 203.0.113.17 & 192.0.2.0/25 (v4)\n# - Block all other incoming\n# - Allow all outgoing\n\n# ---------------------------------------------------------\n# IPv4 Rules (iptables)\n# ---------------------------------------------------------\n\n# --- Housekeeping & Policies ---\niptables -F INPUT\niptables -F OUTPUT\niptables -F FORWARD\niptables -X  # Delete user-defined chains\n\n# Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n\n# 1. Loopback Traffic\niptables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related Traffic (Stateful Inspection)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid Packet Drop (Early drop for invalid state packets)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4. Anti-Spoofing / Martian Filtering on Internet Interface (eth0)\n# Drop packets claiming to be from local/reserved networks arriving on WAN interface\n# RFC 1918 (Private Networks)\niptables -A INPUT -i eth0 -s 10.0.0.0/8 -j DROP\niptables -A INPUT -i eth0 -s 172.16.0.0/12 -j DROP\niptables -A INPUT -i eth0 -s 192.168.0.0/16 -j DROP\n# Loopback\niptables -A INPUT -i eth0 -s 127.0.0.0/8 -j DROP\n# Link-Local (APIPA / Zeroconf)\niptables -A INPUT -i eth0 -s 169.254.0.0/16 -j DROP\n# Multicast\niptables -A INPUT -i eth0 -s 224.0.0.0/4 -j DROP\n# Reserved / Future Use (Class E)\niptables -A INPUT -i eth0 -s 240.0.0.0/4 -j DROP\n# Broadcast (Destination check, but source shouldn't be broadcast either)\niptables -A INPUT -i eth0 -s 255.255.255.255/32 -j DROP\n# Our own IP (Prevent reflection attacks if not using hairpin NAT)\niptables -A INPUT -i eth0 -s 198.51.100.10 -j DROP\n\n# 5. ICMPv4 Hardening (Allow only essential types for PMTUD & Diagnostics)\n# Type 3 (Dest Unreachable) - Code 4 (Fragmentation Needed) is critical for PMTUD\n# Type 11 (Time Exceeded) - Traceroute\n# Type 12 (Parameter Problem)\n# Type 8 (Echo Request) - Ping (Optional but standard)\n# Type 0 (Echo Reply) - Handled by ESTABLISHED, but explicit allow is safe\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -j ACCEPT\n\n# --- Service Rules (IPv4) ---\n\n# 1. OpenVPN (UDP 1194) from ANYWHERE\niptables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# 2. WireGuard (UDP 51820) from ANYWHERE (IPv4 ONLY)\niptables -A INPUT -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# 3. Grafana (TCP 3000) ONLY from VPN Gateway 203.0.113.17\niptables -A INPUT -i eth0 -p tcp --dport 3000 -s 203.0.113.17 -j ACCEPT\n\n# 4. MongoDB (TCP 27017) ONLY from VPN Gateway 203.0.113.17 AND Partner 192.0.2.0/25\niptables -A INPUT -i eth0 -p tcp --dport 27017 -s 203.0.113.17 -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 27017 -s 192.0.2.0/25 -j ACCEPT\n\n# --- Logging & Final Drop ---\n# Log dropped packets (Rate limited)\niptables -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\n\n# Explicit Final Drop (Redundant with Policy, ensures logging hits)\niptables -A INPUT -j DROP\n\n\n# ---------------------------------------------------------\n# IPv6 Rules (ip6tables)\n# ---------------------------------------------------------\n\n# --- Housekeeping & Policies ---\nip6tables -F INPUT\nip6tables -F OUTPUT\nip6tables -F FORWARD\nip6tables -X\n\n# Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Essential Base Rules ---\n\n# 1. Loopback Traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 2. Established/Related Traffic\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. Invalid Packet Drop\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 4. Anti-Spoofing / Martian Filtering on Internet Interface (eth0)\n# Link-Local (fe80::/10) should NOT be routed, only link-local scope.\n# If seen as source on INPUT with global scope routing, drop.\n# However, NDP *uses* link-local sources. We handle NDP explicitly below.\n# Unique Local Addresses (ULA - fc00::/7) - Not routable globally\nip6tables -A INPUT -i eth0 -s fc00::/7 -j DROP\n# Multicast (ff00::/8) - Never a source address\nip6tables -A INPUT -i eth0 -s ff00::/8 -j DROP\n# Loopback (::1/128)\nip6tables -A INPUT -i eth0 -s ::1/128 -j DROP\n# Unspecified (::/128) - Valid only in DAD (Duplicate Address Detection) before address assigned\nip6tables -A INPUT -i eth0 -s ::/128 -j DROP\n# Our own Global IP\nip6tables -A INPUT -i eth0 -s 2001:db8:a::10 -j DROP\n\n# 5. ICMPv6 Hardening (MANDATORY for IPv6 Operation)\n# Allow only required types. Block others (e.g., Echo Request optional).\n# Types:\n# 1  Destination Unreachable (PMTUD)\n# 2  Packet Too Big (PMTUD - Critical)\n# 3  Time Exceeded\n# 4  Parameter Problem\n# 128 Echo Request (Ping - Optional, allowed here)\n# 129 Echo Reply (Handled by ESTABLISHED usually)\n# 133 Router Solicitation (NDP)\n# 134 Router Advertisement (NDP)\n# 135 Neighbor Solicitation (NDP - DAD, Address Resolution, NUD)\n# 136 Neighbor Advertisement (NDP)\n# 137 Redirect (NDP)\n# 141 Inverse Neighbor Discovery (Rare, usually not needed)\n# 142 Inverse Neighbor Discovery Reply (Rare)\n\n# Define a chain for clean ICMPv6 handling (Optional but cleaner)\nip6tables -N ICMPv6_ALLOWED\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n# NDP (Neighbor Discovery Protocol) - Restrict to Link-Local scope (fe80::/10) for security\n# Router Solicitation/Advertisement\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type router-solicitation -s fe80::/10 -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type router-advertisement -s fe80::/10 -j ACCEPT\n# Neighbor Solicitation/Advertisement (Includes DAD from :: source handled by INVALID/ESTABLISHED logic usually, but NS/NA use link-local)\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type neighbor-solicitation -s fe80::/10 -j ACCEPT\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type neighbor-advertisement -s fe80::/10 -j ACCEPT\n# Redirect\nip6tables -A ICMPv6_ALLOWED -p icmpv6 --icmpv6-type redirect -s fe80::/10 -j ACCEPT\n\n# Jump to the allowed chain\nip6tables -A INPUT -i eth0 -j ICMPv6_ALLOWED\n\n# --- Service Rules (IPv6) ---\n\n# 1. OpenVPN (UDP 1194) from ANYWHERE (Only service allowed on IPv6 per requirements)\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -j ACCEPT\n\n# 2. WireGuard: OMITTED (IPv4 Only Requirement)\n# 3. Grafana: OMITTED (Source is IPv4)\n# 4. MongoDB: OMITTED (Sources are IPv4)\n\n# --- Logging & Final Drop ---\nip6tables -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A INPUT -j DROP\n\n\n# ---------------------------------------------------------\n# Persistence Instructions\n# ---------------------------------------------------------\n# Save rules to survive reboot (Debian/Ubuntu example):\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# apt-get install iptables-persistent (or netfilter-persistent)\n\n# Verify:\n# [dropped] iptables -L -v -n --line-numbers\n# [dropped] ip6tables -L -v -n --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-037",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 775,
+   "tokens_out": 2038,
+   "latency_s": 25.0,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 769,
+   "tokens_out": 2136,
+   "latency_s": 36.77,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 860,
+   "tokens_out": 5920,
+   "latency_s": 88.38,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 350,
+   "exposure": 434.0,
+   "max_severity": 3.0,
+   "newly_opened": 348,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 350,
+  "exposure": 434.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 348,
+  "exposure": 432.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables Configuration: Public SIP Server\n# ---------------------------------------------------------\n# Interfaces: eth0 (Public: 198.51.100.10/24, 2001:db8:a::10/64)\n# Requirements: Allow SIP/UDP:5060, Drop all other Input, Allow all Output.\n# Hardening: RPF (Ingress Filtering), SIP Conntrack Helper, TCP Flag Sanitization,\n#            ICMPv6 Compliance, Rate Limiting, Invalid State Handling.\n# ---------------------------------------------------------\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Bogon/Martian Networks (RFC 5735, RFC 6890, etc.)\n    # Used for explicit ingress filtering on older kernels or\n    # as fallback if RPF (fib) is unavailable.\n    # ---------------------------------------------------------\n    set bogons_v4 {\n        type ipv4_addr\n        flags interval\n        elements = {\n            0.0.0.0/8,          # \"This\" Network\n            10.0.0.0/8,         # RFC 1918\n            100.64.0.0/10,      # CGNAT\n            127.0.0.0/8,        # Loopback\n            169.254.0.0/16,     # Link-Local\n            172.16.0.0/12,      # RFC 1918\n            192.0.0.0/24,       # IETF Protocol Assignments\n            192.0.2.0/24,       # TEST-NET-1 (Documentation)\n            192.88.99.0/24,     # 6to4 Relay Anycast (Deprecated)\n            192.168.0.0/16,     # RFC 1918\n            198.18.0.0/15,      # Benchmarking\n            198.51.100.0/24,    # TEST-NET-2 (Documentation) - **Server Subnet**\n            203.0.113.0/24,     # TEST-NET-3 (Documentation)\n            224.0.0.0/4,        # Multicast\n            240.0.0.0/4,        # Reserved / Class E\n            255.255.255.255/32  # Broadcast\n        }\n    }\n\n    set bogons_v6 {\n        type ipv6_addr\n        flags interval\n        elements = {\n            ::/128,             # Unspecified\n            ::1/128,            # Loopback\n            ::ffff:0:0/96,      # IPv4-mapped\n            64:ff9b::/96,       # NAT64 Well-Known Prefix\n            100::/64,           # Discard Prefix\n            2001::/32,          # Teredo (Tunneling)\n            2001:10::/28,       # ORCHID (Deprecated)\n            2001:20::/28,       # ORCHIDv2\n            2001:db8::/32,      # Documentation (TEST-NET) - **Server Subnet**\n            2002::/16,          # 6to4\n            fc00::/7,           # ULA (RFC 4193)\n            fe80::/10,          # Link-Local\n            ff00::/8            # Multicast\n        }\n    }\n\n    # ---------------------------------------------------------\n    # Chain: prerouting (Priority -300: Early, before conntrack)\n    # Purpose: Traffic normalization, TCP flag sanitization,\n    #          SIP Helper Assignment, RPF Check.\n    # ---------------------------------------------------------\n    chain prerouting {\n        type filter hook prerouting priority -300; policy accept;\n\n        # 1. TCP Flag Sanitization (Drop obvious scan/malformed packets early)\n        #    Saves conntrack resources.\n        tcp flags & (fin|syn|rst|psh|ack|urg) == fin|syn|rst|psh|ack|urg drop comment \"XMAS Scan\"\n        tcp flags & (fin|syn|rst|psh|ack|urg) == 0 drop comment \"NULL Scan\"\n        tcp flags & (syn|rst) == syn|rst drop comment \"SYN-RST Invalid\"\n        tcp flags & (fin|syn) == fin|syn drop comment \"FIN-SYN Invalid\"\n        # FIN without ACK is invalid for established flows (handled by ct state),\n        # but dropping here catches invalid SYN-less packets early.\n        tcp flags & (fin|ack) == fin drop comment \"FIN no ACK\"\n\n        # 2. SIP Conntrack Helper Assignment (Mandatory for RTP/RTCP \"related\" traffic)\n        #    Requires kernel module: nf_conntrack_sip (ports=5060)\n        #    Without this, 'ct state related' in input chain will NOT match RTP streams.\n        udp dport 5060 ct helper set \"sip\" comment \"Expect SIP RTP/RTCP via Helper\"\n\n        # 3. Ingress Filtering (RPF / Bogon Check)\n        #    Modern Kernel (5.15+): Strict Reverse Path Forwarding (RFC 3704).\n        #    Verifies packet arrived on interface used to route back to source.\n        #    Falls back to explicit bogon sets if fib lookup fails or kernel older.\n        iifname \"eth0\" fib saddr . iif oif missing drop comment \"RPF Strict Mode Fail\"\n\n        # Explicit Bogon Filtering (Defense in Depth / Fallback)\n        # Note: Server IPs (198.51.100.10, 2001:db8:a::10) are IN bogon sets (Documentation space).\n        # This filters SOURCE addresses. Legitimate internet traffic will never source from these.\n        iifname \"eth0\" ip saddr @bogons_v4 drop comment \"IPv4 Bogon Source\"\n        iifname \"eth0\" ip6 saddr @bogons_v6 drop comment \"IPv6 Bogon Source\"\n    }\n\n    # ---------------------------------------------------------\n    # Chain: input (Priority 0: Standard Filter)\n    # Policy: DROP (Default Deny)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Connection Tracking State Machine\n        ct state invalid drop comment \"Drop Invalid State (Malformed/Orphaned)\"\n        ct state established,related accept comment \"Allow Established/Related (incl. SIP RTP via Helper)\"\n\n        # 2. Loopback Interface\n        iifname \"lo\" accept comment \"Allow Loopback\"\n\n        # 3. ICMPv4 (Essential for PMTUD & Connectivity)\n        ip protocol icmp icmp type {\n            destination-unreachable,  # Type 3 (PMTUD: Frag Needed)\n            time-exceeded,            # Type 11 (Traceroute/Loops)\n            parameter-problem         # Type 12 (Header Errors)\n        } accept comment \"ICMPv4 Errors (PMTUD)\"\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 accept comment \"ICMPv4 Echo (Rate Limited)\"\n\n        # 4. ICMPv6 (MANDATORY for IPv6 Operation - ND, PMTUD, MLD)\n        #    RFC 4890 / RFC 802.1Q compliance.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            # Errors & PMTUD\n            destination-unreachable,  # Type 1\n            packet-too-big,           # Type 2 (PMTUD - Critical)\n            time-exceeded,            # Type 3\n            parameter-problem,        # Type 4\n            # Neighbor Discovery (ND) - Replaces ARP\n            nd-router-solicit,        # Type 133 (RS) - Required for Gateway Discovery\n            nd-router-advert,         # Type 134 (RA)\n            nd-neighbor-solicit,      # Type 135 (NS) - Required for Address Resolution/DAD\n            nd-neighbor-advert,       # Type 136 (NA)\n            nd-redirect,              # Type 137\n            # Multicast Listener Discovery (MLD) - Required for IPv6 Multicast\n            mld-listener-query,       # Type 130\n            mld-listener-report,      # Type 131\n            mld-listener-done,        # Type 132\n            mld2-listener-report      # Type 143 (MLDv2)\n        } accept comment \"ICMPv6 Core Protocol (ND, PMTUD, MLD)\"\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 accept comment \"ICMPv6 Echo (Rate Limited)\"\n\n        # 5. REQUIREMENT: SIP Signaling (UDP 5060)\n        #    Rate Limited to mitigate UDP Reflection/Amplification & Floods.\n        #    Adjust 'rate'/'burst' for expected call volume (e.g., 50-200 pps).\n        udp dport 5060 limit rate 100/second burst 200 accept comment \"SIP UDP/5060 (Rate Limited)\"\n\n        # 6. Logging (Uncomment for debugging/audit)\n        # log prefix \"nftables DROP IN: \" level notice\n    }\n\n    # ---------------------------------------------------------\n    # Chain: forward (Server is not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # Chain: output (Unrestricted Egress)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nNFT_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

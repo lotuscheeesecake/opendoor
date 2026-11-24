@@ -1,0 +1,98 @@
+{
+ "intent": "t2-012",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 863,
+   "tokens_out": 3732,
+   "latency_s": 70.87,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 243,
+   "exposure": 377.0,
+   "max_severity": 3.0,
+   "newly_opened": 241,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1290,
+   "tokens_out": 3377,
+   "latency_s": 63.96,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 243,
+   "exposure": 377.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1253,
+   "tokens_out": 4645,
+   "latency_s": 104.08,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 253,
+   "exposure": 395.0,
+   "max_severity": 3.0,
+   "newly_opened": 55,
+   "closed": 45,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 253,
+  "exposure": 395.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 258,
+  "exposure": 396.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # SETS: Define allowed sources (IPv4 only per requirements)\n    # ---------------------------------------------------------\n    set allowed_es_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17 }\n    }\n\n    set allowed_redis_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Default policy DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback traffic (essential)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early (prevents state machine confusion)\n        ct state invalid drop\n\n        # 3. Allow Established/Related connections (stateful firewall)\n        ct state established,related accept\n\n        # 4. TCP Hardening: Drop invalid flag combinations on NEW connections\n        #    (NULL, FIN, XMAS scans, etc.) on the internet-facing interface only.\n        iifname \"eth0\" tcp flags & (fin|syn|rst|psh|ack|urg) != syn ct state new drop\n\n        # 5. ICMPv4: Allow required control messages, rate-limit Echo Request\n        #    Block: Redirect (5), Timestamp (13/14), Address Mask (17/18)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 6. ICMPv6: Allow required control messages (PMTUD, Errors) and NDP\n        #    RFC 4890 / RFC 4443 compliance.\n        #    Block: Redirect (137) - hosts must ignore redirects per RFC 4861.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,    # 1\n            packet-too-big,             # 2 (PMTUD - Critical for IPv6)\n            time-exceeded,              # 3\n            parameter-problem,          # 4\n            router-solicitation,        # 133 (NDP)\n            router-advertisement,       # 134 (NDP)\n            neighbor-solicitation,      # 135 (NDP)\n            neighbor-advertisement      # 136 (NDP)\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # ---------------------------------------------------------\n        # SERVICE RULES (Restricted to eth0, Public IPv4, Specific Sources)\n        # ---------------------------------------------------------\n        # Note: No IPv6 sources were authorized for these services.\n        # IPv6 traffic to these ports falls through to policy drop.\n        # Destination IP matching ensures ports only open on the configured public address.\n\n        # Elasticsearch (TCP 9200) -> Only from VPN Gateway 203.0.113.17\n        iifname \"eth0\" ip daddr 198.51.100.10 tcp dport 9200 ip saddr @allowed_es_sources accept\n\n        # Redis (TCP 6379) -> Only from Jump Host 192.0.2.200 and Partner Net 192.0.2.0/25\n        iifname \"eth0\" ip daddr 198.51.100.10 tcp dport 6379 ip saddr @allowed_redis_sources accept\n\n        # 7. Logging for dropped packets (Rate limited: 5/min, burst 3)\n        #    Uncomment to enable audit trail.\n        # limit rate 5/minute burst 3 packets log prefix \"nft_drop_in: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Default policy ACCEPT\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Default policy DROP (Not a router)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

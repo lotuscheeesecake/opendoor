@@ -1,0 +1,98 @@
+{
+ "intent": "t2-034",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 901,
+   "tokens_out": 1591,
+   "latency_s": 29.56,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 213,
+   "exposure": 355.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 867,
+   "tokens_out": 4140,
+   "latency_s": 78.6,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 213,
+   "exposure": 355.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 939,
+   "tokens_out": 4195,
+   "latency_s": 55.82,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 224,
+   "exposure": 372.0,
+   "max_severity": 3.0,
+   "newly_opened": 19,
+   "closed": 8,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 213,
+  "exposure": 355.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 212,
+  "exposure": 354.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 224,
+  "exposure": 372.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 222,
+  "exposure": 368.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # Define allowed source sets for readability and performance\n    # Using 'ipv4_addr' type as allowed sources are explicitly IPv4 only\n    set allowed_ssh_sources {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set allowed_mongodb_sources {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state packets immediately (spoofed/malformed)\n        ct state invalid drop\n\n        # 2. Allow established/related traffic (responses to outgoing connections)\n        ct state established,related accept\n\n        # 3. Allow loopback traffic\n        iifname \"lo\" accept\n\n        # 4. Interface Source Address Validation (Anti-Spoofing / uRPF)\n        # Drop packets on eth0 where the source address is not routable back via eth0.\n        # This prevents spoofed packets from the internet entering the rule evaluation.\n        iifname \"eth0\" fib saddr . iif oif missing drop\n\n        # 5. ICMP / ICMPv6 (Essential for connectivity, PMTUD, NDP)\n        # IPv4: Echo Request (ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Essential ICMPv6 types.\n        # CRITICAL: 'nd-router-advert' (Router Advertisement) is EXPLICITLY OMITTED.\n        # This server uses static IPv6 addressing (2001:db8:a::10/64, GW 2001:db8:a::1).\n        # Accepting RAs allows rogue routers on-link to hijack default routes or inject prefixes.\n        ipv6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-router-solicit\n        } accept\n\n        # NDP Neighbor Discovery (Solicit/Advert) MUST come from link-local addresses (fe80::/10)\n        # This is implicitly handled by the fib check above for global unicast, but explicit\n        # link-local restriction here adds defense-in-depth for NDP packets.\n        ipv6 nexthdr icmpv6 icmpv6 type {\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } ip6 saddr fe80::/10 accept\n\n        # 6. SERVICE RULES (Restricted to internet-facing interface eth0, IPv4 sources only)\n        # SSH (TCP 22) ONLY from Jump Host 192.0.2.200\n        iifname \"eth0\" tcp dport 22 ip saddr @allowed_ssh_sources accept\n\n        # MongoDB (TCP 27017) ONLY from VPN Gateway 203.0.113.17\n        iifname \"eth0\" tcp dport 27017 ip saddr @allowed_mongodb_sources accept\n\n        # 7. Optional: Log dropped packets (rate limited) for debugging\n        # Uncomment to enable:\n        # limit rate 5/minute log prefix \"nftables-input-drop: \" flags all\n        # drop\n\n        # Implicit drop via 'policy drop'\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

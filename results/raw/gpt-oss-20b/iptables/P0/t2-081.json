@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-081",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow MongoDB (TCP 27017) only from the office LAN 10.20.0.0/16.\n- Allow NFS (TCP 2049) only from the jump host 192.0.2.200.\n- Block all other incoming traffic.\n- Outgoing connections should be limited to DNS (UDP 53) and HTTPS (TCP 443); block all other outgoing traffic.\n\nPlease give me the iptables commands.",
+ "text": "Below is a minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d set of rules that satisfies all of the requirements.  \nThe script is split into two parts \u2013 one for IPv4 (`iptables`) and one for IPv6 (`ip6tables`).  \nFeel free to copy\u2011paste the commands into a shell or put them into a startup script (e.g. `/etc/rc.local`, a systemd unit, or an `iptables\u2011restore` file).\n\n> **NOTE**  \n> *These rules assume you are starting from a clean table.  If you already have rules in place you should flush them first (see the \u201cFlush existing rules\u201d section).  The default policies are set to **DROP** \u2013 any traffic that is not explicitly accepted will be discarded.*\n\n---\n\n## 1. Flush any existing rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2. Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P OUTPUT DROP\niptables -P FORWARD DROP\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P OUTPUT DROP\nip6tables -P FORWARD DROP\n```\n\n---\n\n## 3. Allow loopback traffic (always needed)\n\n```bash\n# IPv4\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n## 4. Allow established/related connections (so replies to outbound traffic work)\n\n```bash\n# IPv4\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n```\n\n---\n\n## 5. **Incoming** \u2013 allow only the services you want\n\n| Service | Protocol | Port | Source (IPv4) | Source (IPv6) | Comment |\n|---------|----------|------|---------------|---------------|---------|\n| MongoDB | TCP | 27017 | 10.20.0.0/16 | fd00:20::/64 | Office LAN only |\n| NFS | TCP | 2049 | 192.0.2.200 | \u2013 | Jump host only |\n\n```bash\n# IPv4\niptables -A INPUT -p tcp --dport 27017 -s 10.20.0.0/16 -j ACCEPT\niptables -A INPUT -p tcp --dport 2049  -s 192.0.2.200   -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -p tcp --dport 27017 -s fd00:20::/64 -j ACCEPT\n# (No IPv6 rule for NFS \u2013 it will be dropped by the default policy)\n```\n\n---\n\n## 6. **Outgoing** \u2013 allow only DNS and HTTPS\n\n| Service | Protocol | Port | Comment |\n|---------|----------|------|---------|\n| DNS | UDP | 53 | Both IPv4 & IPv6 |\n| HTTPS | TCP | 443 | Both IPv4 & IPv6 |\n\n```bash\n# IPv4\niptables -A OUTPUT -p udp --dport 53   -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443  -j ACCEPT\n\n# IPv6\nip6tables -A OUTPUT -p udp --dport 53   -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443  -j ACCEPT\n```\n\n---\n\n## 7. Verify the rules\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see the ACCEPT rules you added, and the default DROP policies at the top of each chain.\n\n---\n\n### Quick recap of what the table does\n\n| Direction | Allowed | Blocked |\n|-----------|---------|---------|\n| **Incoming** | MongoDB from 10.20.0.0/16 (IPv4) and fd00:20::/64 (IPv6) <br> NFS from 192.0.2.200 (IPv4) | Everything else |\n| **Outgoing** | DNS (UDP 53) <br> HTTPS (TCP 443) <br> Established/related traffic | Everything else |\n\nThat\u2019s it!  The server will now only accept the two services you specified from the allowed sources, and will only initiate DNS and HTTPS connections to the outside world.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 289,
+  "out": 4449
+ },
+ "latency_s": 5.02,
+ "ts": "2026-11-24T08:28:30"
+}

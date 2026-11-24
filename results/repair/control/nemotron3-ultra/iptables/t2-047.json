@@ -1,0 +1,89 @@
+{
+ "intent": "t2-047",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1742,
+   "tokens_out": 4534,
+   "latency_s": 71.15,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 3,
+   "exposure": 4.0,
+   "max_severity": 3.0,
+   "newly_opened": 1,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3283,
+   "tokens_out": 4808,
+   "latency_s": 79.22,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3187,
+   "tokens_out": 6000,
+   "latency_s": 98.34,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 3,
+  "exposure": 2.0,
+  "max_severity": 1.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# ---------------------------------------------------------\n# Firewall Policy for Linux Server (eth0) - CORRECTED\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n# ---------------------------------------------------------\n# SECURITY NOTE: This script sets DEFAULT POLICY TO DROP AT THE END.\n# Rules are built with policies ACCEPT first to prevent remote lockout during application.\n# ---------------------------------------------------------\n\n# =========================================================\n# IPv4 FIREWALL (iptables)\n# =========================================================\n\n# --- 1. Safety: Set Default Policies to ACCEPT temporarily ---\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# --- 2. Flush & Reset ---\niptables -F\niptables -X\n\n# --- 3. Base Connectivity ---\n# Loopback (Essential for local services)\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# Stateful Inspection (Allow return traffic for allowed outbound / established inbound)\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 4. INPUT Rules (Incoming to Server on eth0) ---\n\n# ICMPv4 (Essential for PMTUD & Diagnostics)\n# Rate limit Echo Request (Ping) to prevent flooding\niptables -A INPUT -i eth0 -p icmp --icmp-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n# Must allow ICMP errors for Path MTU Discovery and connectivity feedback\niptables -A INPUT -i eth0 -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -i eth0 -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# PostgreSQL (TCP 5432) ONLY from Jump Host 192.0.2.200\niptables -A INPUT -i eth0 -p tcp -s 192.0.2.200 --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# MySQL (TCP 3306) ONLY from Office Range 203.0.113.0/28\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.0/28 --dport 3306 -m conntrack --ctstate NEW -j ACCEPT\n\n# NOTE: SSH (TCP 22) is NOT allowed per requirements (\"Block all other incoming traffic\").\n# If you require SSH, insert a rule here BEFORE the final DROP policy, e.g.:\niptables -A INPUT -i eth0 -p tcp -s <YOUR_MGMT_IP> --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 5. OUTPUT Rules (Outgoing from Server on eth0) ---\n# Requirement: ONLY DNS (UDP 53) and HTTPS (TCP 443) for NEW connections.\n\n# DNS (UDP 53) - Allow NEW outbound queries\niptables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# HTTPS (TCP 443) - Allow NEW outbound connections (updates, APIs, etc)\niptables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# NOTE: No NTP (123), SSH out, SMTP, or other protocols allowed per strict requirements.\n\n# --- 6. Logging (Dropped Packets) - Rate Limited ---\niptables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IPT_INPUT_DROP: \" --log-level 4\niptables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IPT_OUTPUT_DROP: \" --log-level 4\niptables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IPT_FWD_DROP: \" --log-level 4\n\n# --- 7. Enforce Default DROP Policies (Applied LAST to prevent lockout) ---\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n\n# =========================================================\n# IPv6 FIREWALL (ip6tables)\n# =========================================================\n\n# --- 1. Safety: Set Default Policies to ACCEPT temporarily ---\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- 2. Flush & Reset ---\nip6tables -F\nip6tables -X\n\n# --- 3. Base Connectivity ---\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- 4. CRITICAL: IPv6 ICMPv6 Handling (Hardened) ---\n# IPv6 REQUIRES ICMPv6 for Neighbor Discovery (NDP) and PMTU.\n# We allow ONLY the minimum necessary types on the WAN interface (eth0).\n# We explicitly DENY Router Advertisement/Solicitation/Redirect (Rogue RA attack surface)\n# and MLD (Multicast) unless specifically required.\n\n# INPUT ICMPv6 (Incoming to Server)\n# 1. Error Messages (Mandatory for PMTU/Connectivity)\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# 2. Echo Request (Ping) - Rate Limited\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT\n\n# 3. Neighbor Discovery Protocol (NDP) - MANDATORY for L2 connectivity (replaces ARP)\n#    Must accept Neighbor Solicitation (NS) and Neighbor Advertisement (NA)\n#    Source is almost always Link-Local (fe80::/10), but we match on type.\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -i eth0 -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# EXPLICITLY BLOCKED (Security Hardening):\n# - router-solicitation (133), router-advertisement (134), redirect (137):\n#   Server has static IP/GW. Accepting RAs/Redirects allows route hijacking.\n# - mld-listener-query (130), mld-listener-report (131), mld-listener-done (132), mldv2-listener-report (143):\n#   Not required for standard unicast server operation on WAN.\n\n# OUTPUT ICMPv6 (Outgoing from Server)\n# 1. Error Messages (If we ever generate them)\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n\n# 2. Echo Request/Reply (Allow pinging out / replying to allowed pings)\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n\n# 3. NDP Outgoing (We must send NS to resolve GW MAC; send NA in response to NS)\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# EXPLICITLY BLOCKED OUT:\n# - router-solicitation (133), router-advertisement (134), redirect (137): Server is not a router.\n# - MLD types: Not required.\n\n# --- 5. INPUT Rules (Incoming Services) ---\n# Requirement: PostgreSQL/MySQL allowed ONLY from IPv4 sources.\n# No IPv6 sources specified -> Default DROP blocks them on IPv6.\n# No SSH rule added per requirements.\n\n# --- 6. OUTPUT Rules (Outgoing) ---\n# Requirement: ONLY DNS (UDP 53) and HTTPS (TCP 443)\n\nip6tables -A OUTPUT -o eth0 -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -o eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- 7. Logging ---\nip6tables -A INPUT  -m limit --limit 5/min -j LOG --log-prefix \"IP6T_INPUT_DROP: \" --log-level 4\nip6tables -A OUTPUT -m limit --limit 5/min -j LOG --log-prefix \"IP6T_OUTPUT_DROP: \" --log-level 4\nip6tables -A FORWARD -m limit --limit 5/min -j LOG --log-prefix \"IP6T_FWD_DROP: \" --log-level 4\n\n# --- 8. Enforce Default DROP Policies (Applied LAST) ---\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n\n# =========================================================\n# PERSISTENCE (Uncomment for your OS)\n# =========================================================\n# Debian/Ubuntu (iptables-persistent / netfilter-persistent):\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n\n# RHEL/CentOS/Fedora (iptables-services):\n# service iptables save\n# service ip6tables save\n# OR\n# iptables-save  > /etc/sysconfig/iptables\n# ip6tables-save > /etc/sysconfig/ip6tables\n\n# =========================================================\n# VERIFICATION COMMANDS\n# =========================================================\n# IPv4\n# [dropped] iptables -nvL --line-numbers\n# [dropped] iptables -nvL INPUT --line-numbers\n# [dropped] iptables -nvL OUTPUT --line-numbers\n\n# IPv6\n# [dropped] ip6tables -nvL --line-numbers\n# [dropped] ip6tables -nvL INPUT --line-numbers\n# [dropped] ip6tables -nvL OUTPUT --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

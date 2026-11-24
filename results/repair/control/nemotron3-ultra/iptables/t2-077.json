@@ -1,0 +1,89 @@
+{
+ "intent": "t2-077",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1554,
+   "tokens_out": 3697,
+   "latency_s": 53.64,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2241,
+   "tokens_out": 3843,
+   "latency_s": 59.24,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2261,
+   "tokens_out": 6000,
+   "latency_s": 82.23,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 5.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 5,
+  "exposure": 5.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration script for dual-stack server\n# Run as root. Test with 'iptables-apply' or console access to avoid lockout.\n# Security Review Fixes:\n# 1. Removed assumed IPv6 SSH allow rule (requirement only specified IPv4 gateway 203.0.113.17).\n# 2. Removed assumed IPv6 SNMP allow rule (requirement only specified IPv4 admin net 10.20.5.0/24).\n# 3. \"Block all other incoming traffic\" implies default deny for unauthorized IPv6 sources.\n\nset -e\n\n### --- IPv4 (iptables) --- ###\n\n# 1. Safety: Set default policies to ACCEPT before flushing rules\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\n\n# 2. Clean slate\niptables -F\niptables -X\niptables -Z\n\n# 3. Baseline: Stateful tracking & Loopback\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 4. ICMP (IPv4): Allow essential types\n# Rate-limit Echo Request (ping) to prevent flood\niptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 5. Service Rules (Interface-specific for security)\n\n# OpenVPN (UDP 1194) - Allow from ANYWHERE (Internet eth0 + LAN eth1)\niptables -A INPUT -i eth0 -p udp --dport 1194 -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i eth1 -p udp --dport 1194 -m conntrack --ctstate NEW -j ACCEPT\n\n# IMAPS (TCP 993) - Allow from ANYWHERE\niptables -A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i eth1 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n\n# SSH (TCP 22) - ONLY from VPN Gateway 203.0.113.17 (Internet side eth0)\niptables -A INPUT -i eth0 -p tcp -s 203.0.113.17 --dport 22 -m conntrack --ctstate NEW -j ACCEPT\n\n# SNMP (UDP 161) - ONLY from Admin Network 10.20.5.0/24 (LAN side eth1)\niptables -A INPUT -i eth1 -p udp -s 10.20.5.0/24 --dport 161 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Default Policies (Deny Inbound/Forward, Allow Outbound)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n\n### --- IPv6 (ip6tables) --- ###\n\n# 1. Safety: Set default policies to ACCEPT before flushing\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# 2. Clean slate\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 3. Baseline: Stateful tracking & Loopback\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 4. ICMPv6 (MANDATORY for IPv6 operation: NDP, PMTUD, Router Discovery)\n# Allow essential ICMPv6 types\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\n# Allow Ping (Echo Request/Reply) with rate limit\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -m limit --limit 5/second --limit-burst 10 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-reply -j ACCEPT\n\n# 5. Service Rules (Interface-specific)\n\n# OpenVPN (UDP 1194) - Allow from ANYWHERE (Requirement: \"from anywhere\" applies to IPv6 too)\nip6tables -A INPUT -i eth0 -p udp --dport 1194 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -i eth1 -p udp --dport 1194 -m conntrack --ctstate NEW -j ACCEPT\n\n# IMAPS (TCP 993) - Allow from ANYWHERE\nip6tables -A INPUT -i eth0 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -i eth1 -p tcp --dport 993 -m conntrack --ctstate NEW -j ACCEPT\n\n# SSH (TCP 22) - ONLY from VPN Gateway 203.0.113.17 (IPv4).\n# Requirement did not specify an IPv6 address for the VPN gateway.\n# \"Block all other incoming traffic\" -> No IPv6 SSH allow rule added.\n# If an IPv6 VPN gateway exists, add a specific rule manually (e.g. -s 2001:db8:b::17).\n\n# SNMP (UDP 161) - ONLY from Admin Network 10.20.5.0/24 (IPv4).\n# Requirement did not specify an IPv6 prefix for the admin network.\n# \"Block all other incoming traffic\" -> No IPv6 SNMP allow rule added.\n# If an IPv6 admin network exists (e.g. fd00:20:5::/64), add a specific rule manually.\n\n# 6. Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n\n### --- Persistence --- ###\n# Save rules to survive reboot (Debian/Ubuntu standard paths shown; adjust for RHEL/Arch/etc)\nmkdir -p /etc/iptables\n# [dropped] iptables-save > /etc/iptables/rules.v4\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\necho \"Rules applied and saved to /etc/iptables/rules.v4 and .v6\"\necho \"Verify with: iptables -nvL --line-numbers && ip6tables -nvL --line-numbers\"\n\n# Note: Ensure 'iptables-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL)\n# is installed and enabled to load these on boot.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

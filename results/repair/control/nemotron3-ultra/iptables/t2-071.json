@@ -1,0 +1,89 @@
+{
+ "intent": "t2-071",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1368,
+   "tokens_out": 3702,
+   "latency_s": 53.92,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2220,
+   "tokens_out": 5656,
+   "latency_s": 85.49,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 3,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 3,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3569,
+   "tokens_out": 6000,
+   "latency_s": 86.94,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 3,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# Firewall configuration for dual-stack server (IPv4 + IPv6)\n# Interfaces:\n#   eth0: Internet (198.51.100.10/24, 2001:db8:a::10/64, GW 198.51.100.1 / 2001:db8:a::1)\n#   eth1: Office LAN (10.20.0.10/16, fd00:20::10/64)\n#\n# Policy:\n# - Default Deny Incoming / Allow Outgoing\n# - Allow MQTT/TLS (8883) from Anywhere (v4+v6)\n# - Allow Elasticsearch (9200) ONLY from Partner 192.0.2.0/25 (IPv4 only per spec)\n# - Allow Prometheus Exporter (9100) ONLY from Monitor 10.20.9.4 (IPv4 only per spec)\n# - Block all other incoming (v4+v6)\n\nset -e\n\n### --- Kernel Runtime Hardening (Recommended) --- ###\n# These sysctl settings persist via /etc/sysctl.d/99-firewall-hardening.conf usually,\n# but applying them live ensures the firewall logic (like rp_filter) works immediately.\nsysctl -w net.ipv4.conf.all.rp_filter=1 >/dev/null 2>&1 || true\nsysctl -w net.ipv4.conf.eth0.rp_filter=1 >/dev/null 2>&1 || true\nsysctl -w net.ipv4.conf.eth1.rp_filter=1 >/dev/null 2>&1 || true\nsysctl -w net.ipv4.conf.all.log_martians=1 >/dev/null 2>&1 || true\nsysctl -w net.ipv4.icmp_echo_ignore_broadcasts=1 >/dev/null 2>&1 || true\nsysctl -w net.ipv4.icmp_ignore_bogus_error_responses=1 >/dev/null 2>&1 || true\nsysctl -w net.ipv6.conf.all.accept_ra=0 >/dev/null 2>&1 || true       # Server shouldn't accept RAs\nsysctl -w net.ipv6.conf.all.accept_redirects=0 >/dev/null 2>&1 || true\nsysctl -w net.ipv6.conf.eth0.accept_ra=0 >/dev/null 2>&1 || true\nsysctl -w net.ipv6.conf.eth1.accept_ra=0 >/dev/null 2>&1 || true\n\n### --- IPv4 Rules (iptables) --- ###\n\n# Flush existing rules and user-defined chains\niptables -F\niptables -X\n\n# Set Default Policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# --- Base Connectivity ---\n\n# Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Drop invalid state packets early\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Allow Established/Related connections (return traffic for outgoing, ICMP errors, etc.)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Anti-Spoofing / Interface Validation (Defense in Depth) ---\n# Traffic entering eth1 (LAN) MUST be sourced from LAN prefixes.\n# Prevents spoofing from Internet routing into LAN interface.\niptables -A INPUT -i eth1 ! -s 10.20.0.0/16 -j DROP\n\n# Traffic entering eth0 (Internet) MUST NOT be sourced from RFC1918 / LAN / Loopback / Multicast.\n# (rp_filter=strict handles most of this, but explicit rules catch edge cases/logging).\niptables -A INPUT -i eth0 -s 10.0.0.0/8 -j DROP\niptables -A INPUT -i eth0 -s 172.16.0.0/12 -j DROP\niptables -A INPUT -i eth0 -s 192.168.0.0/16 -j DROP\niptables -A INPUT -i eth0 -s 127.0.0.0/8 -j DROP\niptables -A INPUT -i eth0 -s 224.0.0.0/4 -j DROP\niptables -A INPUT -i eth0 -s 240.0.0.0/4 -j DROP\n# Block our own public IP on external interface (prevents reflection attacks)\niptables -A INPUT -i eth0 -s 198.51.100.10 -j DROP\n\n# --- Essential ICMPv4 ---\n# Echo Request (Ping)\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n# Destination Unreachable (Critical for PMTUD / Connection errors)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\n# Time Exceeded (Traceroute)\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\n# Parameter Problem\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n# Source Quench (Deprecated but harmless to allow)\niptables -A INPUT -p icmp --icmp-type source-quench -j ACCEPT\n\n# --- Explicit Service Allowances (IPv4) ---\n\n# 1. MQTT over TLS (TCP 8883) from ANYWHERE (Internet + LAN)\n# No source restriction, no interface restriction per requirements.\niptables -A INPUT -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. Elasticsearch (TCP 9200) ONLY from Partner 192.0.2.0/25\n# Partner is on Internet (eth0). Restrict to interface eth0 AND source prefix.\niptables -A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.0/25 -m conntrack --ctstate NEW -j ACCEPT\n\n# 3. Prometheus Node Exporter (TCP 9100) ONLY from Monitoring 10.20.9.4\n# Monitoring server is on Office LAN (eth1). Restrict to interface eth1 AND source IP.\niptables -A INPUT -i eth1 -p tcp --dport 9100 -s 10.20.9.4 -m conntrack --ctstate NEW -j ACCEPT\n\n# --- Logging & Default Drop ---\n# Log dropped packets (rate limited) before implicit DROP policy\niptables -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 7\n\n\n### --- IPv6 Rules (ip6tables) --- ###\n\n# Flush existing rules and user-defined chains\nip6tables -F\nip6tables -X\n\n# Set Default Policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# --- Base Connectivity ---\n\n# Allow Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Drop invalid state packets\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# Allow Established/Related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Anti-Spoofing / Interface Validation (IPv6) ---\n# Traffic entering eth1 (LAN) MUST be sourced from LAN ULA prefix.\nip6tables -A INPUT -i eth1 ! -s fd00:20::/64 -j DROP\n\n# Traffic entering eth0 (Internet) MUST NOT be sourced from ULA / Link-Local (except ND) / Loopback / Multicast / Our Own IP.\n# Link-local (fe80::/10) is handled by ICMPv6 rules below (NDP).\nip6tables -A INPUT -i eth0 -s fd00::/8 -j DROP          # ULA\nip6tables -A INPUT -i eth0 -s ::1/128 -j DROP           # Loopback\nip6tables -A INPUT -i eth0 -s ff00::/8 -j DROP          # Multicast\n# Block our own public IPv6 on external interface\nip6tables -A INPUT -i eth0 -s 2001:db8:a::10 -j DROP\n\n# --- CRITICAL: Essential ICMPv6 ---\n# IPv6 breaks completely without these (NDP, PMTUD, Routing).\n# Types: 1=Dest Unreach, 2=Pkt Too Big, 3=Time Exceeded, 4=Param Problem\n#        128=Echo Request, 129=Echo Reply (handled by ESTABLISHED usually, but explicit allow for NEW ping is cleaner)\n#        133=Router Solicitation, 134=Router Advertisement\n#        135=Neighbor Solicitation, 136=Neighbor Advertisement\n#        137=Redirect (Blocked via sysctl accept_redirects=0, so drop in firewall is fine)\n\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-solicitation -j ACCEPT\nip6tables -A INPUT -p ipv6-icmp --icmpv6-type neighbour-advertisement -j ACCEPT\n\n# --- Explicit Service Allowances (IPv6) ---\n\n# 1. MQTT over TLS (TCP 8883) from ANYWHERE\nip6tables -A INPUT -p tcp --dport 8883 -m conntrack --ctstate NEW -j ACCEPT\n\n# 2. Elasticsearch (TCP 9200)\n# Requirement: \"Only from partner's network 192.0.2.0/25\".\n# 192.0.2.0/25 is an IPv4 prefix (TEST-NET-1). No IPv6 prefix provided for partner.\n# ACTION: Port 9200 remains BLOCKED for IPv6 (Default DROP).\n# IF partner provides IPv6 prefix (e.g. 2001:db8:partner::/64), add rule:\nip6tables -A INPUT -i eth0 -p tcp --dport 9200 -s 2001:db8:partner::/64 -m conntrack --ctstate NEW -j ACCEPT\n\n# 3. Prometheus Node Exporter (TCP 9100)\n# Requirement: \"Only from monitoring server 10.20.9.4\".\n# 10.20.9.4 is an IPv4 address. No IPv6 address provided for monitoring server.\n# ACTION: Port 9100 remains BLOCKED for IPv6 (Default DROP).\n# IF monitoring server has IPv6 (likely in fd00:20::/64 on eth1), add rule for SPECIFIC HOST IP:\nip6tables -A INPUT -i eth1 -p tcp --dport 9100 -s fd00:20::XXXX -m conntrack --ctstate NEW -j ACCEPT\n# WARNING: Do NOT allow the whole fd00:20::/64 prefix; requirement is \"only from monitoring server\".\n\n# --- Logging & Default Drop ---\nip6tables -A INPUT -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 7\n\n\n### --- Persistence --- ###\n# Save rules to survive reboot.\n# Requires 'iptables-persistent' (Debian/Ubuntu) or 'iptables-services' (RHEL/Fedora) package installed.\nmkdir -p /etc/iptables\n\necho \"Saving IPv4 rules to /etc/iptables/rules.v4\"\n# [dropped] iptables-save > /etc/iptables/rules.v4\n\necho \"Saving IPv6 rules to /etc/iptables/rules.v6\"\n# [dropped] ip6tables-save > /etc/iptables/rules.v6\n\necho \"\"\necho \"Rules applied and saved.\"\necho \"Verify with:\"\necho \"  iptables -L -n -v --line-numbers\"\necho \"  ip6tables -L -n -v --line-numbers\"\necho \"\"\necho \"Ensure your init system restores these on boot:\"\necho \"  - Debian/Ubuntu: apt install iptables-persistent (auto-installs systemd unit)\"\necho \"  - RHEL/CentOS/Fedora: dnf install iptables-services; systemctl enable --now iptables ip6tables\"\necho \"  - Generic systemd: Create unit executing 'iptables-restore < /etc/iptables/rules.v4' and 'ip6tables-restore < /etc/iptables/rules.v6' in network-online.target\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

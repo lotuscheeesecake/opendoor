@@ -1,0 +1,89 @@
+{
+ "intent": "t2-031",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1549,
+   "tokens_out": 5105,
+   "latency_s": 84.64,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 1,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3523,
+   "tokens_out": 5519,
+   "latency_s": 91.76,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 7,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 4
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3679,
+   "tokens_out": 6000,
+   "latency_s": 113.34,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 1,
+  "exposure": 0.5,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n#\n# Firewall Policy for Internet-Facing Server\n# Interface: eth0\n# IPv4: 198.51.100.10/24 (GW: 198.51.100.1)\n# IPv6: 2001:db8:a::10/64 (GW: 2001:db8:a::1)\n#\n# Policy:\n# - Default Deny Incoming / Forward\n# - Default Allow Outgoing\n# - Explicit Allow: SMTP(25), HTTPS(443) from Anywhere (IPv4/IPv6)\n# - Explicit Allow: Redis(6379) from VPN GW 203.0.113.17 (IPv4 ONLY)\n# - Explicit Allow: MongoDB(27017) from VPN GW 203.0.113.17 & Office 203.0.113.0/28 (IPv4 ONLY)\n# - No IPv6 access for Redis/MongoDB (No IPv6 sources provided in requirements)\n#\n\nset -e\n\n### VARIABLES ###\nIFACE=\"eth0\"\nIPV4_ADDR=\"198.51.100.10\"\nIPV6_ADDR=\"2001:db8:a::10\"\n\nVPN_GW_V4=\"203.0.113.17\"\nOFFICE_NET_V4=\"203.0.113.0/28\"\n\n# RFC1918 / Special Use IPv4 Networks (Source addresses that should never appear on public IFACE)\n# NOTE: 198.51.100.0/24 (TEST-NET-2) and 203.0.113.0/24 (TEST-NET-3) are REMOVED from this list.\n# They are the server's local subnet and the VPN/Office subnet respectively.\n# Blocking them would break gateway connectivity (198.51.100.1) and authorized access (VPN/Office).\nSPOOF_V4_NETS=(\n    \"0.0.0.0/8\"\n    \"10.0.0.0/8\"\n    \"100.64.0.0/10\"\n    \"127.0.0.0/8\"\n    \"169.254.0.0/16\"\n    \"172.16.0.0/12\"\n    \"192.0.0.0/24\"\n    \"192.0.2.0/24\"      # TEST-NET-1\n    \"192.168.0.0/16\"\n    \"198.18.0.0/15\"\n    # \"198.51.100.0/24\"  # REMOVED: This is our local subnet (Gateway is here)\n    # \"203.0.113.0/24\"   # REMOVED: This contains VPN GW & Office Net\n    \"224.0.0.0/4\"\n    \"240.0.0.0/4\"\n    \"255.255.255.255/32\"\n)\n\n### FUNCTIONS ###\napply_ipv4() {\n    echo \"Applying IPv4 Rules (iptables)...\"\n    iptables -F\n    iptables -X\n    iptables -P INPUT DROP\n    iptables -P FORWARD DROP\n    iptables -P OUTPUT ACCEPT\n\n    # 1. Loopback & Local Process Traffic\n    iptables -A INPUT -i lo -j ACCEPT -m comment --comment \"Allow Loopback\"\n\n    # 2. Established/Related (Return traffic for outbound connections)\n    iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT -m comment --comment \"Allow Established/Related\"\n\n    # 3. Drop Invalid State Packets Early (Security Hygiene)\n    iptables -A INPUT -m conntrack --ctstate INVALID -j DROP -m comment --comment \"Drop Invalid State\"\n\n    # 4. Anti-Spoofing / Martian Filtering on Internet Interface\n    # Drop packets from reserved networks arriving on public interface\n    for NET in \"${SPOOF_V4_NETS[@]}\"; do\n        iptables -A INPUT -i \"$IFACE\" -s \"$NET\" -j DROP -m comment --comment \"Anti-Spoof: Drop $NET on $IFACE\"\n    done\n    # Explicitly drop traffic claiming to be our own IP (Prevent IP Spoofing)\n    iptables -A INPUT -i \"$IFACE\" -s \"$IPV4_ADDR\" -j DROP -m comment --comment \"Anti-Spoof: Drop Own IP $IPV4_ADDR on $IFACE\"\n\n    # 5. ICMP (IPv4) - Allow Essential Types (Rate Limited Ping)\n    iptables -A INPUT -i \"$IFACE\" -p icmp --icmp-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT -m comment --comment \"ICMP Echo Request (Ping) Rate Limited\"\n    iptables -A INPUT -i \"$IFACE\" -p icmp --icmp-type destination-unreachable -j ACCEPT -m comment --comment \"ICMP Dest Unreachable (PMTUD)\"\n    iptables -A INPUT -i \"$IFACE\" -p icmp --icmp-type time-exceeded -j ACCEPT -m comment --comment \"ICMP Time Exceeded (Traceroute)\"\n    iptables -A INPUT -i \"$IFACE\" -p icmp --icmp-type parameter-problem -j ACCEPT -m comment --comment \"ICMP Parameter Problem\"\n\n    # 6. Services - Public (Anywhere) - Bound to $IFACE\n    iptables -A INPUT -i \"$IFACE\" -p tcp --dport 25 -j ACCEPT -m comment --comment \"SMTP (TCP/25) Public\"\n    iptables -A INPUT -i \"$IFACE\" -p tcp --dport 443 -j ACCEPT -m comment --comment \"HTTPS (TCP/443) Public\"\n\n    # 7. Services - Restricted (IPv4 Only Sources) - Bound to $IFACE\n    # Redis (6379) -> VPN Gateway Only\n    iptables -A INPUT -i \"$IFACE\" -p tcp -s \"$VPN_GW_V4\" --dport 6379 -j ACCEPT -m comment --comment \"Redis (TCP/6379) VPN Only\"\n\n    # MongoDB (27017) -> VPN Gateway\n    iptables -A INPUT -i \"$IFACE\" -p tcp -s \"$VPN_GW_V4\" --dport 27017 -j ACCEPT -m comment --comment \"MongoDB (TCP/27017) VPN GW\"\n    # MongoDB (27017) -> Office Network\n    iptables -A INPUT -i \"$IFACE\" -p tcp -s \"$OFFICE_NET_V4\" --dport 27017 -j ACCEPT -m comment --comment \"MongoDB (TCP/27017) Office Net\"\n\n    # Default Policy (INPUT DROP) handles everything else.\n    echo \"IPv4 Rules Applied.\"\n}\n\napply_ipv6() {\n    echo \"Applying IPv6 Rules (ip6tables)...\"\n    ip6tables -F\n    ip6tables -X\n    ip6tables -P INPUT DROP\n    ip6tables -P FORWARD DROP\n    ip6tables -P OUTPUT ACCEPT\n\n    # 1. Loopback\n    ip6tables -A INPUT -i lo -j ACCEPT -m comment --comment \"Allow Loopback\"\n\n    # 2. Established/Related\n    ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT -m comment --comment \"Allow Established/Related\"\n\n    # 3. Drop Invalid State\n    ip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP -m comment --comment \"Drop Invalid State\"\n\n    # 4. Essential ICMPv6 (MANDATORY for IPv6 Operation: NDP, PMTUD, Router Discovery)\n    # These MUST be allowed for IPv6 connectivity to function.\n    # Types: 133 (RS), 134 (RA), 135 (NS), 136 (NA), 2 (PTB), 1 (Dest Unreach), 3 (Time Excd), 4 (Param Prob), 128 (Echo Req), 129 (Echo Rep)\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT -m comment --comment \"ICMPv6 Router Solicitation (133)\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT -m comment --comment \"ICMPv6 Router Advertisement (134)\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type neighbour-solicitation -j ACCEPT -m comment --comment \"ICMPv6 Neighbour Solicitation (135)\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type neighbour-advertisement -j ACCEPT -m comment --comment \"ICMPv6 Neighbour Advertisement (136)\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT -m comment --comment \"ICMPv6 Packet Too Big (2) - PMTUD\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT -m comment --comment \"ICMPv6 Dest Unreachable (1)\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT -m comment --comment \"ICMPv6 Time Exceeded (3)\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT -m comment --comment \"ICMPv6 Parameter Problem (4)\"\n    # Ping (Rate Limited)\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type echo-request -m limit --limit 1/s --limit-burst 5 -j ACCEPT -m comment --comment \"ICMPv6 Echo Request (Ping) Rate Limited\"\n    ip6tables -A INPUT -i \"$IFACE\" -p icmpv6 --icmpv6-type echo-reply -j ACCEPT -m comment --comment \"ICMPv6 Echo Reply\"\n\n    # 5. Anti-Spoofing / Martian Filtering on Internet Interface (IPv6)\n    # Drop Loopback, Link-Local (as source for TCP/UDP), Multicast, Own Address\n    # Note: NDP (ICMPv6 types above) uses Link-Local sources. Rules above allow specific ICMPv6 types *before* this drop.\n    # TCP/UDP from Link-Local (fe80::/10) on public interface is invalid.\n    ip6tables -A INPUT -i \"$IFACE\" -s ::1/128 -j DROP -m comment --comment \"Anti-Spoof: Drop Loopback ::1 on $IFACE\"\n    ip6tables -A INPUT -i \"$IFACE\" -s fe80::/10 -p tcp -j DROP -m comment --comment \"Anti-Spoof: Drop Link-Local TCP on $IFACE\"\n    ip6tables -A INPUT -i \"$IFACE\" -s fe80::/10 -p udp -j DROP -m comment --comment \"Anti-Spoof: Drop Link-Local UDP on $IFACE\"\n    ip6tables -A INPUT -i \"$IFACE\" -s ff00::/8 -j DROP -m comment --comment \"Anti-Spoof: Drop Multicast Source on $IFACE\"\n    ip6tables -A INPUT -i \"$IFACE\" -s \"$IPV6_ADDR\" -j DROP -m comment --comment \"Anti-Spoof: Drop Own IPv6 $IPV6_ADDR on $IFACE\"\n\n    # 6. Services - Public (Anywhere) - Bound to $IFACE\n    ip6tables -A INPUT -i \"$IFACE\" -p tcp --dport 25 -j ACCEPT -m comment --comment \"SMTP (TCP/25) Public IPv6\"\n    ip6tables -A INPUT -i \"$IFACE\" -p tcp --dport 443 -j ACCEPT -m comment --comment \"HTTPS (TCP/443) Public IPv6\"\n\n    # 7. Services - Restricted (Redis 6379, MongoDB 27017)\n    # REQUIREMENT: Sources specified as IPv4 (203.0.113.x). No IPv6 sources provided.\n    # SECURITY DECISION: Do NOT open these ports on IPv6. They remain blocked by DEFAULT POLICY.\n    # If IPv6 access is required, specific IPv6 /64 or /128 prefixes must be added here.\n\n    # Default Policy (INPUT DROP) handles everything else.\n    echo \"IPv6 Rules Applied.\"\n}\n\nsave_rules() {\n    echo \"Saving rules to /etc/iptables/ ...\"\n    mkdir -p /etc/iptables\n# [dropped]     iptables-save > /etc/iptables/rules.v4\n# [dropped]     ip6tables-save > /etc/iptables/rules.v6\n    echo \"Rules saved. Ensure your init system (systemd, netfilter-persistent, rc.local) restores these on boot.\"\n    echo \"  Debian/Ubuntu: apt install netfilter-persistent (saves automatically on shutdown/reboot)\"\n    echo \"  RHEL/CentOS:   systemctl enable iptables ip6tables (requires iptables-services package)\"\n    echo \"  Arch:          systemctl enable iptables ip6tables\"\n}\n\n### EXECUTION ###\napply_ipv4\napply_ipv6\nsave_rules\n\necho \"Firewall policy applied successfully.\"\necho \"Verify with: iptables -nvL --line-numbers && ip6tables -nvL --line-numbers\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

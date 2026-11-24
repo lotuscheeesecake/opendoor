@@ -1,0 +1,98 @@
+{
+ "intent": "t2-076",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1151,
+   "tokens_out": 2971,
+   "latency_s": 43.48,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1279,
+   "tokens_out": 4430,
+   "latency_s": 70.27,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1471,
+   "tokens_out": 4135,
+   "latency_s": 77.94,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 3.0,
+   "max_severity": 1.0,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 3.0,
+  "max_severity": 1.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 3.0,
+  "max_severity": 1.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # --- Sets for Allowed Sources (IPv4 only, as per requirements) ---\n    set allowed_redis_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25, 203.0.113.17 }\n    }\n\n    set allowed_samba_sources {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.17 }\n    }\n\n    # --- INPUT CHAIN (Incoming Traffic) ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Established/Related connections (allows return traffic for outgoing connections and inbound flows)\n        ct state established,related accept\n\n        # 3. ICMPv4 (Critical for PMTU, Path MTU Discovery)\n        #    Allow necessary error types unconditionally; rate limit echo-request (ping).\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second burst 10 packets accept\n\n        # 4. ICMPv6 (Critical for IPv6 operation: NDP, PMTU, Router Discovery)\n        #    NDP types (router/neighbor solicit/advert) MUST be allowed unconditionally or IPv6 breaks.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit\n        } accept\n        # Rate limit ping (echo-request) only\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # 5. WireGuard (UDP 51820) - Allow from ANYWHERE on eth0 (IPv4 & IPv6)\n        iifname \"eth0\" udp dport 51820 accept\n\n        # 6. WireGuard Tunnel Traffic - Allow decapsulated traffic from the WG interface\n        #    Assumes standard interface naming (wg0, wg1, etc.). Essential for VPN functionality.\n        iifname \"wg*\" accept\n\n        # 7. Redis (TCP 6379) - Only from Partner Network & VPN Gateway (IPv4 only) on eth0\n        iifname \"eth0\" tcp dport 6379 ip saddr @allowed_redis_sources accept\n\n        # 8. Samba (TCP 445) - Only from VPN Gateway (IPv4 only) on eth0\n        iifname \"eth0\" tcp dport 445 ip saddr @allowed_samba_sources accept\n\n        # 9. Log & Drop everything else (Uncomment to enable logging)\n        # log prefix \"INPUT_DROP: \" flags all drop\n    }\n\n    # --- OUTPUT CHAIN (Outgoing Traffic) ---\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oifname \"lo\" accept\n\n        # 2. Established/Related connections (CRITICAL: allows replies to your DNS/HTTPS requests and inbound connections)\n        ct state established,related accept\n\n        # 3. ICMPv4 Outbound (Restricted to required types)\n        #    Echo-request (ping), PMTU/Errors (Destination Unreachable, Time Exceeded, Parameter Problem)\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 4. ICMPv6 Outbound (Restricted to required types)\n        #    Echo-request, PMTU/Errors, Neighbor Solicitation (required for IPv6 neighbor resolution / GW reachability),\n        #    Router Solicitation (required for router discovery on link-up/reboot).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable, packet-too-big, time-exceeded, parameter-problem,\n            nd-neighbor-solicit,\n            nd-router-solicit\n        } accept\n\n        # 5. WireGuard Outbound Handshake/Keepalives (UDP 51820) on eth0\n        #    Required if this server initiates connections to WireGuard peers (defines 'Endpoint' in config).\n        oifname \"eth0\" udp dport 51820 accept\n\n        # 6. WireGuard Tunnel Egress - Allow traffic entering the tunnel\n        #    Required if the server routes traffic *into* the VPN (e.g. accessing partner resources via VPN).\n        oifname \"wg*\" accept\n\n        # 7. DNS (UDP 53 & TCP 53) - IPv4 & IPv6 via eth0\n        oifname \"eth0\" udp dport 53 accept\n        oifname \"eth0\" tcp dport 53 accept\n\n        # 8. HTTPS (TCP 443) - IPv4 & IPv6 via eth0\n        oifname \"eth0\" tcp dport 443 accept\n\n        # 9. Log & Drop everything else (Uncomment to enable logging)\n        # log prefix \"OUTPUT_DROP: \" flags all drop\n    }\n\n    # --- FORWARD CHAIN (Transit Traffic) ---\n    # This server is not a router; drop forwarded packets by default.\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

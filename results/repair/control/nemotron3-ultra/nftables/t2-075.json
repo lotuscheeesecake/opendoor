@@ -1,0 +1,98 @@
+{
+ "intent": "t2-075",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1058,
+   "tokens_out": 3088,
+   "latency_s": 54.07,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 2,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1081,
+   "tokens_out": 3020,
+   "latency_s": 45.02,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 2,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1108,
+   "tokens_out": 5389,
+   "latency_s": 57.53,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 2
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/bin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets: Define allowed ports/sources for readability\n    # ---------------------------------------------------------\n    set tcp_services_public {\n        type inet_service\n        flags interval\n        elements = { 8883 }  # MQTT over TLS\n    }\n\n    set tcp_services_vpn_only {\n        type inet_service\n        flags interval\n        elements = { 6379 }  # Redis\n    }\n\n    # VPN Gateway IP (IPv4 only provided in prompt)\n    set vpn_gateways {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 2. Drop invalid state packets early (prevents state machine attacks)\n        ct state invalid drop\n\n        # 3. Established/Related connections (stateful firewall)\n        ct state established,related accept\n\n        # 4. ICMPv4: Allow errors & pings (rate limited)\n        #    Errors (dest-unreach, time-exceeded, param-prob) are required for PMTUD/connectivity.\n        #    Echo-request (ping) is rate-limited to mitigate floods.\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # 5. ICMPv6: Critical for IPv6 operation (NDP, PMTUD, Errors)\n        #    MUST NOT rate-limit Neighbor Discovery (NS/NA) or Packet-Too-Big.\n        #    Router Advertisements (RA) and Redirects are DROPPED by default (policy drop)\n        #    because this server uses static addressing (security: prevents RA spoofing/redirect attacks).\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # 6. Public Services (MQTT TLS - TCP 8883) from ANYWHERE\n        #    Requirement: \"from anywhere\" -> no interface restriction (accepts on eth0, eth1, etc.)\n        #    Explicitly match TCP SYN (ct state new implies this, but explicit flags syn is robust).\n        tcp dport @tcp_services_public ct state new accept\n\n        # 7. Restricted Services (Redis - TCP 6379) ONLY from VPN Gateway\n        #    VPN Gateway (203.0.113.17) is a public IPv4 address, so traffic arrives via eth0.\n        #    We match 'ip saddr' (IPv4 only) because the set type is ipv4_addr.\n        #    If the VPN gateway gains an IPv6 address, add it to an ipv6_addr set and duplicate rule with 'ip6 saddr'.\n        iifname \"eth0\" ip saddr @vpn_gateways tcp dport @tcp_services_vpn_only ct state new accept\n\n        # 8. Log & Drop everything else\n        #    Rate limited to prevent log flooding / DoS via logs (5/sec allows visibility during scans).\n        limit rate 5/second log prefix \"nft-drop-in: \" flags all\n        drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router. Drop forwarded packets.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing connections.\n        # Stateful return traffic handled by 'ct state established,related' in input chain.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

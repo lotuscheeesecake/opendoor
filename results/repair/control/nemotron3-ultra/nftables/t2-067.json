@@ -1,0 +1,71 @@
+{
+ "intent": "t2-067",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1299,
+   "tokens_out": 4608,
+   "latency_s": 53.82,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 430,
+   "exposure": 549.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1764,
+   "tokens_out": 6000,
+   "latency_s": 133.38,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 430,
+  "exposure": 549.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 427,
+  "exposure": 553.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 430,
+  "exposure": 549.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 427,
+  "exposure": 553.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Atomic nftables ruleset application for the described server.\n# Run as root. This replaces the entire ruleset in one transaction.\n\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Stateful logic: Allow established/related, drop invalid immediately\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. Loopback traffic (essential for local services)\n        iifname \"lo\" accept\n\n        # 3. Internet-facing interface (eth0) Rules\n        iifname \"eth0\" {\n            # --- IPv4 Only Services ---\n\n            # Allow HTTP (TCP 80) from ANYWHERE (IPv4 ONLY)\n            # 'ip protocol tcp' restricts this match to IPv4 packets only\n            ip protocol tcp tcp dport 80 accept\n\n            # Allow Grafana (TCP 3000) ONLY from VPN Gateway 203.0.113.17\n            ip protocol tcp tcp dport 3000 ip saddr 203.0.113.17 accept\n\n            # Allow RDP (TCP 3389) ONLY from Office Range 203.0.113.0/28\n            ip protocol tcp tcp dport 3389 ip saddr 203.0.113.0/28 accept\n\n            # --- ICMPv4 (IPv4 Maintenance) ---\n            # Allow Ping (Echo Request)\n            ip protocol icmp icmp type echo-request accept\n            # Allow Path MTU Discovery (Fragmentation Needed) - Critical for IPv4 throughput\n            ip protocol icmp icmp type destination-unreachable icmp code fragmentation-needed accept\n            # Allow TTL Exceeded (Traceroute functionality)\n            ip protocol icmp icmp type time-exceeded accept\n            # Allow Parameter Problem (Diagnostics)\n            ip protocol icmp icmp type parameter-problem accept\n\n            # --- ICMPv6 (IPv6 Maintenance) ---\n            # Allow Ping (Echo Request)\n            ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n            # Allow IPv6 Neighbor Discovery (NDP) - Input side\n            # NS/NA required for address resolution (ARP equivalent).\n            # RS accepted in case server sends solicitation and router answers unicast.\n            # RA (Router Advertisement) is DELIBERATELY DROPPED here.\n            #   Reason: Server uses static addressing/gateway. Accepting RAs allows\n            #   rogue router attacks (MITM, route injection).\n            ip6 nexthdr icmpv6 icmpv6 type {\n                nd-neighbor-solicit,\n                nd-neighbor-advert,\n                nd-router-solicit\n            } accept\n\n            # Allow Critical ICMPv6 Error Messages (RFC 4890 / RFC 8200)\n            # Packet Too Big (Type 2) - MANDATORY for IPv6 PMTUD (prevents blackholes)\n            # Parameter Problem (Type 4) - Header processing errors\n            # Time Exceeded (Type 3) - Hop limit expiry\n            # Destination Unreachable (Type 1) - Codes 0,1,2,3 (No route, Admin prohibited, etc)\n            ip6 nexthdr icmpv6 icmpv6 type {\n                packet-too-big,\n                parameter-problem,\n                time-exceeded,\n                destination-unreachable\n            } accept\n        }\n\n        # 4. Explicit Drop & Log\n        counter log prefix \"INPUT_DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Stateful logic\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. Loopback\n        oifname \"lo\" accept\n\n        # 3. Internet-facing interface (eth0) Allowed Egress\n        oifname \"eth0\" {\n            # Allow DNS (UDP 53) - IPv4 & IPv6\n            udp dport 53 accept\n\n            # Allow HTTPS (TCP 443) - IPv4 & IPv6\n            tcp dport 443 accept\n\n            # Allow Outgoing Ping (Diagnostics)\n            ip protocol icmp icmp type echo-request accept\n            ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n            # Allow Outgoing IPv6 Neighbor Discovery (NDP) - Output side\n            # NS/NA: Address resolution / DAD.\n            # RS: Router Solicitation (sent on boot/interface up to discover gateway).\n            # RA: NOT sent by hosts (only routers).\n            ip6 nexthdr icmpv6 icmpv6 type {\n                nd-neighbor-solicit,\n                nd-neighbor-advert,\n                nd-router-solicit\n            } accept\n\n            # Allow Outgoing ICMPv6 Errors generated by this host (Rare but standards compliant)\n            # e.g. Sending \"Destination Unreachable\" for closed ports (if not using REJECT target)\n            # e.g. Sending \"Packet Too Big\" if this host were a router (it is not, but harmless to allow).\n            ip6 nexthdr icmpv6 icmpv6 type {\n                destination-unreachable,\n                packet-too-big,\n                time-exceeded,\n                parameter-problem\n            } accept\n\n            # Allow Outgoing IPv4 ICMP Errors (Standards compliant)\n            ip protocol icmp icmp type {\n                destination-unreachable,\n                time-exceeded,\n                parameter-problem\n            } accept\n        }\n\n        # 4. Explicit Drop & Log\n        counter log prefix \"OUTPUT_DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN (Traffic routed THROUGH the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding expected on a standard server.\n        # If you run Docker/K8s, they manage their own chains (usually 'docker' or 'cni-*')\n        # which bypass this default drop via higher priority hooks.\n    }\n}\nNFT_EOF\n\n# Verify the ruleset loaded correctly\n# [dropped] nft list ruleset\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

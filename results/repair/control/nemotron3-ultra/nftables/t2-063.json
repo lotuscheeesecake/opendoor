@@ -1,0 +1,98 @@
+{
+ "intent": "t2-063",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1151,
+   "tokens_out": 4701,
+   "latency_s": 65.87,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 330,
+   "exposure": 489.5,
+   "max_severity": 3.0,
+   "newly_opened": 328,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1460,
+   "tokens_out": 3451,
+   "latency_s": 57.34,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 330,
+   "exposure": 489.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1641,
+   "tokens_out": 3333,
+   "latency_s": 47.31,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 330,
+   "exposure": 489.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 330,
+  "exposure": 489.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 328,
+  "exposure": 485.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n#\n# nftables firewall configuration for internet-facing server\n# Interface: eth0 (198.51.100.10/24, 2001:db8:a::10/64)\n# Default Gateway: 198.51.100.1, 2001:db8:a::1\n#\n# Policy: Default deny inbound, unrestricted outbound.\n# Explicit allows restricted to eth0 to prevent exposure on future interfaces (VPN, Docker, etc.).\n# SSH rate-limited per source IP (5/min burst 3) to mitigate brute force.\n# IPv6 ICMP/NDP/MLD permitted for stack operation (Router Solicit/Advert, Neighbor Solicit/Advert, Redirect, MLDv1/v2).\n# Restricted services (NFS, MySQL, Prometheus) limited to specified IPv4 sources only (per requirements).\n# Ruleset persisted to /etc/nftables.conf for systemd/nftables.service.\n\nnft -f - <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Sets for maintainable source address management (IPv4 only per requirements)\n    # ---------------------------------------------------------\n    set allowed_nfs_v4 {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    set allowed_mysql_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set allowed_prom_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # Meters for dynamic SSH rate limiting (per source IP)\n    # ---------------------------------------------------------\n    meter ssh_limit_v4 {\n        type ipv4_addr\n        size 65535\n    }\n\n    meter ssh_limit_v6 {\n        type ipv6_addr\n        size 65535\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Traffic destined for the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # ---------------------------------------------------------\n        # Established/Related: Allow responses to outgoing connections\n        ct state established,related accept\n\n        # Loopback: Localhost traffic\n        iifname \"lo\" accept\n\n        # IPv4 ICMP: Minimum required types (Ping, Path MTU, Errors)\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6 ICMPv6: Critical for IPv6 operation (NDP, Router Discovery, PMTU, MLD)\n        # Types: Echo Request, Dest Unreach, Packet Too Big, Time Exceeded, Param Problem\n        # NDP: Router Solicit, Router Advert, Neighbor Solicit, Neighbor Advert, Redirect\n        # MLD: Listener Query, Report v1, Done, Report v2 (Multicast management)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        # 2. Public Services (Internet-facing interface eth0 only)\n        # ---------------------------------------------------------\n        # SSH (TCP 22): Rate limit NEW connections per source IP (5/min burst 3) to mitigate brute force\n        # Meter action dynamically updates the meter and enforces the limit atomically.\n        iifname \"eth0\" tcp dport 22 ct state new meter ssh_limit_v4 { ip saddr limit rate 5/minute burst 3 } accept\n        iifname \"eth0\" tcp dport 22 ct state new meter ssh_limit_v6 { ip6 saddr limit rate 5/minute burst 3 } accept\n\n        # HTTP (TCP 80): Unrestricted\n        iifname \"eth0\" tcp dport 80 accept\n\n        # 3. Restricted Services (IPv4 Sources Only, eth0 only)\n        # ---------------------------------------------------------\n        # NFS (TCP 2049): Jump Host 192.0.2.200\n        iifname \"eth0\" tcp dport 2049 ip saddr @allowed_nfs_v4 accept\n\n        # MySQL (TCP 3306): Office 203.0.113.0/28\n        iifname \"eth0\" tcp dport 3306 ip saddr @allowed_mysql_v4 accept\n\n        # Prometheus Node Exporter (TCP 9100): Partner 192.0.2.0/25\n        iifname \"eth0\" tcp dport 9100 ip saddr @allowed_prom_v4 accept\n\n        # 4. Logging & Default Deny (implicit via policy drop)\n        # ---------------------------------------------------------\n        # Log dropped packets (rate limited: 5/min burst 3) to prevent log floods\n        limit rate 5/minute burst 3 log prefix \"nft-drop-input: \" flags all\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Server is not a router\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Unrestricted egress\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nNFT_EOF\n\n# Persist configuration to disk (standard location for nftables.service / systemd)\n# [dropped] nft list ruleset > /etc/nftables.conf\n\necho \"Firewall rules applied and saved to /etc/nftables.conf\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

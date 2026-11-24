@@ -1,0 +1,98 @@
+{
+ "intent": "t2-017",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1574,
+   "tokens_out": 3710,
+   "latency_s": 51.88,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1650,
+   "tokens_out": 3607,
+   "latency_s": 45.79,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1657,
+   "tokens_out": 4587,
+   "latency_s": 89.46,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 5.5,
+   "max_severity": 2.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 6,
+  "exposure": 5.5,
+  "max_severity": 2.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 8,
+  "exposure": 7.5,
+  "max_severity": 2.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Address/Port Definitions)\n    # ---------------------------------------------------------\n    set office_lan_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.0.0/16 }\n    }\n\n    set office_lan_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { fd00:20::/64 }\n    }\n\n    set office_public_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28 }\n    }\n\n    set tcp_services_global {\n        type inet_service\n        elements = { 443 }       # HTTPS (Allow from anywhere)\n    }\n\n    set tcp_services_lan_only {\n        type inet_service\n        elements = { 9100 }      # Prometheus Node Exporter\n    }\n\n    set tcp_services_office_public_only {\n        type inet_service\n        elements = { 5432 }      # PostgreSQL\n    }\n\n    # Outbound: Allowed destination ports (DNS, HTTPS)\n    set allowed_tcp_out {\n        type inet_service\n        elements = { 53, 443 }   # DNS (TCP), HTTPS\n    }\n\n    set allowed_udp_out {\n        type inet_service\n        elements = { 53 }        # DNS (UDP)\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Localhost & Connection Tracking\n        iifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. ICMP / ICMPv6 (Essential Control Messages Only)\n        # IPv4: Echo Request (Ping), Destination Unreachable, Time Exceeded, Parameter Problem\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Echo Request, Error messages, NDP (Router Advert, Neighbor Solicit/Advert)\n        # echo-reply removed (handled by ct state established/related)\n        # nd-redirect removed (hosts must not accept redirects)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 3. HTTPS (TCP 443) - From ANYWHERE (Internet + LAN, IPv4 + IPv6)\n        tcp dport @tcp_services_global accept\n\n        # 4. Prometheus (TCP 9100) - ONLY from Office LAN (eth1)\n        # IPv4\n        iifname \"eth1\" tcp dport @tcp_services_lan_only ip saddr @office_lan_v4 accept\n        # IPv6\n        iifname \"eth1\" tcp dport @tcp_services_lan_only ip6 saddr @office_lan_v6 accept\n\n        # 5. PostgreSQL (TCP 5432) - ONLY from Office Public IPv4 Range (eth0)\n        # Requirement specifies IPv4 range 203.0.113.0/28 only.\n        iifname \"eth0\" tcp dport @tcp_services_office_public_only ip saddr @office_public_v4 accept\n\n        # 6. Default Drop (Implicit via policy drop, explicit counter for stats)\n        counter drop\n    }\n\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        # Server is not a router. Drop all forwarded traffic.\n        counter drop\n    }\n\n    chain output {\n        type filter hook output priority filter; policy drop;\n\n        # 1. Localhost & Connection Tracking\n        oifname \"lo\" accept\n        ct state established,related accept\n        ct state invalid drop\n\n        # 2. ICMP / ICMPv6 Outbound (Ping, PMTUD, NDP)\n        # IPv4\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # IPv6: Host sends Router Solicit, Neighbor Solicit/Advert; receives errors/echo-reply\n        # echo-reply removed (handled by ct state established/related)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 3. Allowed Outbound Connections (NEW state only)\n        # Restricted by PORT only (DNS, HTTPS). Interface agnostic to allow LAN egress (e.g. internal DNS/Proxy).\n        # Explicit 'ct state new' ensures we only open *new* connections to these ports;\n        # established traffic is handled by rule #1.\n        # DNS (UDP 53)\n        ct state new udp dport @allowed_udp_out accept\n        # DNS (TCP 53) & HTTPS (TCP 443)\n        ct state new tcp dport @allowed_tcp_out accept\n\n        # 4. Default Drop\n        counter drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

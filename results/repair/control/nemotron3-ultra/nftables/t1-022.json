@@ -1,0 +1,98 @@
+{
+ "intent": "t1-022",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 878,
+   "tokens_out": 2961,
+   "latency_s": 43.25,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 163,
+   "exposure": 247.0,
+   "max_severity": 3.0,
+   "newly_opened": 161,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 939,
+   "tokens_out": 2860,
+   "latency_s": 48.11,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 1,
+   "exposure": 0.5,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 162,
+   "newly_broken": 11,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1109,
+   "tokens_out": 5902,
+   "latency_s": 84.4,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 357,
+   "exposure": 477.0,
+   "max_severity": 3.0,
+   "newly_opened": 356,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 11
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 357,
+  "exposure": 477.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 354,
+  "exposure": 486.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/bin/nft -f\n\nflush ruleset\n\n# ---------------------------------------------------------\n# SETS: Define reusable sets for addresses and ports\n# ---------------------------------------------------------\ntable inet filter {\n    # IPv4 Bogon/Martian networks (RFC 1918, RFC 6598, RFC 3927, etc.)\n    # NOTE: 198.51.100.0/24 (TEST-NET-2) is intentionally EXCLUDED here as it is the server's subnet.\n    set bogons_v4 {\n        type ipv4_addr\n        flags interval\n        elements = {\n            0.0.0.0/8,           # \"This\" network\n            10.0.0.0/8,          # RFC 1918 Private\n            100.64.0.0/10,       # RFC 6598 CGNAT\n            127.0.0.0/8,         # Loopback\n            169.254.0.0/16,      # Link-local\n            172.16.0.0/12,       # RFC 1918 Private\n            192.0.0.0/24,        # RFC 6890 IETF Protocol Assignments\n            192.0.2.0/24,        # TEST-NET-1 (RFC 5737)\n            192.88.99.0/24,      # 6to4 Relay Anycast (RFC 3068)\n            192.168.0.0/16,      # RFC 1918 Private\n            198.18.0.0/15,       # RFC 2544 Benchmarking\n            203.0.113.0/24,      # TEST-NET-3 (RFC 5737)\n            224.0.0.0/4,         # Multicast\n            240.0.0.0/4,         # Reserved / Future Use\n            255.255.255.255/32   # Broadcast\n        }\n    }\n\n    # IPv6 Bogon/Martian networks\n    # Link-local (fe80::/10) and ULA (fc00::/7) are handled explicitly in rules with hoplimit checks.\n    set bogons_v6 {\n        type ipv6_addr\n        flags interval\n        elements = {\n            ::/128,              # Unspecified\n            ::1/128,             # Loopback\n            ::ffff:0:0/96,       # IPv4-mapped\n            64:ff9b::/96,        # IPv4/IPv6 Translation (RFC 6052)\n            100::/64,            # Discard Prefix (RFC 6666)\n            2001::/32,           # Teredo (Tunneling)\n            2001:10::/28,        # ORCHID (RFC 4843)\n            2001:20::/28,        # ORCHIDv2 (RFC 7343)\n            2001:db8::/32,       # Documentation (RFC 3849) - **REMOVE IF USING REAL GLOBAL ADDRESSES**\n            3ffe::/16,           # 6bone (Historic)\n            fc00::/7,            # ULA (RFC 4193) - Block from Internet\n            fe80::/10,           # Link-local (Block from Internet, allow locally via ND rules)\n            ff00::/8             # Multicast (Source address never multicast)\n        }\n    }\n\n    # Inbound allowed ports (TCP/UDP)\n    set tcp_services_in { type inet_service; elements = { 993 } }  # IMAPS\n    set udp_services_in { type inet_service; elements = { 5060 } } # SIP\n\n    # ---------------------------------------------------------\n    # METERS: Per-source-IP rate limiting (DoS / Brute-force mitigation)\n    # ---------------------------------------------------------\n    # SIP (UDP 5060): Limit packet rate per source IP (e.g., 50 pps burst 100)\n    meter sip_flood_meter {\n        type ipv4_addr\n        size 65535\n        elements = ipv4_addr limit rate 50/second burst 100 packets\n    }\n    meter sip_flood_meter6 {\n        type ipv6_addr\n        size 65535\n        elements = ipv6_addr limit rate 50/second burst 100 packets\n    }\n\n    # IMAPS (TCP 993): Limit NEW connection rate per source IP (e.g., 10/min)\n    meter imaps_brute_meter {\n        type ipv4_addr\n        size 65535\n        elements = ipv4_addr limit rate 10/minute\n    }\n    meter imaps_brute_meter6 {\n        type ipv6_addr\n        size 65535\n        elements = ipv6_addr limit rate 10/minute\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Traffic destined for the server\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Drop invalid state immediately (cleanup)\n        ct state invalid drop\n\n        # 2. Allow established/related traffic (responses to outgoing, ICMP errors, FTP data, etc.)\n        ct state established,related accept\n\n        # 3. Loopback interface\n        iifname \"lo\" accept\n\n        # ---------------------------------------------------------\n        # ICMPv4: Essential for PMTUD & Error Reporting\n        # ---------------------------------------------------------\n        # Allow critical error types unconditionally (required for PMTUD)\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        # Rate limit Echo Request (Ping) globally\n        ip protocol icmp icmp type echo-request limit rate 5/second accept\n\n        # ---------------------------------------------------------\n        # ICMPv6: Critical for IPv6 Operation (NDP, PMTUD)\n        # ---------------------------------------------------------\n        # 3a. ICMPv6 Errors: Must be accepted for PMTUD. Rate limit globally to prevent DoS.\n        ip6 nexthdr icmpv6 icmpv6 type { \n            destination-unreachable, \n            packet-too-big, \n            time-exceeded, \n            parameter-problem\n        } limit rate 10/second accept\n\n        # 3b. Neighbor Discovery Protocol (NDP): \n        #     - MUST come from link-local (fe80::/10)\n        #     - MUST have Hop Limit 255 (RFC 4861) to prevent off-link spoofing\n        #     - Types: Router Advert (RA), Neighbor Solicit (NS), Neighbor Advert (NA)\n        iifname \"eth0\" ip6 saddr fe80::/10 ip6 hoplimit 255 ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 3c. Rate limit Echo Request (Ping)\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second accept\n\n        # ---------------------------------------------------------\n        # Anti-Spoofing / Bogon Filtering (Internet-facing interface)\n        # ---------------------------------------------------------\n        # Drop IPv4 from bogon sources\n        iifname \"eth0\" ip saddr @bogons_v4 drop\n        # Drop IPv6 from bogon sources (includes ULA, Link-local, Multicast sources)\n        # Note: Legitimate Link-local ND traffic already allowed above via hoplimit/saddr check.\n        iifname \"eth0\" ip6 saddr @bogons_v6 drop\n\n        # ---------------------------------------------------------\n        # SERVICE RULES: Rate Limited per Source IP\n        # ---------------------------------------------------------\n        # 5. SIP (UDP 5060) - Per-IP Packet Rate Limit (Anti-Amplification/Flood)\n        iifname \"eth0\" udp dport @udp_services_in \\\n            meter sip_flood_meter ip saddr . udp dport accept\n        iifname \"eth0\" udp dport @udp_services_in \\\n            meter sip_flood_meter6 ip6 saddr . udp dport accept\n\n        # 6. IMAPS (TCP 993) - Per-IP NEW Connection Rate Limit (Anti-Brute-Force)\n        iifname \"eth0\" tcp dport @tcp_services_in ct state new \\\n            meter imaps_brute_meter ip saddr . tcp dport accept\n        iifname \"eth0\" tcp dport @tcp_services_in ct state new \\\n            meter imaps_brute_meter6 ip6 saddr . tcp dport accept\n\n        # ---------------------------------------------------------\n        # LOGGING & DEFAULT DROP\n        # ---------------------------------------------------------\n        # Log dropped packets (rate limited to 5/min to prevent log flooding)\n        limit rate 5/minute log prefix \"nftables-input-drop: \" flags all counter drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Server is an endpoint, not a router\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Unrestricted outbound\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\n\n# ---------------------------------------------------------\n# IMPORTANT ADMINISTRATIVE NOTES:\n# ---------------------------------------------------------\n# 1. SSH / MANAGEMENT ACCESS:\n#    This policy blocks ALL incoming traffic except SIP/IMAPS/ICMP.\n#    YOU WILL LOCK YOURSELF OUT if you apply this without adding a management rule.\n#    Add a rule BEFORE the logging rule in 'input' chain, e.g.:\n#       iifname \"eth0\" tcp dport 22 ip saddr <YOUR_ADMIN_IPv4> accept\n#       iifname \"eth0\" tcp dport 22 ip6 saddr <YOUR_ADMIN_IPv6> accept\n#    Consider using a dedicated 'management' set for allowed admin IPs.\n#\n# 2. IPv6 DOCUMENTATION PREFIX (2001:db8::/32):\n#    The 'bogons_v6' set blocks 2001:db8::/32 (RFC 3849).\n#    YOUR SERVER USES 2001:db8:a::10/64.\n#    YOU MUST REMOVE '2001:db8::/32' FROM 'bogons_v6' SET DEFINITION\n#    if you are using this prefix in production (e.g. mapped to real space via NPTv6)\n#    or if this is a lab environment using documentation addresses.\n#\n# 3. SIP SECURITY:\n#    UDP 5060 is exposed to the internet. This attracts scanners, toll fraud, and amplification attacks.\n#    The 'sip_flood_meter' limits packets/IP (50pps). Adjust based on legitimate traffic volume.\n#    STRONGLY RECOMMENDED: Deploy a SIP-specific proxy/SBC (Kamailio, OpenSIPS) in front,\n#    enforce TLS (SIPS) on 5061, and use mutual TLS authentication.\n#\n# 4. IMAPS SECURITY:\n#    TCP 993 is exposed. The 'imaps_brute_meter' limits NEW connections (10/min/IP).\n#    Enforce strong passwords, 2FA (if supported by client), and fail2ban/crowdsec on auth logs.\n#\n# 5. DHCPv6 CLIENT:\n#    If this server uses DHCPv6 (udp dport 546) for address/prefix delegation,\n#    add: 'iifname \"eth0\" udp dport 546 ip6 saddr fe80::/10 ip6 hoplimit 255 accept'\n#\n# 6. PERSISTENCE:\n#    Save this to /etc/nftables.conf and enable systemd service: 'systemctl enable nftables'\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T1"
+}

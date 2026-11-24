@@ -1,0 +1,89 @@
+{
+ "intent": "t2-085",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2191,
+   "tokens_out": 4702,
+   "latency_s": 73.85,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3197,
+   "tokens_out": 5175,
+   "latency_s": 90.41,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 3005,
+   "tokens_out": 6000,
+   "latency_s": 77.21,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# Firewall Policy for Linux Server (eth0) - CORRECTED\n# IPv4: 198.51.100.10/24, GW 198.51.100.1\n# IPv6: 2001:db8:a::10/64, GW 2001:db8:a::1\n# ============================================================\n\n# --- Variables ---\nIFACE=\"eth0\"\nMY_IPV4=\"198.51.100.10\"\nMY_IPV6=\"2001:db8:a::10\"\nJUMP_HOST=\"192.0.2.200\"\nPARTNER_NET=\"192.0.2.0/25\"\n\n# ============================================================\n# SAFETY PROCEDURE: Set Default Policies to ACCEPT first\n# Prevents lockout if script is run remotely via SSH.\n# ============================================================\niptables -P INPUT ACCEPT\niptables -P FORWARD ACCEPT\niptables -P OUTPUT ACCEPT\nip6tables -P INPUT ACCEPT\nip6tables -P FORWARD ACCEPT\nip6tables -P OUTPUT ACCEPT\n\n# --- Flush & Delete Custom Chains ---\niptables -F\niptables -X\nip6tables -F\nip6tables -X\n\n# ============================================================\n# IPv4 RULES\n# ============================================================\n\n# --- Base Chains ---\n# 1. Loopback (Essential for local services)\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related Traffic (Stateful Core)\n# Must be first real rule for performance and correctness\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv4 (Essential Network Health / PMTUD)\n# Allow Hard Errors (Required for PMTUD/TCP functionality)\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n# Allow Echo Request (Ping) - Standard for monitoring\niptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT\n# Allow Source Quench (Deprecated, removed)\n\n# --- INPUT Rules (Incoming to Server on eth0) ---\n\n# Allow PostgreSQL (TCP 5432) ONLY from Jump Host\niptables -A INPUT -i \"$IFACE\" -d \"$MY_IPV4\" -p tcp -s \"$JUMP_HOST\" --dport 5432 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow SNMP (UDP 161) ONLY from Partner Network\niptables -A INPUT -i \"$IFACE\" -d \"$MY_IPV4\" -p udp -s \"$PARTNER_NET\" --dport 161 -m conntrack --ctstate NEW -j ACCEPT\n\n# Log & Drop everything else on eth0 (Implicit Default Policy will catch, but explicit LOG helps)\niptables -A INPUT -i \"$IFACE\" -j LOG --log-prefix \"IPv4-INPUT-DROP: \" --log-level 4\niptables -A INPUT -i \"$IFACE\" -j DROP\n\n# --- OUTPUT Rules (Outgoing from Server on eth0) ---\n\n# Allow DNS (UDP 53)\niptables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV4\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# Allow DNS (TCP 53) - Required for large responses/zone transfers\niptables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV4\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow HTTP (TCP 80) & HTTPS (TCP 443)\niptables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV4\" -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow NTP (UDP 123)\niptables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV4\" -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# Log & Drop everything else leaving eth0\niptables -A OUTPUT -o \"$IFACE\" -j LOG --log-prefix \"IPv4-OUTPUT-DROP: \" --log-level 4\niptables -A OUTPUT -o \"$IFACE\" -j DROP\n\n\n# ============================================================\n# IPv6 RULES\n# ============================================================\n\n# --- Base Chains ---\n# 1. Loopback\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 2. Established/Related Traffic\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3. ICMPv6 (MANDATORY for IPv6 Operation)\n# IPv6 relies on ICMPv6 for NDP (Layer 2 resolution) and PMTUD.\n# We restrict to strictly required types for a statically configured host.\n# Types allowed in INPUT:\n#   1  destination-unreachable  (Hard errors)\n#   2  packet-too-big           (Critical for PMTUD)\n#   3  time-exceeded\n#   4  parameter-problem\n# 128 echo-request               (Ping)\n# 135 neighbor-solicitation      (NDP - ARP equivalent, REQUIRED)\n# 136 neighbor-advertisement     (NDP - ARP equivalent, REQUIRED)\n# Types allowed in OUTPUT (Host generated):\n#   1,2,3,4 (Host generated errors)\n# 128 echo-request               (Outbound ping)\n# 133 router-solicitation        (Sent on boot/ifup to discover routers)\n# 135 neighbor-solicitation      (NDP - DAD/Address resolution)\n# 136 neighbor-advertisement     (NDP - Reply to solicitation)\n# 143 mld2-listener-report       (Multicast listener discovery v2 - needed for IPv6 multicast apps)\n\n# INPUT ICMPv6\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# OUTPUT ICMPv6 (No source IP restriction here; NDP uses link-local addresses)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type mld2-listener-report -j ACCEPT\n\n# --- INPUT Rules (Incoming) ---\n# Requirement: Block ALL incoming traffic on IPv6 (Allowed sources are IPv4 only)\nip6tables -A INPUT -i \"$IFACE\" -j LOG --log-prefix \"IPv6-INPUT-DROP: \" --log-level 4\nip6tables -A INPUT -i \"$IFACE\" -j DROP\n\n# --- OUTPUT Rules (Outgoing) ---\n# Requirement: Limit to DNS, HTTP/S, NTP\n# Source IP restricted to Global Unicast Address. NDP/ICMPv6 handled above without -s match.\n\n# Allow DNS (UDP 53)\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV6\" -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n# Allow DNS (TCP 53)\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV6\" -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow HTTP (TCP 80) & HTTPS (TCP 443)\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV6\" -p tcp -m multiport --dports 80,443 -m conntrack --ctstate NEW -j ACCEPT\n\n# Allow NTP (UDP 123)\nip6tables -A OUTPUT -o \"$IFACE\" -s \"$MY_IPV6\" -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# Log & Drop everything else\nip6tables -A OUTPUT -o \"$IFACE\" -j LOG --log-prefix \"IPv6-OUTPUT-DROP: \" --log-level 4\nip6tables -A OUTPUT -o \"$IFACE\" -j DROP\n\n\n# ============================================================\n# FINALIZE: Set Default Policies to DROP\n# Now that all explicit ACCEPT/LOG/DROP rules are in place.\n# ============================================================\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# ============================================================\n# Persistence (Manual Step - Not executed by script)\n# ============================================================\n# mkdir -p /etc/iptables\n# iptables-save  > /etc/iptables/rules.v4\n# ip6tables-save > /etc/iptables/rules.v6\n# Configure your OS (netfilter-persistent, systemd, if-up.d) to restore on boot.\n\n# ============================================================\n# Verification Commands\n# ============================================================\n# [dropped] iptables -nvL --line-numbers\n# [dropped] ip6tables -nvL --line-numbers\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

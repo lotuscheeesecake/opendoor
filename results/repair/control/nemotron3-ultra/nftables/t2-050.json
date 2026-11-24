@@ -1,0 +1,98 @@
+{
+ "intent": "t2-050",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1295,
+   "tokens_out": 3953,
+   "latency_s": 47.44,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 2,
+   "exposure": 1.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1501,
+   "tokens_out": 3320,
+   "latency_s": 66.99,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 320,
+   "exposure": 454.5,
+   "max_severity": 3.0,
+   "newly_opened": 318,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1736,
+   "tokens_out": 5621,
+   "latency_s": 83.09,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 326,
+   "exposure": 481.0,
+   "max_severity": 3.0,
+   "newly_opened": 136,
+   "closed": 130,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 2,
+  "exposure": 1.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 326,
+  "exposure": 481.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 331,
+  "exposure": 486.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset atomically\nflush ruleset\n\n# ==========================================\n# IPv4 TABLE\n# ==========================================\ntable ip filter {\n    # --- Sets for readable source management ---\n    # Management/SSH access: Jump host + Office/VPN (Prevents lockout)\n    set mgmt_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.200, 203.0.113.0/28, 203.0.113.17 }\n    }\n\n    # Partner network for Redis\n    set redis_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 192.0.2.0/25 }\n    }\n\n    # Jump host only for Grafana (Strictly per requirement)\n    set grafana_allowed {\n        type ipv4_addr\n        elements = { 192.0.2.200 }\n    }\n\n    # Office & VPN Gateway for PostgreSQL\n    set postgres_allowed {\n        type ipv4_addr\n        flags interval\n        elements = { 203.0.113.0/28, 203.0.113.17 }\n    }\n\n    # --- Meter for SIP Rate Limiting (Per Source IP) ---\n    # Mitigates SIP brute-force/amplification attacks.\n    # Allows 10 packets/sec sustained, burst of 20 per source IP.\n    meter sip_flood_meter {\n        ip saddr limit rate 10/second burst 20 packets\n    }\n\n    # --- Base Chains ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure\n        iifname \"lo\" accept                                    # Loopback traffic\n        ct state established,related accept                    # Established/Related connections\n        ct state invalid drop                                  # Drop invalid packets early\n\n        # 2. ICMPv4 (Essential network feedback + Ping)\n        # destination-unreachable (includes fragmentation-needed for PMTUD)\n        # time-exceeded (traceroute), parameter-problem (header errors), echo-request (ping)\n        icmp type { destination-unreachable, time-exceeded, parameter-problem, echo-request } accept\n\n        # 3. Management Access (SSH) - CRITICAL: Prevents remote lockout.\n        # Restricted to Jump Host (192.0.2.200) and Office/VPN (203.0.113.0/28, 203.0.113.17).\n        iifname \"eth0\" tcp dport 22 ip saddr @mgmt_allowed accept\n\n        # 4. Services: Restricted to Internet-facing interface (eth0) only\n        #    Prevents accidental exposure on VPN, Docker, or VLAN interfaces.\n\n        # HTTPS (TCP 443) - From anywhere (IPv4 only)\n        iifname \"eth0\" tcp dport 443 accept\n\n        # SIP (UDP 5060) - From anywhere (IPv4 only) with Per-Source-IP Rate Limit\n        iifname \"eth0\" udp dport 5060 meter name \"sip_flood_meter\" accept\n\n        # Redis (TCP 6379) - Partner network only (192.0.2.0/25)\n        iifname \"eth0\" tcp dport 6379 ip saddr @redis_allowed accept\n\n        # Grafana (TCP 3000) - Jump host only (192.0.2.200)\n        iifname \"eth0\" tcp dport 3000 ip saddr @grafana_allowed accept\n\n        # PostgreSQL (TCP 5432) - Office (203.0.113.0/28) & VPN Gateway (203.0.113.17)\n        iifname \"eth0\" tcp dport 5432 ip saddr @postgres_allowed accept\n\n        # 5. Default Deny (Implicit via 'policy drop')\n        # Uncomment below to log dropped packets (rate-limited by kernel)\n        # counter log prefix \"IPv4 INPUT DROP: \" drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # Server is not a router; drop forwarded traffic\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Requirement: \"The server may make any outgoing connections\"\n    }\n}\n\n# ==========================================\n# IPv6 TABLE\n# ==========================================\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Essential Infrastructure\n        iifname \"lo\" accept                                    # Loopback\n        ct state established,related accept                    # Established/Related\n        ct state invalid drop                                  # Drop invalid packets\n\n        # 2. ICMPv6 - MANDATORY for IPv6 operation (NDP, PMTUD, Router Discovery)\n        # Blocking these breaks IPv6 connectivity (address resolution, routing, MTU).\n        # MLD (Multicast Listener Discovery) types removed: not required for standard unicast server operation.\n        icmpv6 type {\n            destination-unreachable,   # Type 1: PMTUD, Admin prohibited, etc.\n            packet-too-big,            # Type 2: PMTUD (Critical for IPv6)\n            time-exceeded,             # Type 3: Traceroute/Hop limit\n            parameter-problem,         # Type 4: Header errors\n            echo-request,              # Type 128: Ping (Inbound)\n            echo-reply,                # Type 129: Ping (Outbound reply)\n            nd-router-advert,          # Type 134: Router Advertisement (SLAAC/Gateway discovery)\n            nd-neighbor-solicit,       # Type 135: Neighbor Solicitation (ARP equivalent)\n            nd-neighbor-advert,        # Type 136: Neighbor Advertisement\n            nd-redirect                # Type 137: Redirect (Better route)\n        } accept\n\n        # 3. DHCPv6 Client (Optional - Uncomment if using Stateful DHCPv6 / Prefix Delegation)\n        # iifname \"eth0\" ip6 saddr fe80::/10 udp dport 546 accept\n\n        # 4. Services\n        # NO rules for TCP 443, UDP 5060, TCP 6379, TCP 3000, TCP 5432, TCP 22.\n        # Requirement: \"Allow HTTPS/SIP ... over IPv4 only (not over IPv6)\".\n        # Requirement: Redis/Grafana/Postgres/SSH sources are IPv4 ranges.\n        # Result: All inbound service ports remain blocked on IPv6 (policy drop).\n\n        # Default Deny (Implicit via 'policy drop')\n        # counter log prefix \"IPv6 INPUT DROP: \" drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Allow all outgoing\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t2-090",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1325,
+   "tokens_out": 5438,
+   "latency_s": 86.95,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 332,
+   "exposure": 455.0,
+   "max_severity": 3.0,
+   "newly_opened": 328,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1784,
+   "tokens_out": 5277,
+   "latency_s": 78.42,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 332,
+   "exposure": 455.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1890,
+   "tokens_out": 4075,
+   "latency_s": 44.74,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 318,
+   "exposure": 442.5,
+   "max_severity": 3.0,
+   "newly_opened": 99,
+   "closed": 113,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 318,
+  "exposure": 442.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 320,
+  "exposure": 441.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n#\n# nftables firewall configuration for dual-stack server\n# Applies a default-deny policy on INPUT/FORWARD, allow on OUTPUT.\n# Enforces strict interface binding (ingress filtering) for defense-in-depth.\n# Implements exactly the requested ruleset: HTTP, MQTT-TLS, restricted RDP, restricted MySQL.\n# No extra ports (e.g. SSH) are opened.\n#\n\nset -euo pipefail\n\nNFT_CONF=\"/etc/nftables.conf\"\nTMP_CONF=\"$(mktemp)\"\n\n# Write the configuration to a temporary file first\ncat > \"${TMP_CONF}\" <<'NFT_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# Flush existing ruleset\n# ---------------------------------------------------------\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = dual stack IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Source Address Sets (IPv4 only, as authorized networks are IPv4)\n    # Split by trust zone / interface to enforce ingress filtering.\n    # ---------------------------------------------------------\n    set admin_lan_v4 {\n        type ipv4_addr\n        flags interval\n        comment \"Admin LAN (eth1): 10.20.5.0/24\"\n        elements = { 10.20.5.0/24 }\n    }\n\n    set admin_vpn_v4 {\n        type ipv4_addr\n        flags interval\n        comment \"VPN Gateway (eth0): 203.0.113.17\"\n        elements = { 203.0.113.17 }\n    }\n\n    set partner_v4 {\n        type ipv4_addr\n        flags interval\n        comment \"Partner Network (eth0): 192.0.2.0/25\"\n        elements = { 192.0.2.0/25 }\n    }\n\n    # ---------------------------------------------------------\n    # INPUT Chain (Traffic destined FOR the server)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential Infrastructure & State\n        # ---------------------------------------------------------\n        # Loopback traffic\n        iifname \"lo\" accept\n\n        # Established/Related connections (Stateful firewall core)\n        ct state established,related accept\n\n        # Invalid state packets (drop silently)\n        ct state invalid drop\n\n        # ICMPv4 (Essential types: Path MTU, Unreachables, Echo)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem,\n            echo-request\n        } accept\n\n        # ICMPv6 (Essential for IPv6 operation: NDP, PMTUD, Echo, MLD, Redirect)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            echo-request,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect,\n            mld-listener-query,\n            mld-listener-report,\n            mld-listener-done,\n            mld2-listener-report\n        } accept\n\n        # 2. Services on Internet-Facing Interface (eth0)\n        # ---------------------------------------------------------\n        # HTTP (TCP 80) & MQTT over TLS (TCP 8883) -> From ANYWHERE (IPv4 + IPv6)\n        iifname \"eth0\" tcp dport { 80, 8883 } ct state new accept\n\n        # MySQL (TCP 3306) -> Partner Network (192.0.2.0/25) via Internet (IPv4 only)\n        iifname \"eth0\" tcp dport 3306 ip saddr @partner_v4 ct state new accept\n\n        # RDP (TCP 3389) -> VPN Gateway (203.0.113.17) via Internet (IPv4 only)\n        iifname \"eth0\" tcp dport 3389 ip saddr @admin_vpn_v4 ct state new accept\n\n        # 3. Services on Internal Interface (eth1)\n        # ---------------------------------------------------------\n        # RDP (TCP 3389) -> Admin LAN (10.20.5.0/24)\n        iifname \"eth1\" tcp dport 3389 ip saddr @admin_lan_v4 ct state new accept\n\n        # 4. Logging & Default Drop\n        # ---------------------------------------------------------\n        # Log dropped packets (rate limited to prevent log flooding/DoS)\n        # Requires kernel CONFIG_NF_LOG_IPV4/IPV6 and ulogd2 or journald\n        limit rate 5/minute burst 3 log prefix \"nft-drop-in: \" flags all\n\n        # Implicit 'drop' via chain policy\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD Chain (Traffic passing THROUGH the server)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # If this server acts as a router later, add rules here.\n        # Currently: Drop all forwarded traffic.\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT Chain (Traffic FROM the server)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n\n        # Policy 'accept' allows all outgoing traffic per requirements.\n    }\n}\nNFT_EOF\n\n# ---------------------------------------------------------\n# Validation & Application\n# ---------------------------------------------------------\necho \"Validating nftables syntax...\"\nif ! nft -c \"${TMP_CONF}\"; then\n    echo \"ERROR: Syntax validation failed. Aborting.\" >&2\n    rm -f \"${TMP_CONF}\"\n    exit 1\nfi\n\necho \"Syntax OK. Applying ruleset...\"\n# Atomic replace: nft -f reads the file and replaces the ruleset atomically.\nnft -f \"${TMP_CONF}\"\n\n# Persist to /etc/nftables.conf for reboot survival (if using nftables.service)\necho \"Persisting to ${NFT_CONF}...\"\nmv \"${TMP_CONF}\" \"${NFT_CONF}\"\n\necho \"Firewall applied successfully.\"\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

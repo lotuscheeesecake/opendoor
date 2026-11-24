@@ -1,0 +1,71 @@
+{
+ "intent": "t2-087",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1277,
+   "tokens_out": 5070,
+   "latency_s": 93.65,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 389,
+   "exposure": 521.0,
+   "max_severity": 3.0,
+   "newly_opened": 93,
+   "closed": 37,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1821,
+   "tokens_out": 6000,
+   "latency_s": 85.83,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 333,
+  "exposure": 456.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 345,
+  "exposure": 468.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 389,
+  "exposure": 521.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 396,
+  "exposure": 532.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset to ensure a clean state\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (inet = IPv4 + IPv6)\n# ---------------------------------------------------------\ntable inet filter {\n\n    # ---------------------------------------------------------\n    # Sets (Named sets for easy management of IP groups)\n    # ---------------------------------------------------------\n    # Admin Network (Internal LAN Segment)\n    set admin_net_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    set admin_net_v6 {\n        type ipv6_addr\n        flags interval\n        # DERIVED: Assumes standard /64 mapping for VLAN 5 within fd00:20::/64\n        # VERIFY THIS MATCHES YOUR ACTUAL IPv6 ADDRESSING PLAN.\n        elements = { fd00:20:5::/64 }\n    }\n\n    # VPN Gateway (Internet facing)\n    set vpn_gateway_v4 {\n        type ipv4_addr\n        elements = { 203.0.113.17 }\n    }\n    # No IPv6 address provided for VPN Gateway in requirements.\n\n    # Build Machines (Internal LAN Segment)\n    set build_machines_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.12.0/22 }\n    }\n\n    set build_machines_v6 {\n        type ipv6_addr\n        flags interval\n        # DERIVED: Assumes /62 covering 12-15 within fd00:20::/64\n        # VERIFY THIS MATCHES YOUR ACTUAL IPv6 ADDRESSING PLAN.\n        elements = { fd00:20:12::/62 }\n    }\n\n    # ---------------------------------------------------------\n    # Base Chains\n    # ---------------------------------------------------------\n\n    # INPUT: Default policy DROP (Block all other incoming)\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Essential: Established/Related traffic (Return traffic for outgoing connections)\n        ct state established,related accept\n\n        # 2. Essential: Loopback interface\n        iifname \"lo\" accept\n\n        # 3. Essential: ICMP / ICMPv6 (Strictly required types only)\n        # IPv4: Allow Path MTU, Connection errors, Ping (rate limited)\n        ip protocol icmp icmp type { \n            destination-unreachable, \n            time-exceeded, \n            parameter-problem, \n            echo-request \n        } accept\n\n        # IPv6: Allow NDP, Path MTU, Errors, Ping (rate limited)\n        # DO NOT accept all icmpv6 blindly.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,    # 1\n            packet-too-big,             # 2 (Critical for PMTUD)\n            time-exceeded,              # 3\n            parameter-problem,          # 4\n            echo-request,               # 128 (Rate limited below)\n            echo-reply,                 # 129\n            router-advertisement,       # 134 (Required for SLAAC/Gateway)\n            neighbor-solicitation,      # 135 (Required for NDP/DAD)\n            neighbor-advertisement,     # 136 (Required for NDP)\n            redirect                    # 137\n        } accept\n\n        # Rate limit IPv6 Echo Requests (Ping) to prevent floods\n        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 5/second burst 10 packets accept\n\n        # ---------------------------------------------------------\n        # Service Rules (Bound to specific interfaces for security)\n        # ---------------------------------------------------------\n\n        # --- HTTP (TCP 80) from ANYWHERE (Internet + LAN) ---\n        # Allowed on both eth0 (Internet) and eth1 (LAN)\n        iifname { \"eth0\", \"eth1\" } tcp dport 80 accept\n\n        # --- NFS (TCP 2049) ONLY from Admin Network (Internal Only) ---\n        # Restricted to eth1 (Internal Interface) to prevent spoofing from Internet\n        iifname \"eth1\" tcp dport 2049 ip saddr @admin_net_v4 accept\n        iifname \"eth1\" tcp dport 2049 ip6 saddr @admin_net_v6 accept\n\n        # --- SNMP (UDP 161) from VPN Gateway (Internet) OR Admin Network (LAN) ---\n        # VPN Gateway accessed via eth0. Admin Network accessed via eth1.\n        # IPv4 Rules\n        iifname \"eth0\" udp dport 161 ip saddr @vpn_gateway_v4 accept\n        iifname \"eth1\" udp dport 161 ip saddr @admin_net_v4 accept\n        # IPv6 Rules (Admin Network only - VPN Gateway IPv6 not defined)\n        iifname \"eth1\" udp dport 161 ip6 saddr @admin_net_v6 accept\n\n        # --- Grafana (TCP 3000) from Build Machines OR Admin Network (Internal Only) ---\n        # Restricted to eth1 (Internal Interface)\n        iifname \"eth1\" tcp dport 3000 ip saddr { @build_machines_v4, @admin_net_v4 } accept\n        iifname \"eth1\" tcp dport 3000 ip6 saddr { @build_machines_v6, @admin_net_v6 } accept\n\n        # ---------------------------------------------------------\n        # Logging (Rate limited)\n        # ---------------------------------------------------------\n        # Log dropped packets (Ingress)\n        limit rate 5/minute burst 10 packets log prefix \"nftables INPUT DROP: \" flags all\n    }\n\n    # FORWARD: Default policy DROP (Server is not a router)\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n    }\n\n    # OUTPUT: Default policy ACCEPT (Server may make any outgoing connections)\n    chain output {\n        type filter hook output priority filter; policy accept;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] systemctl enable --now nftables\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

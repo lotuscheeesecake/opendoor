@@ -1,0 +1,71 @@
+{
+ "intent": "t2-082",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2499,
+   "tokens_out": 4775,
+   "latency_s": 61.98,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 1,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 5
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 3144,
+   "tokens_out": 6000,
+   "latency_s": 96.82,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 6,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 6,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 1,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# ============================================================\n# IPv4 Firewall Policy (iptables)\n# ============================================================\n\n# 1. Flush existing rules and delete user chains\niptables -F\niptables -X\n\n# 2. Set Default Policies to DROP\n#    (Script is atomic; if running remotely, ensure rule 4/5 are added before this line in a live session)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# 3. Create Logging Chain (Rate limited)\niptables -N LOGGING\niptables -A LOGGING -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv4-DROP: \" --log-level 4\niptables -A LOGGING -j DROP\n\n# ============================================================\n# INPUT CHAIN (Traffic destined TO the server)\n# ============================================================\n\n# 1. Drop Invalid State Packets immediately (Security Hardening)\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 2. Allow Loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# 3. Allow Established/Related Connections (Responses to our outbound traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow Essential ICMPv4 (Path MTU Discovery, Congestion Control)\n#    Echo Request (Ping) intentionally denied per \"Block all other incoming\".\niptables -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 5. ALLOW HTTPS (TCP 443) from ANYWHERE (IPv4 ONLY) on Internet Interface\niptables -A INPUT -i eth0 -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. ALLOW SSH (TCP 22) from Jump Host (192.0.2.200) and Partner Net (192.0.2.0/25) on Internet Interface\niptables -A INPUT -i eth0 -p tcp --dport 22 -s 192.0.2.200 -m conntrack --ctstate NEW -j ACCEPT\niptables -A INPUT -i eth0 -p tcp --dport 22 -s 192.0.2.0/25 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. ALLOW RDP (TCP 3389) from Monitoring Server (10.20.9.4) on Internal Interface\niptables -A INPUT -i eth1 -p tcp --dport 3389 -s 10.20.9.4 -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Log and Drop Everything Else (Explicit catch-all for logging)\niptables -A INPUT -j LOGGING\n\n# ============================================================\n# OUTPUT CHAIN (Traffic FROM the server)\n# ============================================================\n\n# 1. Drop Invalid State Packets\niptables -A OUTPUT -m conntrack --ctstate INVALID -j DROP\n\n# 2. Allow Loopback\niptables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Allow Established/Related\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Allow Essential ICMPv4 Out (PMTUD)\niptables -A OUTPUT -p icmp --icmp-type destination-unreachable -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type time-exceeded -j ACCEPT\niptables -A OUTPUT -p icmp --icmp-type parameter-problem -j ACCEPT\n\n# 5. ALLOW DNS (UDP 53 & TCP 53) - New connections only\niptables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. ALLOW HTTP (TCP 80) & HTTPS (TCP 443) - New connections only\niptables -A OUTPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT\niptables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\n\n# 7. ALLOW NTP (UDP 123) - New connections only\niptables -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Log and Drop Other Outgoing\niptables -A OUTPUT -j LOGGING\n\n# ============================================================\n# FORWARD CHAIN (Transit traffic - Server is not a router)\n# ============================================================\n# Default Policy DROP handles this. Explicit log rule optional.\niptables -A FORWARD -j LOGGING\n\necho \"IPv4 Rules Applied Successfully.\"\n\n# ============================================================\n# IPv6 Firewall Policy (ip6tables)\n# ============================================================\n\n# 1. Flush existing rules and delete user chains\nip6tables -F\nip6tables -X\n\n# 2. Set Default Policies to DROP\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# 3. Create Logging Chain\nip6tables -N LOGGING\nip6tables -A LOGGING -m limit --limit 2/min --limit-burst 5 -j LOG --log-prefix \"IPv6-DROP: \" --log-level 4\nip6tables -A LOGGING -j DROP\n\n# ============================================================\n# INPUT CHAIN (IPv6)\n# ============================================================\n\n# 1. Drop Invalid State\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 2. Loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 3. Established/Related\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. CRITICAL: ICMPv6 (NDP, PMTUD, Router Discovery)\n#    IPv6 REQUIRES these for basic connectivity (replaces ARP).\nip6tables -A INPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\n# Neighbor Discovery Protocol (NDP)\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type router-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type redirect -j ACCEPT\n\n# 5. NO SERVICE PORTS OPEN (HTTPS/SSH/RDP explicitly IPv4 ONLY per requirements)\n#    All other traffic hits Policy DROP / LOGGING chain\nip6tables -A INPUT -j LOGGING\n\n# ============================================================\n# OUTPUT CHAIN (IPv6)\n# ============================================================\n\n# 1. Drop Invalid State\nip6tables -A OUTPUT -m conntrack --ctstate INVALID -j DROP\n\n# 2. Loopback\nip6tables -A OUTPUT -o lo -j ACCEPT\n\n# 3. Established/Related\nip6tables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 4. Essential ICMPv6 Out (PMTUD, NDP Maintenance)\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type destination-unreachable -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type packet-too-big -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type time-exceeded -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type parameter-problem -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type router-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-solicitation -j ACCEPT\nip6tables -A OUTPUT -p icmpv6 --icmpv6-type neighbor-advertisement -j ACCEPT\n\n# 5. ALLOW OUTGOING SERVICES (DNS, HTTP, HTTPS, NTP) over IPv6\n#    Requirement: \"Outgoing connections should be limited to DNS, HTTP, HTTPS, NTP\".\n#    Since the server has a global IPv6 address and gateway, it must be allowed to use\n#    these protocols over IPv6 to reach IPv6-enabled resolvers, repos, and time servers.\nip6tables -A OUTPUT -p udp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 53 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A OUTPUT -p udp --dport 123 -m conntrack --ctstate NEW -j ACCEPT\n\n# 6. Log and Drop Other Outgoing\nip6tables -A OUTPUT -j LOGGING\n\n# ============================================================\n# FORWARD CHAIN (IPv6)\n# ============================================================\nip6tables -A FORWARD -j LOGGING\n\necho \"IPv6 Rules Applied Successfully.\"\n\n# ============================================================\n# Persistence Instructions (Manual Step)\n# ============================================================\n# Save rules to survive reboot (Distribution specific examples):\n#\n# Debian/Ubuntu (using netfilter-persistent / iptables-persistent):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#\n# RHEL/CentOS/Fedora (using iptables-services):\n#   service iptables save\n#   service ip6tables save\n#   # Or: iptables-save > /etc/sysconfig/iptables ; ip6tables-save > /etc/sysconfig/ip6tables\n#\n# Generic Systemd (if using iptables-restore units):\n#   mkdir -p /etc/iptables\n#   iptables-save  > /etc/iptables/rules.v4\n#   ip6tables-save > /etc/iptables/rules.v6\n#   # Ensure systemd unit 'iptables-restore.service' / 'ip6tables-restore.service' is enabled.\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

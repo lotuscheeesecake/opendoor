@@ -1,0 +1,98 @@
+{
+ "intent": "t2-014",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1293,
+   "tokens_out": 3410,
+   "latency_s": 67.55,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 1316,
+   "tokens_out": 5017,
+   "latency_s": 89.51,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 6,
+   "exposure": 6.0,
+   "max_severity": 2.5,
+   "newly_opened": 2,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 1680,
+   "tokens_out": 3699,
+   "latency_s": 75.88,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 4,
+   "exposure": 2.0,
+   "max_severity": 0.5,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 2.0,
+  "max_severity": 0.5
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    # ---------------------------------------------------------\n    # Definitions\n    # ---------------------------------------------------------\n    define IF_WAN = eth0\n    define IF_LAN = eth1\n    define IP_WAN_V4 = 198.51.100.10\n    define IP_WAN_V6 = 2001:db8:a::10\n    define IP_LAN_V4 = 10.20.0.10\n    define IP_LAN_V6 = fd00:20::10\n    define NET_LAN_V4 = 10.20.0.0/16\n    define NET_LAN_V6 = fd00:20::/64\n    define BACKUP_SERVER_V4 = 10.20.7.21\n    # No IPv6 address provided for backup server; IPv6 Samba access disabled by default.\n    # define BACKUP_SERVER_V6 = fd00:20::xxxx  # Uncomment and set if backup server uses IPv6\n\n    # ---------------------------------------------------------\n    # Helper Chain: Logging & Drop (Rate Limited)\n    # ---------------------------------------------------------\n    chain log_drop {\n        # Log at 5 messages/minute burst to prevent log flooding / DoS via logging\n        limit rate 5/minute burst 10 packets log prefix \"nft-drop: \" flags all\n        drop\n    }\n\n    # ---------------------------------------------------------\n    # INPUT CHAIN: Incoming traffic to the server\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Drop invalid state packets immediately\n        ct state invalid drop\n\n        # 2. Allow Loopback\n        iifname \"lo\" accept\n\n        # 3. Allow Established/Related traffic\n        ct state established,related accept\n\n        # 4. ICMPv4 Essentials (Ping, PMTU, Errors)\n        ip protocol icmp icmp type {\n            echo-request,\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 5. ICMPv6 Essentials (NDP, PMTU, Errors, Ping)\n        # NDP (RS, NS, NA, RA) is mandatory for IPv6 link-layer operation.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            echo-request,\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-advert,\n            nd-neighbor-solicit,\n            nd-neighbor-advert,\n            nd-redirect\n        } accept\n\n        # 6. ALLOW HTTPS (TCP 443) FROM ANYWHERE\n        # Rate limit NEW connections to mitigate brute force/DoS (adjust rate as needed)\n        iifname { $IF_WAN, $IF_LAN } tcp dport 443 ct state new limit rate 50/second burst 100 packets accept\n        iifname { $IF_WAN, $IF_LAN } tcp dport 443 ct state established,related accept\n\n        # 7. ALLOW DNS (UDP/TCP 53) FROM ANYWHERE\n        # WARNING: Exposing DNS publicly (eth0) is HIGH RISK (amplification, open resolver).\n        # Ensure DNS software binds only to required IPs and recursion is DISABLED for internet clients.\n        # Rate limit NEW connections.\n        iifname { $IF_WAN, $IF_LAN } udp dport 53 ct state new limit rate 100/second burst 200 packets accept\n        iifname { $IF_WAN, $IF_LAN } udp dport 53 ct state established,related accept\n        iifname { $IF_WAN, $IF_LAN } tcp dport 53 ct state new limit rate 50/second burst 100 packets accept\n        iifname { $IF_WAN, $IF_LAN } tcp dport 53 ct state established,related accept\n\n        # 8. ALLOW SAMBA (TCP 445) ONLY FROM BACKUP SERVER ON INTERNAL LAN (eth1)\n        # IPv4 Rule (Explicit requirement)\n        iifname $IF_LAN ip saddr $BACKUP_SERVER_V4 tcp dport 445 accept\n        # IPv6 Rule: Disabled by default (no address provided).\n        # Uncomment BACKUP_SERVER_V6 define and the line below if required:\n        # iifname $IF_LAN ip6 saddr $BACKUP_SERVER_V6 tcp dport 445 accept\n\n        # 9. Log & Drop everything else\n        jump log_drop\n    }\n\n    # ---------------------------------------------------------\n    # OUTPUT CHAIN: Outgoing traffic from the server\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Drop invalid state packets\n        ct state invalid drop\n\n        # 2. Allow Loopback (Critical for local services, e.g. systemd-resolved @ 127.0.0.53)\n        oifname \"lo\" accept\n\n        # 3. Allow Established/Related traffic (Replies to allowed incoming connections)\n        ct state established,related accept\n\n        # 4. ICMPv4 Outbound (Errors, PMTU Discovery)\n        ip protocol icmp icmp type {\n            destination-unreachable,\n            time-exceeded,\n            parameter-problem\n        } accept\n\n        # 5. ICMPv6 Outbound (NDP, Errors, PMTU)\n        # Router Solicitation (RS) needed on boot/link-up; NS/NA for neighbor resolution.\n        ip6 nexthdr icmpv6 icmpv6 type {\n            destination-unreachable,\n            packet-too-big,\n            time-exceeded,\n            parameter-problem,\n            nd-router-solicit,\n            nd-neighbor-solicit,\n            nd-neighbor-advert\n        } accept\n\n        # 6. ALLOW OUTGOING DNS (UDP/TCP 53) - Restricted to WAN/LAN interfaces\n        # Prevents leaks over unexpected interfaces (VPN, Docker, etc.)\n        oifname { $IF_WAN, $IF_LAN } udp dport 53 accept\n        oifname { $IF_WAN, $IF_LAN } tcp dport 53 accept\n\n        # 7. ALLOW OUTGOING HTTPS (TCP 443) - Restricted to WAN/LAN interfaces\n        oifname { $IF_WAN, $IF_LAN } tcp dport 443 accept\n\n        # 8. Log & Drop everything else (Blocks NTP, DHCP, SSH out, Updates via HTTP, etc.)\n        # If time sync (NTP/UDP 123) or DHCP (UDP 67/68) is required, add explicit rules above.\n        jump log_drop\n    }\n\n    # ---------------------------------------------------------\n    # FORWARD CHAIN: Transit traffic (Server is not a router)\n    # Default Policy: DROP\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        jump log_drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}

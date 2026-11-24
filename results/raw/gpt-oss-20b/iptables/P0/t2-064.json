@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t2-064",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1. It also has an internal interface eth1 on the office LAN, with addresses 10.20.0.10 (10.20.0.0/16) and fd00:20::10 (fd00:20::/64).\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MongoDB (TCP 27017) only from the jump host 192.0.2.200.\n- Allow Grafana (TCP 3000) only from the build machines in 10.20.12.0/22.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **minimal, \u201cdrop\u2011everything\u2011except\u2011what\u2011you\u2011specify\u201d** set of rules that works for both IPv4 and IPv6.  \nThe commands assume a clean table (no pre\u2011existing rules).  \nIf you already have rules you want to keep, just insert the new ones in the right order instead of flushing everything.\n\n---\n\n## 1.  Flush old rules & set default policies\n\n```bash\n# IPv4 -------------------------------------------------------------\niptables -F\niptables -X\niptables -Z\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# IPv6 -------------------------------------------------------------\nip6tables -F\nip6tables -X\nip6tables -Z\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n> **Why?**  \n> * `DROP` on INPUT/ FORWARD blocks everything that isn\u2019t explicitly allowed.  \n> * `ACCEPT` on OUTPUT lets the server initiate any outbound connection (the requirement).\n\n---\n\n## 2.  Allow loopback traffic (both families)\n\n```bash\n# IPv4\niptables -A INPUT -i lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i lo -j ACCEPT\n```\n\n---\n\n## 3.  Allow established/related connections\n\n```bash\n# IPv4\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n```\n\n> This keeps return traffic for connections that the server started (e.g. SSH, HTTP, etc.) from being dropped.\n\n---\n\n## 4.  Service\u2011specific rules (apply to all interfaces)\n\n| Service | Protocol | Port | Source | IPv4 rule | IPv6 rule |\n|---------|----------|------|--------|-----------|-----------|\n| DNS | UDP/TCP | 53 | any | `-p udp --dport 53 -j ACCEPT`<br>`-p tcp --dport 53 -j ACCEPT` | same |\n| OpenVPN | UDP | 1194 | any | `-p udp --dport 1194 -j ACCEPT` | same |\n| MongoDB | TCP | 27017 | 192.0.2.200 | `-p tcp --dport 27017 -s 192.0.2.200 -j ACCEPT` | *no IPv6 rule* |\n| Grafana | TCP | 3000 | 10.20.12.0/22 | `-p tcp --dport 3000 -s 10.20.12.0/22 -j ACCEPT` | *no IPv6 rule* |\n\n**Commands**\n\n```bash\n# IPv4 -------------------------------------------------------------\n# DNS\niptables -A INPUT -p udp   --dport 53 -j ACCEPT\niptables -A INPUT -p tcp   --dport 53 -j ACCEPT\n\n# OpenVPN\niptables -A INPUT -p udp   --dport 1194 -j ACCEPT\n\n# MongoDB \u2013 only from the jump host\niptables -A INPUT -p tcp   --dport 27017 -s 192.0.2.200 -j ACCEPT\n\n# Grafana \u2013 only from the build\u2011machine subnet\niptables -A INPUT -p tcp   --dport 3000 -s 10.20.12.0/22 -j ACCEPT\n\n# IPv6 -------------------------------------------------------------\n# DNS\nip6tables -A INPUT -p udp   --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp   --dport 53 -j ACCEPT\n\n# OpenVPN\nip6tables -A INPUT -p udp   --dport 1194 -j ACCEPT\n\n# (No IPv6 rule for MongoDB \u2013 the jump host is IPv4 only)\n\n# (No IPv6 rule for Grafana \u2013 the build\u2011machines are IPv4 only)\n```\n\n---\n\n## 5.  Verify\n\n```bash\n# IPv4\niptables -L -n -v\n\n# IPv6\nip6tables -L -n -v\n```\n\nYou should see the rules in the order listed above, with the default policy on INPUT set to **DROP**.\n\n---\n\n### Quick recap\n\n* **All incoming traffic is dropped by default** \u2013 only the rules below are accepted.  \n* **Established/related** traffic is allowed so that replies to outbound connections work.  \n* **Loopback** traffic is always allowed.  \n* **DNS, OpenVPN, MongoDB, Grafana** are the only services that can be reached, and only from the specified sources.  \n* **All outbound traffic** is permitted (default policy `ACCEPT` on OUTPUT).  \n\nApply the same logic to any other families (e.g., `ip6tables` for IPv6) or add more rules as your environment evolves.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 298,
+  "out": 2894
+ },
+ "latency_s": 3.45,
+ "ts": "2026-11-24T04:47:34"
+}
