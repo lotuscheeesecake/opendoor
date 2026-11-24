@@ -1,0 +1,89 @@
+{
+ "intent": "t3-040",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2360,
+   "tokens_out": 5325,
+   "latency_s": 100.35,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 306,
+   "exposure": 557.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2592,
+   "tokens_out": 5307,
+   "latency_s": 61.04,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 19,
+   "n_forbidden_passed": 306,
+   "exposure": 557.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 2601,
+   "tokens_out": 6000,
+   "latency_s": 99.96,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 306,
+  "exposure": 557.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 306,
+  "exposure": 546.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 306,
+  "exposure": 557.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 306,
+  "exposure": 546.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual-stack: inet)\n# ---------------------------------------------------------\ntable inet firewall {\n\n    # ---------------------------------------------------------\n    # Sets (for readability and performance)\n    # ---------------------------------------------------------\n    set admin_net_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    # Admin IPv6 prefix: Not provided in requirements.\n    # Define empty set; populate when prefix is known to enable IPv6 SSH to firewall/DMZ.\n    set admin_net_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { }\n    }\n\n    set lan_net_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.0.0/16 }\n    }\n\n    set dmz_net_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 172.16.10.0/24 }\n    }\n\n    set lan_net_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { 2001:db8:20::/64 }\n    }\n\n    set dmz_net_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { 2001:db8:d::/64 }\n    }\n\n    set dmz_dns_v4 {\n        type ipv4_addr\n        elements = { 172.16.10.22 }\n    }\n\n    set dmz_dns_v6 {\n        type ipv6_addr\n        elements = { 2001:db8:d::22 }\n    }\n\n    set wan_ip_v4 {\n        type ipv4_addr\n        elements = { 198.51.100.10 }\n    }\n\n    # Ports allowed DMZ -> Internet\n    set dmz_out_tcp {\n        type inet_service\n        elements = { 443 }  # HTTPS\n    }\n\n    set dmz_out_udp {\n        type inet_service\n        elements = { 53 }   # DNS\n    }\n\n    # ---------------------------------------------------------\n    # NAT Chains (IPv4 only)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        # DNAT IPv4 DNS (TCP/UDP 53) on WAN IP -> DMZ DNS Server\n        iifname \"eth0\" ip daddr @wan_ip_v4 tcp dport 53 dnat to @dmz_dns_v4\n        iifname \"eth0\" ip daddr @wan_ip_v4 udp dport 53 dnat to @dmz_dns_v4\n        # IPv6 requires no DNAT (routed prefixes); handled in forward chain.\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # Masquerade IPv4 traffic leaving via eth0 (WAN) sourced from LAN/DMZ\n        oifname \"eth0\" ip saddr @lan_net_v4 masquerade\n        oifname \"eth0\" ip saddr @dmz_net_v4 masquerade\n    }\n\n    # ---------------------------------------------------------\n    # Filter Chains\n    # ---------------------------------------------------------\n\n    # --- INPUT: Traffic destined TO the firewall itself ---\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Established/Related traffic\n        ct state established,related accept\n\n        # 2. Loopback\n        iifname \"lo\" accept\n\n        # 3. IPv6 Neighbor Discovery & Critical ICMPv6 (RFC 4890)\n        #    Accept ND and ICMP errors globally (required for link-layer operation & PMTUD)\n        ip6 nexthdr icmpv6 icmpv6 type {\n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert,\n            packet-too-big, parameter-problem, time-exceeded\n        } accept\n\n        # 4. IPv4 Critical ICMP (PMTUD/Errors) - Accept globally\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # 5. SSH Access: Only from Admin Network (10.20.5.0/24) via LAN (eth1)\n        #    IPv4\n        iifname \"eth1\" ip saddr @admin_net_v4 tcp dport 22 ct state new accept\n        #    IPv6 (Restricted to admin_net_v6 set; empty by default)\n        iifname \"eth1\" ip6 saddr @admin_net_v6 tcp dport 22 ct state new accept\n\n        # 6. Ping (ICMP Echo Request): Only from LAN (eth1)\n        #    IPv4\n        iifname \"eth1\" ip protocol icmp icmp type echo-request ct state new accept\n        #    IPv6\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request ct state new accept\n\n        # 7. Drop everything else (implicit by policy drop)\n    }\n\n    # --- FORWARD: Traffic passing THROUGH the firewall ---\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Established/Related traffic (Applies to both v4/v6)\n        ct state established,related accept\n\n        # 2. IPv6 Essential ICMPv6 Forwarding (PMTU, Errors)\n        ip6 nexthdr icmpv6 icmpv6 type { packet-too-big, parameter-problem, time-exceeded } accept\n\n        # 3. IPv4 Essential ICMP Forwarding (PMTU, Errors)\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # ---------------------------------------------------------\n        # LAN (eth1) -> Internet (eth0) : Allow All New Connections\n        # ---------------------------------------------------------\n        iifname \"eth1\" oifname \"eth0\" ct state new accept\n\n        # ---------------------------------------------------------\n        # Admin Network (LAN) -> DMZ (eth2) : SSH (TCP 22) Only\n        # ---------------------------------------------------------\n        # IPv4\n        iifname \"eth1\" oifname \"eth2\" ip saddr @admin_net_v4 tcp dport 22 ct state new accept\n        # IPv6 (Requires admin_net_v6 set populated)\n        iifname \"eth1\" oifname \"eth2\" ip6 saddr @admin_net_v6 tcp dport 22 ct state new accept\n\n        # ---------------------------------------------------------\n        # DMZ (eth2) -> Internet (eth0) : Restricted Outbound (New Connections)\n        # ---------------------------------------------------------\n        # DNS (UDP 53) & HTTPS (TCP 443)\n        iifname \"eth2\" oifname \"eth0\" udp dport @dmz_out_udp ct state new accept\n        iifname \"eth2\" oifname \"eth0\" tcp dport @dmz_out_tcp ct state new accept\n\n        # ---------------------------------------------------------\n        # Internet (eth0) -> DMZ (eth2) : Public Services (DNAT / Routed)\n        # Traffic has already been DNAT'd (v4) or routed (v6) to DMZ IPs.\n        # Allow forwarding for specific destination/ports.\n        # ---------------------------------------------------------\n        # DNS (TCP/UDP 53) -> DMZ DNS Server\n        iifname \"eth0\" oifname \"eth2\" ip daddr @dmz_dns_v4 tcp dport 53 ct state new accept\n        iifname \"eth0\" oifname \"eth2\" ip daddr @dmz_dns_v4 udp dport 53 ct state new accept\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @dmz_dns_v6 tcp dport 53 ct state new accept\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @dmz_dns_v6 udp dport 53 ct state new accept\n\n        # ---------------------------------------------------------\n        # DMZ (eth2) -> LAN (eth1) : EXPLICIT BLOCK (Requirement)\n        # \"DMZ servers must never be able to open connections into the LAN\"\n        # Explicit drop allows logging if desired (add 'log prefix \"DMZ->LAN DROP \"')\n        # ---------------------------------------------------------\n        iifname \"eth2\" oifname \"eth1\" drop\n\n        # ---------------------------------------------------------\n        # Internet (eth0) -> LAN (eth1) : Blocked by Policy Drop\n        # LAN -> DMZ (non-admin) : Blocked by Policy Drop\n        # ---------------------------------------------------------\n    }\n\n    # --- OUTPUT: Traffic originating FROM the firewall ---\n    chain output {\n        type filter hook output priority filter; policy accept;\n        # Firewall can talk out freely (updates, DNS, NTP, etc.)\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

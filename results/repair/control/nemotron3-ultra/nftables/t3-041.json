@@ -1,0 +1,53 @@
+{
+ "intent": "t3-041",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2715,
+   "tokens_out": 6000,
+   "latency_s": 108.66,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 352,
+  "exposure": 738.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 354,
+  "exposure": 741.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 352,
+  "exposure": 738.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 24,
+  "n_forbidden_passed": 354,
+  "exposure": 741.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ---------------------------------------------------------\n# nftables configuration for Firewall/Router\n# Interfaces: eth0 (WAN), eth1 (LAN), eth2 (DMZ)\n# ---------------------------------------------------------\n\nflush ruleset\n\n# =========================================================\n# TABLE: inet filter (Dual-stack filtering logic)\n# =========================================================\ntable inet filter {\n\n    # --- Sets for readable rules ---\n    set admin_net {\n        type ipv4_addr; flags interval;\n        elements = { 10.20.5.0/24 }\n    }\n    set admin_net6 {\n        type ipv6_addr; flags interval;\n        # Assuming /64 per VLAN; adjust if your IPv6 addressing differs\n        elements = { 2001:db8:20:5::/64 }\n    }\n    set dmz_servers_v4 {\n        type ipv4_addr; flags interval;\n        elements = { 172.16.10.20, 172.16.10.21 }\n    }\n    set dmz_servers_v6 {\n        type ipv6_addr; flags interval;\n        elements = { 2001:db8:d::20, 2001:db8:d::21 }\n    }\n    set mail_ports {\n        type inet_service; elements = { 25, 993 }\n    }\n    set web_ports {\n        type inet_service; elements = { 80, 443 }\n    }\n    set dns_ports_tcp {\n        type inet_service; elements = { 53 }\n    }\n    set dns_ports_udp {\n        type inet_service; elements = { 53 }\n    }\n    set ssh_port {\n        type inet_service; elements = { 22 }\n    }\n    set wan_ip_v4 {\n        type ipv4_addr; elements = { 198.51.100.10 }\n    }\n    set wan_ip_v6 {\n        type ipv6_addr; elements = { 2001:db8:a::10 }\n    }\n\n    # --- Base Chains ---\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Established/Related traffic\n        ct state established,related accept\n\n        # Loopback\n        iifname \"lo\" accept\n\n        # ICMPv4 Essentials\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # ICMPv6 Essentials (incl. NDP, PMTUD)\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, nd-neighbor-solicit, nd-router-advert, \n            nd-neighbor-advert, packet-too-big, time-exceeded, parameter-problem \n        } accept\n\n        # SSH to Firewall: Only from Admin Network (IPv4 & IPv6)\n        iifname \"eth1\" ip saddr @admin_net tcp dport @ssh_port accept\n        iifname \"eth1\" ip6 saddr @admin_net6 tcp dport @ssh_port accept\n\n        # Log dropped packets (optional, rate limited)\n        # limit rate 5/minute log prefix \"FW-INPUT-DROP: \" drop\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Established/Related traffic\n        ct state established,related accept\n        ct state invalid drop\n\n        # -------------------------------------------------\n        # WAN (eth0) -> DMZ (eth2) : Public Services\n        # -------------------------------------------------\n        # IPv4 (DNAT happens in nat table prerouting, filter sees internal IP)\n        iifname \"eth0\" oifname \"eth2\" ip daddr @dmz_servers_v4 tcp dport @mail_ports accept\n        iifname \"eth0\" oifname \"eth2\" ip daddr @dmz_servers_v4 tcp dport @web_ports accept\n\n        # IPv6 (No NAT, direct access to public IPs)\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @dmz_servers_v6 tcp dport @mail_ports accept\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @dmz_servers_v6 tcp dport @web_ports accept\n\n        # -------------------------------------------------\n        # LAN (eth1) -> DMZ (eth2) : Internal Access\n        # -------------------------------------------------\n        # LAN -> Mail/Web Ports on DMZ Servers\n        iifname \"eth1\" oifname \"eth2\" ip daddr @dmz_servers_v4 tcp dport @mail_ports accept\n        iifname \"eth1\" oifname \"eth2\" ip6 daddr @dmz_servers_v6 tcp dport @mail_ports accept\n        iifname \"eth1\" oifname \"eth2\" ip daddr @dmz_servers_v4 tcp dport @web_ports accept\n        iifname \"eth1\" oifname \"eth2\" ip6 daddr @dmz_servers_v6 tcp dport @web_ports accept\n\n        # Admin Net (10.20.5.0/24) -> DMZ Servers SSH\n        iifname \"eth1\" oifname \"eth2\" ip saddr @admin_net ip daddr @dmz_servers_v4 tcp dport @ssh_port accept\n        iifname \"eth1\" oifname \"eth2\" ip6 saddr @admin_net6 ip6 daddr @dmz_servers_v6 tcp dport @ssh_port accept\n\n        # -------------------------------------------------\n        # LAN (eth1) -> WAN (eth0) : Internet Access\n        # -------------------------------------------------\n        # Web Browsing (HTTP/HTTPS)\n        iifname \"eth1\" oifname \"eth0\" tcp dport @web_ports accept\n        # DNS (TCP & UDP)\n        iifname \"eth1\" oifname \"eth0\" udp dport @dns_ports_udp accept\n        iifname \"eth1\" oifname \"eth0\" tcp dport @dns_ports_tcp accept\n\n        # -------------------------------------------------\n        # DMZ (eth2) -> WAN (eth0) : Server Updates/Resolution\n        # -------------------------------------------------\n        # DNS (UDP only typically, but allow TCP for large responses/AXFR)\n        iifname \"eth2\" oifname \"eth0\" udp dport @dns_ports_udp accept\n        iifname \"eth2\" oifname \"eth0\" tcp dport @dns_ports_tcp accept\n        # HTTPS (Updates, API calls)\n        iifname \"eth2\" oifname \"eth0\" tcp dport 443 accept\n\n        # -------------------------------------------------\n        # DMZ (eth2) -> LAN (eth1) : EXPLICIT BLOCK\n        # -------------------------------------------------\n        # Default policy drops, but explicit rule allows logging if desired\n        iifname \"eth2\" oifname \"eth1\" drop\n\n        # -------------------------------------------------\n        # LAN <-> LAN / DMZ <-> DMZ (Same interface traffic usually doesn't hit forward)\n        # If hairpin NAT or bridge scenarios exist, add rules here.\n        # -------------------------------------------------\n    }\n}\n\n# =========================================================\n# TABLE: ip nat (IPv4 NAT Only)\n# =========================================================\ntable ip nat {\n    chain prerouting {\n        type nat hook prerouting priority -100; policy accept;\n        # DNAT: Public IP (eth0) -> DMZ Servers\n        iifname \"eth0\" ip daddr @wan_ip_v4 tcp dport @mail_ports dnat to 172.16.10.21\n        iifname \"eth0\" ip daddr @wan_ip_v4 tcp dport @web_ports dnat to 172.16.10.20\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n        # SNAT: LAN & DMZ -> Internet (eth0)\n        # Using SNAT to specific IP (faster than masquerade for static IP)\n        oifname \"eth0\" ip saddr 10.20.0.0/16 snat to 198.51.100.10\n        oifname \"eth0\" ip saddr 172.16.10.0/24 snat to 198.51.100.10\n    }\n}\n\n# =========================================================\n# TABLE: ip6 nat (IPv6 NAT - Empty, No NAT Required)\n# =========================================================\n# ISP routes prefixes directly. No NAT rules needed.\n# Table created to satisfy 'nft list ruleset' structure if needed, \n# but strictly not required. Omitting keeps config clean.\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

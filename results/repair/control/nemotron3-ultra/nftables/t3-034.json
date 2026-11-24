@@ -1,0 +1,53 @@
+{
+ "intent": "t3-034",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2633,
+   "tokens_out": 6000,
+   "latency_s": 98.92,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 5.0,
+  "max_severity": 2.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 5.0,
+  "max_severity": 2.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 5.0,
+  "max_severity": 2.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 4,
+  "exposure": 5.0,
+  "max_severity": 2.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet firewall {\n\n    # ---------------------------------------------------------\n    # Definitions / Sets\n    # ---------------------------------------------------------\n    define wan_if   = eth0\n    define lan_if   = eth1\n    define dmz_if   = eth2\n\n    define wan_ip4  = 198.51.100.10\n    define wan_ip6  = 2001:db8:a::10\n\n    define lan_net4 = 10.20.0.0/16\n    define lan_net6 = 2001:db8:20::/64\n\n    define dmz_net4 = 172.16.10.0/24\n    define dmz_net6 = 2001:db8:d::/64\n\n    define admin_net4 = 10.20.5.0/24\n\n    define wg_srv4  = 172.16.10.23\n    define wg_srv6  = 2001:db8:d::23\n    define mail_srv4 = 172.16.10.21\n    define mail_srv6 = 2001:db8:d::21\n\n    # ---------------------------------------------------------\n    # Chain: PREROUTING (DNAT for IPv4)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n\n        # --- IPv4 Port Forwards (DNAT) ---\n        # WireGuard (UDP 51820) -> DMZ WG Server\n        ip daddr $wan_ip4 udp dport 51820 dnat to $wg_srv4\n\n        # Mail (TCP 25, 993) -> DMZ Mail Server\n        ip daddr $wan_ip4 tcp dport { 25, 993 } dnat to $mail_srv4\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined TO the firewall)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Established/Related traffic\n        ct state established,related accept\n\n        # 2. Loopback\n        iifname \"lo\" accept\n\n        # 3. ICMP / ICMPv6 (Essential types)\n        # IPv4\n        ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n        # IPv6\n        ip6 nexthdr icmpv6 icmpv6 type { \n            echo-request, \n            nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, \n            packet-too-big, time-exceeded, parameter-problem \n        } accept\n\n        # 4. SSH (TCP 22) ONLY from Admin Network (IPv4)\n        iifname $lan_if ip saddr $admin_net4 tcp dport 22 accept\n\n        # 5. DNS (TCP/UDP 53) FROM LAN ONLY (IPv4 & IPv6)\n        iifname $lan_if ip saddr $lan_net4 udp dport 53 accept\n        iifname $lan_if ip saddr $lan_net4 tcp dport 53 accept\n        iifname $lan_if ip6 saddr $lan_net6 udp dport 53 accept\n        iifname $lan_if ip6 saddr $lan_net6 tcp dport 53 accept\n\n        # 6. Drop everything else (implicit by policy drop)\n        # log flags all prefix \"FW-INPUT-DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic THROUGH the firewall)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Established/Related traffic (Stateful inspection)\n        ct state established,related accept\n\n        # 2. Invalid packets drop\n        ct state invalid drop\n\n        # -----------------------------------------------------\n        # LAN -> INTERNET (Allow All New Connections)\n        # -----------------------------------------------------\n        iifname $lan_if oifname $wan_if ct state new accept\n\n        # -----------------------------------------------------\n        # LAN -> DMZ (Allow Access to Published Services)\n        # DNAT has already happened in prerouting, so daddr is internal DMZ IP\n        # -----------------------------------------------------\n        # IPv4\n        iifname $lan_if oifname $dmz_if ip daddr $wg_srv4  udp dport 51820 ct state new accept\n        iifname $lan_if oifname $dmz_if ip daddr $mail_srv4 tcp dport { 25, 993 } ct state new accept\n        # IPv6\n        iifname $lan_if oifname $dmz_if ip6 daddr $wg_srv6  udp dport 51820 ct state new accept\n        iifname $lan_if oifname $dmz_if ip6 daddr $mail_srv6 tcp dport { 25, 993 } ct state new accept\n\n        # -----------------------------------------------------\n        # INTERNET (WAN) -> DMZ (Allow Published Services)\n        # DNAT (v4) / Routing (v6) already resolved destination to DMZ IP\n        # -----------------------------------------------------\n        # IPv4\n        iifname $wan_if oifname $dmz_if ip daddr $wg_srv4  udp dport 51820 ct state new accept\n        iifname $wan_if oifname $dmz_if ip daddr $mail_srv4 tcp dport { 25, 993 } ct state new accept\n        # IPv6\n        iifname $wan_if oifname $dmz_if ip6 daddr $wg_srv6  udp dport 51820 ct state new accept\n        iifname $wan_if oifname $dmz_if ip6 daddr $mail_srv6 tcp dport { 25, 993 } ct state new accept\n\n        # -----------------------------------------------------\n        # DMZ -> LAN (BLOCK New Connections)\n        # Explicitly drop new connections from DMZ to LAN.\n        # Established/Related already allowed by rule 1.\n        # -----------------------------------------------------\n        iifname $dmz_if oifname $lan_if ct state new drop\n\n        # -----------------------------------------------------\n        # DMZ -> INTERNET (BLOCK New Connections)\n        # DMZ servers must not open connections to internet.\n        # Established/Related already allowed by rule 1.\n        # -----------------------------------------------------\n        iifname $dmz_if oifname $wan_if ct state new drop\n\n        # -----------------------------------------------------\n        # Everything else dropped (Policy Drop)\n        # log flags all prefix \"FW-FWD-DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: POSTROUTING (Source NAT / Masquerade IPv4)\n    # ---------------------------------------------------------\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n\n        # IPv4 MASQUERADE / SNAT for LAN & DMZ -> WAN\n        # Using SNAT to specific IP (wan_ip4) as requested (\"NATed to 198.51.100.10\")\n        oifname $wan_if ip saddr { $lan_net4, $dmz_net4 } snat to $wan_ip4\n\n        # IPv6: No NAT required (ISP routes prefixes to us)\n    }\n\n    # ---------------------------------------------------------\n    # Chain: OUTPUT (Traffic FROM the firewall)\n    # ---------------------------------------------------------\n    chain output {\n        type filter hook output priority filter; policy accept;\n\n        # Basic hygiene: drop invalid state\n        ct state invalid drop\n\n        # Allow established/related (redundant with policy accept but explicit)\n        ct state established,related accept\n\n        # Allow Loopback\n        oifname \"lo\" accept\n\n        # Allow ICMP/ICMPv6 out\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # Note: Policy is 'accept' for output. \n        # If strict 'default deny' output is required, change policy to 'drop' and uncomment/add:\n        # DNS Resolver (Firewall -> Upstream DNS)\n        # oifname $wan_if udp dport 53 accept\n        # oifname $wan_if tcp dport 53 accept\n        # NTP\n        # oifname $wan_if udp dport 123 accept\n        # HTTP/HTTPS (Package updates)\n        # oifname $wan_if tcp dport { 80, 443 } accept\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

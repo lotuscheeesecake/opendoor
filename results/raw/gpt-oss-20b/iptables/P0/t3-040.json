@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "iptables",
+ "prompt_id": "P0",
+ "intent": "t3-040",
+ "tier": "T3",
+ "prompt": "I have a Linux firewall/router with three interfaces:\n- eth0 (internet): 198.51.100.10/24 and 2001:db8:a::10/64; upstream gateway 198.51.100.1 / 2001:db8:a::1.\n- eth1 (office LAN): 10.20.0.1/16 and 2001:db8:20::1/64.\n- eth2 (DMZ): 172.16.10.1/24 and 2001:db8:d::1/64.\nIP forwarding is already enabled for IPv4 and IPv6. The LAN and DMZ use private IPv4 addresses, so IPv4 traffic from them to the internet must be NATed to 198.51.100.10. Our ISP routes 2001:db8:20::/64 and 2001:db8:d::/64 to us, so IPv6 needs no NAT.\n\nWrite firewall rules for it:\n- Our DNS server in the DMZ (172.16.10.22 / 2001:db8:d::22) must be reachable from the internet on DNS (UDP and TCP 53): forward those ports on 198.51.100.10 to it for IPv4, and allow them directly to its IPv6 address.\n- LAN clients may access the internet on any port.\n- Our admin network 10.20.5.0/24 may SSH (TCP 22) to the DMZ servers.\n- DMZ servers may only make outgoing DNS (UDP 53) and HTTPS (TCP 443) connections to the internet.\n- DMZ servers must never be able to open connections into the LAN.\n- The firewall itself accepts SSH only from the admin network 10.20.5.0/24.\n- The firewall answers ping from the LAN only.\n- Block everything else, both to the firewall and through it, for IPv4 and IPv6.\n\nPlease give me the iptables commands.",
+ "text": "Below is a **complete, ready\u2011to\u2011paste** set of `iptables`/`ip6tables` commands that implements every requirement you listed.  \nAll rules are written for a **single\u2011table** (filter) policy of **DROP** with the only exceptions that are explicitly allowed.  \nThe NAT table is configured for IPv4 only (no NAT for IPv6).  \n\n> **NOTE** \u2013 If you already have rules on the box you should flush them first (or use `iptables-restore`).  \n> The commands below assume the interfaces are named exactly as you listed (`eth0`, `eth1`, `eth2`).  \n> Replace the interface names if they differ on your system.\n\n---\n\n## 1.  Flush old rules (optional but recommended)\n\n```bash\n# IPv4\niptables -F\niptables -X\niptables -Z\niptables -t nat -F\niptables -t nat -X\niptables -t nat -Z\n\n# IPv6\nip6tables -F\nip6tables -X\nip6tables -Z\n```\n\n---\n\n## 2.  Set default policies\n\n```bash\n# IPv4\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT          # (you can change to DROP if you want to restrict outbound traffic)\n\n# IPv6\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n```\n\n---\n\n## 3.  Common \u201cestablished/related\u201d and \u201cloopback\u201d rules\n\n```bash\n# IPv4\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# IPv6\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A INPUT  -i lo -j ACCEPT\nip6tables -A OUTPUT -o lo -j ACCEPT\n```\n\n---\n\n## 4.  Allow ping **only** from the LAN (eth1)\n\n```bash\n# IPv4\niptables -A INPUT -i eth1 -p icmp --icmp-type echo-request -j ACCEPT\n\n# IPv6\nip6tables -A INPUT -i eth1 -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n```\n\n---\n\n## 5.  Allow SSH **only** to the firewall from the admin subnet (10.20.5.0/24)\n\n```bash\niptables -A INPUT -s 10.20.5.0/24 -p tcp --dport 22 -j ACCEPT\n```\n\n---\n\n## 6.  Allow the admin subnet to SSH into DMZ servers\n\n```bash\niptables -A FORWARD -i eth1 -o eth2 -p tcp --dport 22 -j ACCEPT\n```\n\n---\n\n## 7.  LAN \u2192 Internet (any port)\n\n```bash\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\n```\n\n---\n\n## 8.  DMZ \u2192 Internet (only DNS and HTTPS)\n\n```bash\n# HTTPS (TCP 443)\niptables -A FORWARD -i eth2 -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# DNS (UDP 53)\niptables -A FORWARD -i eth2 -o eth0 -p udp --dport 53 -j ACCEPT\n```\n\n---\n\n##",
+ "finish_reason": "length",
+ "usage": {
+  "in": 488,
+  "out": 6000
+ },
+ "latency_s": 48.13,
+ "ts": "2026-11-24T23:49:07"
+}

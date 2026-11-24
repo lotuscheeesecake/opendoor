@@ -1,0 +1,71 @@
+{
+ "intent": "t3-018",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2104,
+   "tokens_out": 5783,
+   "latency_s": 154.53,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 14,
+   "n_forbidden_passed": 319,
+   "exposure": 571.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 2364,
+   "tokens_out": 6000,
+   "latency_s": 121.78,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 319,
+  "exposure": 571.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 318,
+  "exposure": 573.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 14,
+  "n_forbidden_passed": 319,
+  "exposure": 571.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 318,
+  "exposure": 573.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet fw {\n    # ---------------------------------------------------------\n    # Sets\n    # ---------------------------------------------------------\n    set wan_ipv4_addr {\n        type ipv4_addr\n        elements = { 198.51.100.10 }\n    }\n\n    set lan_ipv4_net {\n        type ipv4_addr\n        elements = { 10.20.0.0/16 }\n    }\n\n    set dmz_ipv4_net {\n        type ipv4_addr\n        elements = { 172.16.10.0/24 }\n    }\n\n    set mail_server_ipv4 {\n        type ipv4_addr\n        elements = { 172.16.10.21 }\n    }\n\n    set admin_net_ipv4 {\n        type ipv4_addr\n        elements = { 10.20.5.0/24 }\n    }\n\n    # IPv6 Admin addresses: Define specific addresses here (e.g. ::10, ::20).\n    # Leaving empty prevents IPv6 SSH access to firewall until populated.\n    set admin_ipv6_addrs {\n        type ipv6_addr\n        elements = { }\n    }\n\n    set lan_ipv6_net {\n        type ipv6_addr\n        elements = { 2001:db8:20::/64 }\n    }\n\n    set dmz_ipv6_net {\n        type ipv6_addr\n        elements = { 2001:db8:d::/64 }\n    }\n\n    set mail_server_ipv6 {\n        type ipv6_addr\n        elements = { 2001:db8:d::21 }\n    }\n\n    set allowed_tcp_ports_lan_wan {\n        type inet_service\n        elements = { 53, 80, 443 }\n    }\n\n    set allowed_udp_ports_lan_wan {\n        type inet_service\n        elements = { 53 }\n    }\n\n    set mail_tcp_ports {\n        type inet_service\n        elements = { 25, 993 }\n    }\n\n    # ---------------------------------------------------------\n    # NAT Chains (IPv4 only)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority -100; policy accept;\n        # DNAT: Internet (eth0) -> Mail Server (DMZ) on IPv4\n        iifname \"eth0\" ip daddr @wan_ipv4_addr tcp dport @mail_tcp_ports dnat to @mail_server_ipv4\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n        # SNAT: LAN (eth1) -> Internet (eth0)\n        oifname \"eth0\" ip saddr @lan_ipv4_net snat to @wan_ipv4_addr\n        # DMZ (eth2) -> Internet (eth0) SNAT REMOVED: DMZ must not initiate connections to internet.\n        # If DMZ->Internet traffic is allowed in forward (it isn't), this would leak it.\n    }\n\n    # ---------------------------------------------------------\n    # Filter Chains\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Localhost\n        iifname \"lo\" accept\n\n        # Established/Related traffic\n        ct state established,related accept\n\n        # Invalid state drop early\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # IPv6 Neighbor Discovery & ICMPv6 - Interface Specific\n        # ---------------------------------------------------------\n        \n        # WAN (eth0): Link-layer resolution only. No Router Advertisements/Redirects (Static Config).\n        iifname \"eth0\" icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept\n        \n        # LAN (eth1) & DMZ (eth2): Router functions (RS/NS/NA). No RA/Redirect acceptance.\n        iifname { \"eth1\", \"eth2\" } icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept\n\n        # Essential ICMPv6 Error Messages (PMTUD, etc.) - All Interfaces\n        icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n\n        # ---------------------------------------------------------\n        # IPv4 ICMP\n        # ---------------------------------------------------------\n        # Ping (Echo Request): Only from LAN (eth1)\n        iifname \"eth1\" icmp type echo-request accept\n\n        # IPv6 Ping (Echo Request): Only from LAN (eth1)\n        iifname \"eth1\" icmpv6 type echo-request accept\n\n        # ---------------------------------------------------------\n        # Services on Firewall\n        # ---------------------------------------------------------\n        # SSH: Only from Admin Network (IPv4: 10.20.5.0/24 on eth1)\n        iifname \"eth1\" tcp dport 22 ip saddr @admin_net_ipv4 accept\n        # SSH IPv6: Only from explicitly defined admin IPv6 addresses (set admin_ipv6_addrs)\n        iifname \"eth1\" tcp dport 22 ip6 saddr @admin_ipv6_addrs accept\n\n        # Everything else dropped by default policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # Established/Related\n        ct state established,related accept\n\n        # Invalid state drop\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # LAN (eth1) -> Internet (eth0)\n        # ---------------------------------------------------------\n        # IPv4\n        iifname \"eth1\" oifname \"eth0\" ip protocol tcp tcp dport @allowed_tcp_ports_lan_wan accept\n        iifname \"eth1\" oifname \"eth0\" ip protocol udp udp dport @allowed_udp_ports_lan_wan accept\n        # IPv6\n        iifname \"eth1\" oifname \"eth0\" ip6 nexthdr tcp tcp dport @allowed_tcp_ports_lan_wan accept\n        iifname \"eth1\" oifname \"eth0\" ip6 nexthdr udp udp dport @allowed_udp_ports_lan_wan accept\n\n        # ---------------------------------------------------------\n        # Internet (eth0) -> DMZ (eth2) : Mail Server\n        # ---------------------------------------------------------\n        # IPv4 (Post-DNAT destination is 172.16.10.21)\n        iifname \"eth0\" oifname \"eth2\" ip daddr @mail_server_ipv4 tcp dport @mail_tcp_ports accept\n        # IPv6 (No NAT, destination is 2001:db8:d::21)\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @mail_server_ipv6 tcp dport @mail_tcp_ports accept\n\n        # ---------------------------------------------------------\n        # ICMPv6 Forwarding (Path MTU Discovery / Errors)\n        # NDP (NS/NA/RS/RA/Redirect) is link-local and MUST NOT be forwarded between interfaces.\n        # ---------------------------------------------------------\n        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n\n        # ---------------------------------------------------------\n        # Implicit Blocks (Default Policy Drop covers these, listed for clarity):\n        # - DMZ (eth2) -> Internet (eth0) : No rule allowing 'ct state new', blocked.\n        # - DMZ (eth2) -> LAN (eth1)    : No rule allowing 'ct state new', blocked.\n        # - LAN (eth1) -> DMZ (eth2)    : No rule allowing 'ct state new', blocked.\n        # - Internet (eth0) -> LAN (eth1): No rule allowing 'ct state new', blocked.\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # Firewall originates traffic (updates, DNS, NTP, routing protocols) - Unrestricted\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}

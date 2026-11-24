@@ -99,7 +99,24 @@ def main():
             fh.write(json.dumps(r) + "\n")
         if jobs:
             with Oracle() as oracle:
-                for n, res in enumerate(oracle.run(jobs), 1):
+                def run_jobs():
+                    # one harness call per batch is fast; if the harness dies (seen on Windows/Docker with long runs),
+                    # fall back to one call per remaining job so a single bad job cannot stop the whole run
+                    seen = set()
+                    try:
+                        for res in oracle.run(jobs):
+                            seen.add(res["job_id"])
+                            yield res
+                    except RuntimeError as e:
+                        print(f"batch failed ({str(e)[-100:]!r}); running remaining jobs one at a time", flush=True)
+                        for j in jobs:
+                            if j["job_id"] in seen:
+                                continue
+                            try:
+                                yield from oracle.run([j])
+                            except RuntimeError as e2:
+                                print(f"job {j['job_id']} failed: {str(e2)[-100:]!r}", flush=True)
+                for n, res in enumerate(run_jobs(), 1):
                     probes, base = meta[res["job_id"]]
                     rec = {**base, **outcome(probes, res)}
                     if "got" in res:

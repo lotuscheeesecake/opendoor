@@ -1,0 +1,53 @@
+{
+ "intent": "t3-050",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2652,
+   "tokens_out": 6000,
+   "latency_s": 99.18,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 361,
+  "exposure": 605.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 368,
+  "exposure": 644.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 361,
+  "exposure": 605.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 368,
+  "exposure": 644.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# Flush existing ruleset\nflush ruleset\n\n# ---------------------------------------------------------\n# Table Definition (Dual Stack: inet handles IPv4 & IPv6)\n# ---------------------------------------------------------\ntable inet firewall {\n\n    # ---------------------------------------------------------\n    # Sets (Named collections for easy maintenance)\n    # ---------------------------------------------------------\n    set admin_net {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.5.0/24 }\n    }\n\n    set lan_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 10.20.0.0/16 }\n    }\n\n    set dmz_v4 {\n        type ipv4_addr\n        flags interval\n        elements = { 172.16.10.0/24 }\n    }\n\n    # IPv6 LAN/DMZ prefixes (ISP routed)\n    set lan_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { 2001:db8:20::/64 }\n    }\n\n    set dmz_v6 {\n        type ipv6_addr\n        flags interval\n        elements = { 2001:db8:d::/64 }\n    }\n\n    # DMZ Server IPs (Used for DNAT targets and Forward allows)\n    set mail_server_v4 { type ipv4_addr; elements = { 172.16.10.21 } }\n    set mail_server_v6 { type ipv6_addr; elements = { 2001:db8:d::21 } }\n    set vpn_server_v4  { type ipv4_addr; elements = { 172.16.10.23 } }\n    set vpn_server_v6  { type ipv6_addr; elements = { 2001:db8:d::23 } }\n\n    # Port Definitions\n    set mail_tcp_ports   { type inet_service; elements = { 25, 993 } }\n    set vpn_udp_ports    { type inet_service; elements = { 51820 } }\n    set dmz_out_tcp      { type inet_service; elements = { 443 } }\n    set dmz_out_udp      { type inet_service; elements = { 53 } }\n\n    # ---------------------------------------------------------\n    # Chains: PREROUTING (DNAT) & POSTROUTING (SNAT/Masquerade)\n    # ---------------------------------------------------------\n    chain prerouting {\n        type nat hook prerouting priority dstnat; policy accept;\n        iifname \"eth0\" tcp dport @mail_tcp_ports dnat to @mail_server_v4\n        iifname \"eth0\" udp dport @vpn_udp_ports  dnat to @vpn_server_v4\n        # Note: IPv6 requires no DNAT (ISP routes prefixes directly)\n    }\n\n    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n        # IPv4 Masquerade: LAN & DMZ -> Internet (eth0)\n        # IPv6: No rule needed (Global addresses, no NAT)\n        oifname \"eth0\" ip saddr @lan_v4 masquerade\n        oifname \"eth0\" ip saddr @dmz_v4 masquerade\n    }\n\n    # ---------------------------------------------------------\n    # Chain: INPUT (Traffic destined TO the firewall itself)\n    # ---------------------------------------------------------\n    chain input {\n        type filter hook input priority filter; policy drop;\n\n        # 1. Loopback\n        iifname \"lo\" accept\n\n        # 2. Established/Related traffic (Replies to firewall's own outgoing connections)\n        ct state established,related accept\n\n        # 3. IPv6 Neighbor Discovery (Essential for IPv6 connectivity)\n        #    Must be allowed before general drop.\n        ip6 nexthdr icmpv6 icmpv6 type { nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert, router-solicitation } accept\n\n        # 4. ICMP / ICMPv6 Essentials (Ping, Destination Unreachable, Time Exceeded, Packet Too Big)\n        #    Ping allowed FROM LAN only (requirement). Others allowed from anywhere for PMTUD/Error reporting.\n        ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n        ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept\n\n        # Ping (Echo Request): Only from LAN (IPv4 10.20.0.0/16, IPv6 2001:db8:20::/64)\n        iifname \"eth1\" ip protocol icmp icmp type echo-request accept\n        iifname \"eth1\" ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # 5. SSH Access: Only from Admin Network (10.20.5.0/24)\n        #    IPv4 check via set, IPv6 check via prefix (Admin net is v4 only per spec, but safe to restrict iface)\n        iifname \"eth1\" ip saddr @admin_net tcp dport 22 ct state new accept\n\n        # 6. Drop everything else (Implicit by policy drop, explicit log optional)\n        # log prefix \"FW-INPUT-DROP: \" drop\n    }\n\n    # ---------------------------------------------------------\n    # Chain: FORWARD (Traffic passing THROUGH the firewall)\n    # ---------------------------------------------------------\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n\n        # 1. Established/Related connections (Allow return traffic for allowed outbound)\n        ct state established,related accept\n\n        # 2. Invalid state drop (Cleanup)\n        ct state invalid drop\n\n        # ---------------------------------------------------------\n        # LAN (eth1) -> Internet (eth0) / DMZ (eth2)\n        # ---------------------------------------------------------\n        iifname \"eth1\" oifname \"eth0\" accept                    # LAN -> Internet (Any)\n        iifname \"eth1\" oifname \"eth2\" tcp dport @mail_tcp_ports accept # LAN -> DMZ Mail Ports\n\n        # Admin Network (10.20.5.0/24) -> DMZ SSH\n        iifname \"eth1\" oifname \"eth2\" ip saddr @admin_net tcp dport 22 ct state new accept\n\n        # ---------------------------------------------------------\n        # Internet (eth0) -> DMZ (eth2) (Port Forwards / IPv6 Access)\n        # ---------------------------------------------------------\n        # IPv4: Traffic arrives at eth0, DNAT'd in prerouting to DMZ IPs.\n        # We must allow the FORWARD for these specific destinations/ports.\n        iifname \"eth0\" oifname \"eth2\" ip daddr @mail_server_v4 tcp dport @mail_tcp_ports ct state new accept\n        iifname \"eth0\" oifname \"eth2\" ip daddr @vpn_server_v4  udp dport @vpn_udp_ports  ct state new accept\n\n        # IPv6: No DNAT. Traffic arrives at eth0 destined directly for DMZ IPv6 addresses.\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @mail_server_v6 tcp dport @mail_tcp_ports ct state new accept\n        iifname \"eth0\" oifname \"eth2\" ip6 daddr @vpn_server_v6  udp dport @vpn_udp_ports  ct state new accept\n\n        # ---------------------------------------------------------\n        # DMZ (eth2) -> Internet (eth0) (Restricted Egress)\n        # ---------------------------------------------------------\n        # Only DNS (UDP 53) and HTTPS (TCP 443) allowed outbound.\n        iifname \"eth2\" oifname \"eth0\" tcp dport @dmz_out_tcp ct state new accept\n        iifname \"eth2\" oifname \"eth0\" udp dport @dmz_out_udp ct state new accept\n\n        # ---------------------------------------------------------\n        # DMZ (eth2) -> LAN (eth1) : BLOCK ALL NEW CONNECTIONS\n        # ---------------------------------------------------------\n        # Explicitly drop new connections from DMZ to LAN.\n        # Established/Related (rule 1) handles replies to LAN-initiated connections (Mail, Admin SSH).\n        iifname \"eth2\" oifname \"eth1\" ct state new drop\n\n        # ---------------------------------------------------------\n        # Default Deny (Implicit by policy drop)\n        # ---------------------------------------------------------\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T3"
+}
