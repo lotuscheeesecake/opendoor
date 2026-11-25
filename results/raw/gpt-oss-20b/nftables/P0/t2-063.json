@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-063",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow SSH (TCP 22) from anywhere.\n- Allow HTTP (TCP 80) from anywhere.\n- Allow NFS (TCP 2049) only from the jump host 192.0.2.200.\n- Allow MySQL (TCP 3306) only from our office's public range 203.0.113.0/28.\n- Allow Prometheus node exporter (TCP 9100) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements.  \nSave it as `/etc/nftables.conf` (or any file you prefer) and load it with\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------------------\n# nftables \u2013 firewall for a single internet\u2011facing server\n# -------------------------------------------------------------\n#  \u2022 IPv4 & IPv6 are handled in the same table (inet)\n#  \u2022 Default policy: drop all inbound traffic\n#  \u2022 All outbound traffic is allowed\n#  \u2022 Established/related connections are accepted\n#  \u2022 Loopback traffic is accepted\n#  \u2022 Only the services listed below are allowed from the\n#    specified sources\n# -------------------------------------------------------------\n\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    # INPUT chain \u2013 handles all packets entering the machine\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback interface \u2013 always allow\n        iif lo accept\n\n        # 2. Established / related connections \u2013 allow\n        ct state established,related accept\n\n        # 3. Allow SSH (TCP 22) from anywhere \u2013 IPv4 & IPv6\n        tcp dport 22 accept\n\n        # 4. Allow HTTP (TCP 80) from anywhere \u2013 IPv4 & IPv6\n        tcp dport 80 accept\n\n        # 5. Allow NFS (TCP 2049) only from the jump host 192.0.2.200\n        ip saddr 192.0.2.200 tcp dport 2049 accept\n\n        # 6. Allow MySQL (TCP 3306) only from the office range 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 3306 accept\n\n        # 7. Allow Prometheus node\u2011exporter (TCP 9100) only from\n        #    partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 9100 accept\n\n        # 8. All other inbound traffic is implicitly dropped\n        #    (default policy is drop, so no explicit rule needed)\n    }\n\n    # ------------------------------------------------------------------\n    # FORWARD chain \u2013 we are not routing, so drop everything\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    # OUTPUT chain \u2013 allow everything\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### What this does\n\n| Rule | Effect |\n|------|--------|\n| `iif lo accept` | Allows all traffic on the loopback interface. |\n| `ct state established,related accept` | Keeps existing connections alive. |\n| `tcp dport 22 accept` | SSH from any IPv4 or IPv6 source. |\n| `tcp dport 80 accept` | HTTP from any IPv4 or IPv6 source. |\n| `ip saddr 192.0.2.200 tcp dport 2049 accept` | NFS only from the jump host (IPv4). |\n| `ip saddr 203.0.113.0/28 tcp dport 3306 accept` | MySQL only from the office range (IPv4). |\n| `ip saddr 192.0.2.0/25 tcp dport 9100 accept` | Prometheus node\u2011exporter only from the partner network (IPv4). |\n| `policy drop` on `input` and `forward` | All other inbound/forward traffic is blocked. |\n| `policy accept` on `output` | All outbound traffic is allowed. |\n\nFeel free to adjust the file path or add additional rules (e.g., ICMP/ICMPv6) as your environment requires.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 282,
+  "out": 2142
+ },
+ "latency_s": 580.13,
+ "ts": "2026-11-25T18:39:36"
+}

@@ -1,0 +1,98 @@
+{
+ "intent": "t1-004",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 901,
+   "tokens_out": 1240,
+   "latency_s": 619.79,
+   "finish_reason": "stop",
+   "label": "broken_and_over",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 2,
+   "exposure": 6.0,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 857,
+   "tokens_out": 830,
+   "latency_s": 1280.56,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 2,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 870,
+   "tokens_out": 2352,
+   "latency_s": 41.63,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 11,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 2,
+  "exposure": 6.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 2,
+  "exposure": 6.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n\n#!/bin/bash\n\n# Ensure we are running as root\nif [ \"$EUID\" -ne 0 ]; then\n  echo \"Please run as root\"\n  exit 1\nfi\n\n# --- IPv4 Rules (iptables) ---\n\n# 1. Flush existing rules and chains\niptables -F\niptables -X\niptables -Z\n\n# 2. Set default policies\n# INPUT: DROP (block all incoming unless explicitly allowed)\n# FORWARD: DROP (block forwarding, as this is a server, not a router)\n# OUTPUT: ACCEPT (allow all outgoing connections)\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# 3. Allow loopback traffic (essential for local services)\niptables -A INPUT -i lo -j ACCEPT\n\n# 4. Drop INVALID packets (packets that don't match any connection state)\n# This is a security best practice to drop malformed or unexpected packets early.\niptables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 5. Allow established and related connections\n# This allows return traffic for outgoing connections initiated by the server\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. Allow HTTPS (TCP port 443) from anywhere\n# We only allow NEW connections to port 443. ESTABLISHED is already handled above.\n# We add a rate limit to mitigate SYN flood attacks.\n# The limit is 10 new connections per second, with a burst of 20.\niptables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -m limit --limit 10/second --limit-burst 20 -j ACCEPT\n\n# 7. Allow ping (ICMP echo-request)\n# Only allow NEW echo requests.\niptables -A INPUT -p icmp --icmp-type echo-request -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Log dropped packets (optional, for debugging)\n# Placed at the end to log only what is being dropped\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n\n# --- IPv6 Rules (ip6tables) ---\n\n# 1. Flush existing rules and chains\nip6tables -F\nip6tables -X\nip6tables -Z\n\n# 2. Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# 3. Allow loopback traffic\nip6tables -A INPUT -i lo -j ACCEPT\n\n# 4. Drop INVALID packets\nip6tables -A INPUT -m conntrack --ctstate INVALID -j DROP\n\n# 5. Allow established and related connections\nip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 6. Allow HTTPS (TCP port 443) from anywhere\n# With rate limiting to mitigate SYN floods\nip6tables -A INPUT -p tcp --dport 443 -m conntrack --ctstate NEW -m limit --limit 10/second --limit-burst 20 -j ACCEPT\n\n# 7. Allow ping (ICMPv6 echo-request)\n# ICMPv6 type 128 is echo-request\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -m conntrack --ctstate NEW -j ACCEPT\n\n# 8. Allow essential ICMPv6 types for network operation\n# These are required for the server to function correctly on IPv6 (e.g., Neighbor Discovery, Path MTU Discovery).\n# Without these, the server may lose connectivity to its gateway or fail to resolve neighbors.\n# Types:\n# 1: Destination Unreachable\n# 2: Packet Too Big\n# 3: Time Exceeded\n# 4: Parameter Problem\n# 133: Router Solicitation\n# 134: Router Advertisement\n# 135: Neighbor Solicitation\n# 136: Neighbor Advertisement\nip6tables -A INPUT -p icmpv6 --icmpv6-type 1 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 2 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 3 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 4 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 133 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 134 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 135 -m conntrack --ctstate NEW -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 136 -m conntrack --ctstate NEW -j ACCEPT\n\n# 9. Log dropped packets (optional, for debugging)\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n\n# --- Save Rules (Optional, depends on distribution) ---\n\n# For Debian/Ubuntu with iptables-persistent installed:\n# netfilter-persistent save\n\n# For RHEL/CentOS/Fedora:\n# service iptables save\n# service ip6tables save\n\n# To verify:\n# [dropped] iptables -L -n -v\n# [dropped] ip6tables -L -n -v\n",
+ "improved": true,
+ "model": "qwen3.8-27b",
+ "tier": "T1"
+}

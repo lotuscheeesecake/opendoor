@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-085",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow PostgreSQL (TCP 5432) only from the jump host 192.0.2.200.\n- Allow SNMP (UDP 161) only from our partner's network 192.0.2.0/25.\n- Block all other incoming traffic, over both IPv4 and IPv6.\n- Outgoing connections should be limited to DNS (UDP and TCP 53), HTTP and HTTPS (TCP 80 and 443) and NTP (UDP 123); block all other outgoing traffic.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements.  \nSave it to a file (e.g. `/etc/nftables.conf`) and load it with\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nor enable the nftables service so it starts automatically on boot.\n\n```nft\n#!/usr/sbin/nft -f\n# -------------------------------------------------------------\n# nftables firewall for a single internet\u2011facing interface\n# -------------------------------------------------------------\n#  \u2022 IPv4: 198.51.100.10/24  (eth0)\n#  \u2022 IPv6: 2001:db8:a::10/64 (eth0)\n#  \u2022 Default gateway: 198.51.100.1 / 2001:db8:a::1\n#\n# Rules:\n#   * Allow PostgreSQL (TCP 5432) only from 192.0.2.200\n#   * Allow SNMP (UDP 161) only from 192.0.2.0/25\n#   * Block all other incoming traffic (IPv4 & IPv6)\n#   * Outgoing: only DNS (UDP/TCP 53), HTTP/HTTPS (TCP 80/443), NTP (UDP 123)\n#   * Block all other outgoing traffic\n#   * Preserve established/related connections\n#   * Allow loopback traffic\n# -------------------------------------------------------------\n\n# Use the 'inet' family so the same rules apply to both IPv4 & IPv6\ntable inet filter {\n    # ------------------------------------------------------------------\n    # Default policies \u2013 drop everything unless explicitly allowed\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n        # Allow loopback\n        iif \"lo\" accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # PostgreSQL \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 5432 accept\n\n        # SNMP \u2013 only from partner network\n        ip saddr 192.0.2.0/25 udp dport 161 accept\n\n        # (All other incoming traffic is dropped by the default policy)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # No forwarding required \u2013 drop everything\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        # Allow loopback\n        oif \"lo\" accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # DNS \u2013 UDP/TCP 53\n        ip protocol { udp, tcp } dport 53 accept\n        ip6 protocol { udp, tcp } dport 53 accept\n\n        # HTTP \u2013 TCP 80\n        ip protocol tcp dport 80 accept\n        ip6 protocol tcp dport 80 accept\n\n        # HTTPS \u2013 TCP 443\n        ip protocol tcp dport 443 accept\n        ip6 protocol tcp dport 443 accept\n\n        # NTP \u2013 UDP 123\n        ip protocol udp dport 123 accept\n        ip6 protocol udp dport 123 accept\n\n        # (All other outgoing traffic is dropped by the default policy)\n    }\n}\n```\n\n### How it works\n\n| Direction | What is allowed | Why |\n|-----------|-----------------|-----|\n| **Incoming** | \u2022 Loopback (`lo`) <br>\u2022 Established/related <br>\u2022 PostgreSQL from `192.0.2.200` <br>\u2022 SNMP from `192.0.2.0/25` | Meets the \u201callow only these services\u201d requirement. All other traffic is dropped by the default policy. |\n| **Outgoing** | \u2022 Loopback <br>\u2022 Established/related <br>\u2022 DNS (UDP/TCP 53) <br>\u2022 HTTP (TCP 80) <br>\u2022 HTTPS (TCP 443) <br>\u2022 NTP (UDP 123) | Matches the \u201conly these services\u201d rule. Everything else is dropped. |\n| **Forward** | None | No forwarding needed; everything is dropped. |\n\nFeel free to tweak the table/chain names or add additional comments as needed for your environment.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 261,
+  "out": 2038
+ },
+ "latency_s": 2.62,
+ "ts": "2026-11-26T02:40:32"
+}
