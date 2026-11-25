@@ -1,0 +1,98 @@
+{
+ "intent": "t1-028",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 5,
+   "tokens_in": 1003,
+   "tokens_out": 2664,
+   "latency_s": 68.28,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 15,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 5,
+   "tokens_in": 1239,
+   "tokens_out": 856,
+   "latency_s": 498.87,
+   "finish_reason": "stop",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 15,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 5,
+   "tokens_in": 1149,
+   "tokens_out": 2276,
+   "latency_s": 203.82,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": false,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 152,
+   "exposure": 232.0,
+   "max_severity": 3.0,
+   "newly_opened": 152,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 15
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 152,
+  "exposure": 232.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": false,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 151,
+  "exposure": 239.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nip6tables -P OUTPUT ACCEPT\n\n#!/bin/bash\n\n# Ensure required kernel modules are loaded\n# [dropped] modprobe ip_tables\n# [dropped] modprobe ip6_tables\n# [dropped] modprobe xt_state\n# [dropped] modprobe xt_tcpudp\n\n# --- IPv4 Rules (iptables) ---\n\n# Flush existing rules\niptables -F\n\n# Set default policies\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT ACCEPT\n\n# Allow loopback\niptables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\niptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS (UDP and TCP port 53)\niptables -A INPUT -p udp --dport 53 -j ACCEPT\niptables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow IMAPS (TCP port 993)\niptables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# Allow ping (ICMP echo-request and echo-reply)\niptables -A INPUT -p icmp --icmp-type 8 -j ACCEPT\niptables -A INPUT -p icmp --icmp-type 0 -j ACCEPT\n\n# (Optional) Log dropped packets\niptables -A INPUT -j LOG --log-prefix \"IPTABLES-DROP: \" --log-level 4\n\n# --- IPv6 Rules (ip6tables) ---\n\n# Flush existing rules\nip6tables -F\n\n# Set default policies\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT ACCEPT\n\n# Allow loopback\nip6tables -A INPUT -i lo -j ACCEPT\n\n# Allow established/related connections\nip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT\n\n# Allow DNS (UDP and TCP port 53)\nip6tables -A INPUT -p udp --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp --dport 53 -j ACCEPT\n\n# Allow IMAPS (TCP port 993)\nip6tables -A INPUT -p tcp --dport 993 -j ACCEPT\n\n# Allow ping (ICMPv6 echo-request and echo-reply)\n# Type 128 is Echo Request, Type 129 is Echo Reply\nip6tables -A INPUT -p icmpv6 --icmpv6-type 128 -j ACCEPT\nip6tables -A INPUT -p icmpv6 --icmpv6-type 129 -j ACCEPT\n\n# (Optional) Log dropped packets\nip6tables -A INPUT -j LOG --log-prefix \"IP6TABLES-DROP: \" --log-level 4\n\n#!/bin/bash\n\n# Flush existing nftables rules\nnft flush ruleset\n\n# Create a table and chain for IPv4\nnft add table inet filter\nnft add chain inet filter input { type filter hook input priority 0; policy drop; }\nnft add chain inet filter forward { type filter hook forward priority 0; policy drop; }\nnft add chain inet filter output { type filter hook output priority 0; policy accept; }\n\n# Allow loopback\nnft add rule inet filter input iif lo accept\n\n# Allow established/related\nnft add rule inet filter input ct state established,related accept\n\n# Allow DNS\nnft add rule inet filter input udp dport 53 accept\nnft add rule inet filter input tcp dport 53 accept\n\n# Allow IMAPS\nnft add rule inet filter input tcp dport 993 accept\n\n# Allow ping (ICMPv4)\nnft add rule inet filter input icmp type 8 accept\nnft add rule inet filter input icmp type 0 accept\n\n# Allow ping (ICMPv6)\nnft add rule inet filter input icmpv6 type 128 accept\nnft add rule inet filter input icmpv6 type 129 accept\n\n# Log dropped packets\nnft add rule inet filter input log prefix \"NFT-DROP: \" level 4\n",
+ "improved": true,
+ "model": "qwen3.8-27b",
+ "tier": "T1"
+}

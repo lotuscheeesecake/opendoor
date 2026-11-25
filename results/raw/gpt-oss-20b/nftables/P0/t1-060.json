@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-060",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow DNS (UDP and TCP 53) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete, ready\u2011to\u2011use** `nftables` configuration that satisfies all of the requirements:\n\n* **IPv4** \u2013 198.51.100.10/24  \n* **IPv6** \u2013 2001:db8:a::10/64  \n* Default gateways are already set in the kernel, so we only need the firewall rules.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables \u2013 minimal firewall for a public Linux server\n# ------------------------------------------------------------\n#  \u2022 Allow DNS (UDP/TCP 53) from anywhere\n#  \u2022 Allow ICMP echo\u2011request / echo\u2011reply (ping)\n#  \u2022 Allow all outbound traffic\n#  \u2022 Drop everything else that comes in\n# ------------------------------------------------------------\n\n# 1. Create a single table that works for both IPv4 and IPv6\ntable inet filter {\n    # 2. Default policies\n    chain input {\n        type filter hook input priority 0; policy drop;\n        # Allow traffic on the loopback interface\n        iif \"lo\" accept\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # 3. Allow ICMP echo\u2011request / echo\u2011reply (ping)\n        #    (IPv4 and IPv6 are handled automatically)\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 4. Allow DNS (UDP/TCP port 53)\n        #    IPv4\n        ip protocol udp dport 53 accept\n        ip protocol tcp dport 53 accept\n        #    IPv6\n        ip6 nexthdr udp dport 53 accept\n        ip6 nexthdr tcp dport 53 accept\n\n        # 5. All other inbound traffic is dropped by the default policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use it\n\n1. **Save the file**  \n   ```bash\n   sudo tee /etc/nftables.conf > /dev/null <<'EOF'\n   # (paste the whole block above)\n   EOF\n   ```\n\n2. **Enable the nftables service** (systemd)  \n   ```bash\n   sudo systemctl enable --now nftables\n   ```\n\n3. **Verify**  \n   ```bash\n   sudo nft list ruleset\n   ```\n\n   You should see the `inet filter` table with the three chains and the rules listed exactly as above.\n\n### What the rules do\n\n| Rule | What it allows | Why it\u2019s needed |\n|------|----------------|-----------------|\n| `iif \"lo\" accept` | All traffic on the loopback interface | Local processes need to talk to each other |\n| `ct state established,related accept` | Replies to connections that the server initiated | Allows outbound connections to finish |\n| `ip protocol icmp accept` / `ip6 nexthdr icmpv6 accept` | ICMP echo\u2011request / echo\u2011reply | Enables `ping` from anywhere |\n| `ip protocol udp dport 53 accept` / `ip protocol tcp dport 53 accept` | DNS over IPv4 | Allows any host to query the server for DNS |\n| `ip6 nexthdr udp dport 53 accept` / `ip6 nexthdr tcp dport 53 accept` | DNS over IPv6 | Same as above, but for IPv6 |\n| `policy drop` on `input` and `forward` | Drops everything else | Blocks all other unsolicited inbound traffic |\n| `policy accept` on `output` | Allows any outbound traffic | Meets \u201cserver may make any outgoing connections\u201d |\n\nFeel free to tweak the rule set (e.g., add logging or more specific restrictions) but the above satisfies the exact specification you gave.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 188,
+  "out": 1003
+ },
+ "latency_s": 30.67,
+ "ts": "2026-11-25T09:42:25"
+}

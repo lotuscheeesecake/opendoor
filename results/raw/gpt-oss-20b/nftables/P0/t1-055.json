@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-055",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **Allow TCP port\u202f8080** (HTTP) from any source on the public interface `eth0`.\n* **Drop everything else** that comes in on `eth0`.\n* **Permit all outbound traffic** (the default policy on the `output` chain is `accept`).\n* **Keep the loopback interface usable** and allow established/related connections so that replies to outbound connections are accepted.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables ruleset \u2013 minimal firewall for a single public host\n# ------------------------------------------------------------\n\n# Flush any existing ruleset (optional \u2013 useful when re\u2011loading)\nflush ruleset\n\n# ------------------------------------------------------------------\n#  Table: inet filter \u2013 handles both IPv4 and IPv6 traffic\n# ------------------------------------------------------------------\ntable inet filter {\n\n    # ------------------------------------------------------------\n    #  INPUT chain \u2013 traffic entering the host\n    # ------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Allow traffic on the loopback interface\n        iif lo accept\n\n        # 2. Accept packets that are part of an established or related connection\n        ct state established,related accept\n\n        # 3. Allow HTTP on TCP port 8080 from anywhere (only on eth0)\n        iifname \"eth0\" tcp dport 8080 accept\n\n        # 4. Drop everything else that reaches this chain\n        drop\n    }\n\n    # ------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic being routed through the host\n    # ------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------\n    #  OUTPUT chain \u2013 traffic leaving the host\n    # ------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use it\n\n1. **Save** the file, e.g. `/etc/nftables.conf`.\n2. **Load** the ruleset:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** the configuration (most distributions enable the nftables service by default; if not, enable it):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### Notes\n\n* The `ct state established,related` rule is essential \u2013 it lets the server receive replies to the connections it initiates (e.g., DNS lookups, outbound HTTP, etc.).\n* The `iif lo accept` rule keeps the loopback interface usable for local processes.\n* If you later need to allow other protocols (e.g., ICMP/ICMPv6 for ping or neighbor discovery), add similar `accept` rules before the final `drop`.  \n  For example:\n\n  ```nft\n  iifname \"eth0\" ip protocol icmp accept\n  iifname \"eth0\" ip6 nexthdr icmpv6 accept\n  ```\n\n  But as per the current requirement, all other traffic is dropped.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 188,
+  "out": 1755
+ },
+ "latency_s": 16.33,
+ "ts": "2026-11-25T09:41:25"
+}

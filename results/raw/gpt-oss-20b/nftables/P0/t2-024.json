@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t2-024",
+ "tier": "T2",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Allow Elasticsearch (TCP 9200) only from the jump host 192.0.2.200 and our VPN gateway 203.0.113.17.\n- Allow ping from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements you listed.  \nSave it as `/etc/nftables.conf` (or any file you prefer) and load it with\n\n```bash\nsudo nft -f /etc/nftables.conf\n```\n\nor enable the systemd service so it starts automatically:\n\n```bash\nsudo systemctl enable --now nftables\n```\n\n---\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables \u2013 firewall for the server\n#  \u2022 IMAPS (TCP 993) \u2013 open to the world\n#  \u2022 Elasticsearch (TCP 9200) \u2013 only from 192.0.2.200 & 203.0.113.17\n#  \u2022 Ping (ICMP/ICMPv6 echo\u2011request) \u2013 open to the world\n#  \u2022 All other inbound traffic \u2013 dropped\n#  \u2022 Outbound traffic \u2013 fully allowed\n# ------------------------------------------------------------\n\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    #  INPUT chain \u2013 traffic destined for this host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback \u2013 always allow\n        iif lo accept\n\n        # 2. Established / related connections \u2013 allow return traffic\n        ct state established,related accept\n\n        # 3. Ping \u2013 ICMP (IPv4) and ICMPv6 echo\u2011request\n        ip protocol icmp icmp type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n\n        # 4. IMAPS \u2013 TCP port 993, any source\n        tcp dport 993 accept\n\n        # 5. Elasticsearch \u2013 TCP port 9200, only from the two hosts\n        tcp dport 9200 ip saddr { 192.0.2.200, 203.0.113.17 } accept\n\n        # 6. Anything else \u2013 drop (policy already set to drop)\n        #    (the explicit drop rule below is optional \u2013 it makes the intent crystal\u2011clear)\n        drop\n    }\n\n    # ------------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic that is routed through this host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    #  OUTPUT chain \u2013 traffic originating from this host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### What the rules do\n\n| Rule | What it allows | Why it\u2019s needed |\n|------|----------------|-----------------|\n| `iif lo accept` | Loopback traffic | Needed for local services (e.g., `localhost` connections). |\n| `ct state established,related accept` | Return traffic for established connections | Keeps existing connections working (e.g., SSH, HTTP). |\n| `ip protocol icmp icmp type echo-request accept` | IPv4 ping | Allows anyone to ping the server. |\n| `ip6 nexthdr icmpv6 icmpv6 type echo-request accept` | IPv6 ping | Same as above for IPv6. |\n| `tcp dport 993 accept` | IMAPS | Public service. |\n| `tcp dport 9200 ip saddr { \u2026 } accept` | Elasticsearch | Restricted to the two specified hosts. |\n| `drop` (implicit via policy) | All other inbound | Hard\u2011enforces the \u201cblock everything else\u201d rule. |\n| `policy accept` on `output` | All outbound | The server can initiate any connection. |\n\nFeel free to tweak the IP lists or add more services as your environment evolves. The configuration is intentionally simple and follows the \u201callow\u2011first, deny\u2011last\u201d principle.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 224,
+  "out": 2979
+ },
+ "latency_s": 3.48,
+ "ts": "2026-11-25T11:44:42"
+}

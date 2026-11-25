@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-049",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **IPv4 & IPv6** \u2013 the same rules apply to both families (`inet` table).  \n* **Incoming** \u2013 only new TCP connections to port\u202f8080 are accepted; everything else is dropped.  \n* **Established/related** traffic is allowed so that outbound connections can receive replies.  \n* **Loopback** traffic is always accepted.  \n* **Outgoing** \u2013 all traffic is allowed.  \n* **Forwarding** \u2013 disabled (policy drop).\n\n```nft\n#!/usr/sbin/nft -f\n\n# Flush any existing ruleset (optional, but useful when re\u2011loading)\nflush ruleset\n\n# ------------------------------------------------------------------\n# Table: inet  (applies to both IPv4 and IPv6)\n# ------------------------------------------------------------------\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    # INPUT chain \u2013 handles packets entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept all traffic on the loopback interface\n        iifname \"lo\" accept\n\n        # 2. Accept packets that are part of an established or related\n        #    connection (so replies to our outbound connections work)\n        ct state established,related accept\n\n        # 3. Accept new TCP connections to port 8080 (HTTP)\n        tcp dport 8080 ct state new accept\n\n        # 4. All other packets are dropped by the default policy\n    }\n\n    # ------------------------------------------------------------------\n    # FORWARD chain \u2013 packets that would be routed through the host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    # OUTPUT chain \u2013 packets leaving the host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use\n\n1. **Save** the file, e.g. `/etc/nftables.conf`.  \n2. **Load** it with:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** across reboots (on most distributions):\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n### What this does\n\n| Direction | Allowed | Reason |\n|-----------|---------|--------|\n| **Incoming** | `tcp dport 8080` (new) | Public HTTP service |\n| | Established/related | Replies to outbound connections |\n| | Loopback (`lo`) | Local processes |\n| | Anything else | Dropped (policy) |\n| **Outgoing** | All | Server may initiate any connection |\n| **Forwarded** | None | No routing needed |\n\nFeel free to tweak the rules (e.g., add ICMP/ICMPv6 if you need ping) \u2013 just keep the default `input` policy as `drop` and add any additional `accept` rules before it.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 188,
+  "out": 3686
+ },
+ "latency_s": 24.52,
+ "ts": "2026-11-25T09:40:41"
+}

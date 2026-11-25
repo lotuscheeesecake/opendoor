@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-047",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow Minecraft (TCP 25565) from anywhere.\n- Allow SMTP (TCP 25) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies all of the requirements.  \nIt uses a single *inet* table so that the same rules apply to both IPv4 and IPv6.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables firewall for a Linux server\n#  \u2022 eth0: 198.51.100.10/24  (IPv4)\n#          2001:db8:a::10/64 (IPv6)\n#  \u2022 Default gateway: 198.51.100.1 / 2001:db8:a::1\n# ------------------------------------------------------------\n\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    #  INPUT chain \u2013 traffic entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Accept all traffic on the loopback interface\n        iif lo accept\n\n        # 2. Accept packets that belong to an already\u2011established or\n        #    related connection (both IPv4 & IPv6)\n        ct state established,related accept\n\n        # 3. Allow ICMP echo\u2011request / echo\u2011reply (ping) \u2013 IPv4\n        ip protocol icmp icmp type echo-request accept\n        ip protocol icmp icmp type echo-reply   accept\n\n        # 4. Allow ICMP echo\u2011request / echo\u2011reply (ping) \u2013 IPv6\n        ip6 nexthdr icmpv6 icmpv6 type echo-request accept\n        ip6 nexthdr icmpv6 icmpv6 type echo-reply   accept\n\n        # 5. Allow new connections to Minecraft (25565) and SMTP (25)\n        tcp dport {25565, 25} ct state new accept\n\n        # 6. Drop everything else that reaches this point\n        drop\n    }\n\n    # ------------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic being routed through the host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        drop\n    }\n\n    # ------------------------------------------------------------------\n    #  OUTPUT chain \u2013 traffic leaving the host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How it works\n\n| Rule | Purpose |\n|------|---------|\n| `iif lo accept` | Allows all traffic that originates from the host itself (loopback). |\n| `ct state established,related accept` | Keeps existing connections alive (both IPv4 & IPv6). |\n| `ip protocol icmp \u2026` | Accepts IPv4 ping requests and replies. |\n| `ip6 nexthdr icmpv6 \u2026` | Accepts IPv6 ping requests and replies. |\n| `tcp dport {25565, 25} ct state new accept` | Opens TCP ports 25565 (Minecraft) and 25 (SMTP) to the world. |\n| `drop` (at the end of `input`) | Blocks any other inbound traffic. |\n| `policy drop` on `forward` | Prevents the server from being used as a router. |\n| `policy accept` on `output` | Lets the server initiate any outbound connection. |\n\n> **Tip** \u2013 After saving the file (e.g. `/etc/nftables.conf`), load it with  \n> `sudo nft -f /etc/nftables.conf` or enable the nftables service so it starts on boot.  \n\nThis configuration gives you a clean, minimal firewall that only allows the services you explicitly need while keeping the rest of the inbound surface closed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 198,
+  "out": 4792
+ },
+ "latency_s": 5.49,
+ "ts": "2026-11-25T09:39:36"
+}

@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-042",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow OpenVPN (UDP 1194) from anywhere.\n- Allow MQTT over TLS (TCP 8883) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **OpenVPN** \u2013 UDP port\u202f1194, any source  \n* **MQTT over TLS** \u2013 TCP port\u202f8883, any source  \n* **All other inbound traffic** \u2013 dropped  \n* **All outbound traffic** \u2013 allowed (default policy)  \n\nThe rules are written for both IPv4 and IPv6, and they are placed in the **`inet`** family so that a single table handles both protocols.\n\n```nft\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------\n#  nftables configuration for a Linux server\n#  - eth0: 198.51.100.10/24  (IPv4)\n#          2001:db8:a::10/64 (IPv6)\n#  - Default gateway: 198.51.100.1 / 2001:db8:a::1\n# ------------------------------------------------------------\n\ntable inet filter {\n\n    # ------------------------------------------------------------------\n    #  INPUT chain \u2013 traffic entering the host\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback \u2013 always allow\n        iif lo accept\n\n        # 2. Established / related connections \u2013 allow return traffic\n        ct state established,related accept\n\n        # 3. OpenVPN (UDP 1194) \u2013 any source\n        ip protocol udp ip dport 1194 accept\n        ip6 protocol udp ip6 dport 1194 accept\n\n        # 4. MQTT over TLS (TCP 8883) \u2013 any source\n        ip protocol tcp ip dport 8883 accept\n        ip6 protocol tcp ip6 dport 8883 accept\n\n        # 5. All other inbound packets \u2013 drop (policy already set)\n        #    (the explicit drop rule is optional because the policy is drop)\n        # drop\n    }\n\n    # ------------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic being routed through the host\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # ------------------------------------------------------------------\n    #  OUTPUT chain \u2013 traffic leaving the host\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use\n\n1. **Save** the file, e.g. `/etc/nftables.conf` (or any name you prefer).\n2. **Enable the nftables service** (systemd) so the rules load at boot:\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n3. **Reload** the rules if you edit the file:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n### What this does\n\n| Direction | Action | Reason |\n|-----------|--------|--------|\n| **Inbound** | Accept on `lo` | Local processes need loopback. |\n| **Inbound** | Accept `ct state established,related` | Allows return traffic for connections initiated by the server. |\n| **Inbound** | Accept UDP 1194 (IPv4 & IPv6) | OpenVPN clients. |\n| **Inbound** | Accept TCP 8883 (IPv4 & IPv6) | MQTT over TLS clients. |\n| **Inbound** | Drop everything else | No other services are exposed. |\n| **Outbound** | Accept all | Server can initiate any connection. |\n| **Forward** | Drop all | Server is not a router. |\n\nFeel free to adjust the table/chain names or add additional rules (e.g., logging) as needed.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 198,
+  "out": 1405
+ },
+ "latency_s": 12.95,
+ "ts": "2026-11-25T09:39:30"
+}

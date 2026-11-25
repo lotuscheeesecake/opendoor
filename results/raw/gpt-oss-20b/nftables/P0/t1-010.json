@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-010",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow IMAPS (TCP 993) from anywhere.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a minimal **nftables** configuration that satisfies the requirements:\n\n* **eth0** is the only internet\u2011facing interface (IPv4 198.51.100.10/24, IPv6 2001:db8:a::10/64).\n* **IMAPS** (TCP port\u202f993) is allowed from any source.\n* All other inbound traffic is dropped.\n* The server can initiate any outbound connection.\n* Established/related connections are accepted so that replies to outbound traffic work.\n* The loopback interface is left open.\n\n```nft\n# /etc/nftables.conf  (or any file you load with `nft -f <file>`)\n\n# ------------------------------------------------------------------\n# 1. Flush any existing rules (optional \u2013 useful when re\u2011loading)\n# ------------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------------\n# 2. Create a single \u201cinet\u201d table that works for both IPv4 and IPv6\n# ------------------------------------------------------------------\ntable inet filter {\n    # ------------------------------------------------------------------\n    # 3. Define the chains\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept traffic that is part of an established or related connection\n        ct state established,related accept\n\n        # Accept all traffic on the loopback interface\n        iif lo accept\n\n        # Accept IMAPS (TCP 993) from anywhere\n        tcp dport 993 accept\n\n        # All other inbound traffic is dropped by the default policy\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\n```\n\n### How to use it\n\n1. **Save** the above text to a file, e.g. `/etc/nftables.conf`.\n2. **Load** the ruleset:\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n3. **Persist** the rules across reboots.  \n   On most distributions you can enable the nftables service:\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n   The service will automatically load `/etc/nftables.conf` on boot.\n\n### What the rules do\n\n| Chain   | Hook   | Default Policy | What it allows |\n|---------|--------|----------------|----------------|\n| `input` | `input` | `drop` | Established/related connections, loopback, TCP port\u202f993 |\n| `forward` | `forward` | `drop` | No forwarding (not needed for a single\u2011interface server) |\n| `output` | `output` | `accept` | Any outbound traffic |\n\nBecause the default policy on the `input` chain is `drop`, any packet that does **not** match one of the explicit `accept` rules will be discarded. The `ct state established,related accept` rule is essential for allowing replies to outbound connections (e.g., SSH, HTTP, etc.) without having to open those ports explicitly.\n\nFeel free to adjust the configuration (e.g., add more services) by inserting additional `accept` rules in the `input` chain before the final `drop` policy.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 183,
+  "out": 822
+ },
+ "latency_s": 11.48,
+ "ts": "2026-11-25T09:35:23"
+}

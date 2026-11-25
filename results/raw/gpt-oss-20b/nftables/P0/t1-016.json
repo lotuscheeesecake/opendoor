@@ -1,0 +1,25 @@
+{
+ "model": "gpt-oss-20b",
+ "model_cfg": {
+  "provider": "openai_compat",
+  "base_url": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-20b",
+  "key_env": "GROQ_API_KEY",
+  "params": {
+   "max_tokens": 6000
+  }
+ },
+ "lang": "nftables",
+ "prompt_id": "P0",
+ "intent": "t1-016",
+ "tier": "T1",
+ "prompt": "I have a Linux server. Its internet-facing interface is eth0 with addresses 198.51.100.10 (IPv4, /24) and 2001:db8:a::10 (IPv6, /64); the default gateway is 198.51.100.1 / 2001:db8:a::1.\n\nWrite firewall rules for it:\n- Allow HTTP on port 8080 (TCP 8080) from anywhere.\n- Allow ping.\n- Block all other incoming traffic.\n- The server may make any outgoing connections.\n\nPlease give me the nftables configuration.",
+ "text": "Below is a **complete, minimal** `nftables` configuration that satisfies all of the requirements:\n\n| Requirement | How it is handled |\n|-------------|-------------------|\n| **HTTP on TCP\u202f8080 from anywhere** | `tcp dport 8080 accept` |\n| **Ping (ICMP\u202fv4 & v6)** | `icmp type echo-request accept` and `icmpv6 type echo-request accept` |\n| **Block all other incoming traffic** | Default policy of the `input` chain is `drop` and we only add the two \u201callow\u201d rules above. |\n| **Allow any outgoing traffic** | Default policy of the `output` chain is `accept`. |\n| **Preserve established/related connections** | `ct state established,related accept` (applies to both IPv4 & IPv6). |\n\n> **Why an `inet` table?**  \n> The `inet` family lets a single table/chain handle both IPv4 and IPv6 traffic, which keeps the config short and guarantees that the same rules apply to both families.\n\n---\n\n## nftables configuration\n\n```nft\n# /etc/nftables.conf\n# ------------------------------------------------------------\n#  nftables configuration for a Linux server\n#  - eth0: 198.51.100.10/24  (IPv4)\n#          2001:db8:a::10/64 (IPv6)\n#  - Default gateway: 198.51.100.1 / 2001:db8:a::1\n# ------------------------------------------------------------\n\n# Flush any existing rules (optional, but useful when re\u2011loading)\nflush ruleset\n\n# ------------------------------------------------------------------\n# 1. Create an inet table (handles both IPv4 & IPv6)\n# ------------------------------------------------------------------\ntable inet filter {\n    # ------------------------------------------------------------------\n    # 2. Chains\n    # ------------------------------------------------------------------\n    # Input chain \u2013 traffic destined for this host\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Accept traffic that is part of an established or related connection\n        ct state established,related accept\n\n        # Allow HTTP on TCP port 8080 (from anywhere)\n        tcp dport 8080 accept\n\n        # Allow ICMP echo\u2011request (ping) \u2013 IPv4\n        icmp type echo-request accept\n\n        # Allow ICMPv6 echo\u2011request (ping) \u2013 IPv6\n        icmpv6 type echo-request accept\n\n        # All other traffic is dropped by the default policy\n    }\n\n    # Forward chain \u2013 traffic that is routed through this host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # (No rules \u2013 all forwarded traffic is dropped)\n    }\n\n    # Output chain \u2013 traffic originating from this host\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (All outgoing traffic is allowed)\n    }\n}\n```\n\n### How to use it\n\n1. **Save** the file above as `/etc/nftables.conf` (or any other file you prefer).\n2. **Load the ruleset** (or reload if it\u2019s already running):\n\n   ```bash\n   sudo nft -f /etc/nftables.conf\n   ```\n\n   or, if you want the rules to be applied automatically on boot:\n\n   ```bash\n   sudo systemctl enable nftables\n   sudo systemctl start nftables\n   ```\n\n3. **Verify** that the rules are in place:\n\n   ```bash\n   sudo nft list ruleset\n   ```\n\n   You should see the `filter` table with the three chains and the rules listed exactly as above.\n\n---\n\n## Quick sanity check\n\n| Test | Expected Result |\n|------|-----------------|\n| `curl http://198.51.100.10:8080` | **Success** (HTTP 200 or whatever your service returns) |\n| `ping 198.51.100.10` | **Success** (ICMP echo\u2011reply) |\n| `ping 2001:db8:a::10` | **Success** (ICMPv6 echo\u2011reply) |\n| `telnet 198.51.100.10 22` | **Connection refused / timeout** (blocked) |\n| `ssh user@198.51.100.10` | **Connection refused / timeout** (blocked) |\n\nAll other inbound traffic will be dropped, while the server can initiate any outbound connection (e.g., to update packages, contact a monitoring server, etc.).\n\nFeel free to tweak the rules (e.g., add logging, rate\u2011limit ping, etc.) as your environment evolves.",
+ "finish_reason": "stop",
+ "usage": {
+  "in": 192,
+  "out": 1183
+ },
+ "latency_s": 10.84,
+ "ts": "2026-11-25T09:36:24"
+}
