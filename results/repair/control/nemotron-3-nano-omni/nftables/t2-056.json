@@ -1,0 +1,53 @@
+{
+ "intent": "t2-056",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1121,
+   "tokens_out": 8000,
+   "latency_s": 60.56,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 468,
+  "exposure": 592.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 470,
+  "exposure": 590.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 468,
+  "exposure": 592.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 470,
+  "exposure": 590.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# 1\ufe0f\u20e3  Flush any existing rules\n# ------------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------------\n# 2\ufe0f\u20e3  IPv4 table\n# ------------------------------------------------------------------\ntable ip {\n    # --------------------------------------------------------------\n    # INPUT chain \u2013 traffic coming *to* the server\n    # --------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # keep already\u2011established/related sessions (return traffic)\n        ct state established,related accept\n\n        # \u2500\u2500 SIP (UDP 5060) \u2013 allow from anywhere (IPv4) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n        udp dport 5060 accept\n\n        # \u2500\u2500 RDP (TCP 3389) \u2013 only from the jump host 192.0.2.200 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n        tcp dport 3389 ip saddr 192.0.2.200 accept\n\n        # \u2500\u2500 Redis (TCP 6379) \u2013 from jump host *or* build machines 10.20.12.0/22\n        tcp dport 6379 ip saddr 192.0.2.200 accept\n        tcp dport 6379 ip saddr 10.20.12.0/22 accept\n\n        # (no other inbound rules \u2192 everything else is dropped)\n    }\n\n    # --------------------------------------------------------------\n    # FORWARD chain \u2013 traffic passing through the box\n    # --------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # --------------------------------------------------------------\n    # OUTPUT chain \u2013 traffic *originating* from the server\n    # --------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # allow DNS (UDP 53) and HTTPS (TCP 443)\n        udp dport 53 accept\n        tcp dport 443 accept\n\n        # allow return traffic for connections we have opened\n        ct state established,related accept\n\n        # (everything else is dropped by the policy)\n    }\n}\n\n# ------------------------------------------------------------------\n# 3\ufe0f\u20e3  IPv6 table (mirrors the IPv4 rules, except RDP/Redis are not\n#     required on IPv6 \u2013 you can add them if you need them)\n# ------------------------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        ct state established,related accept\n\n        # SIP over IPv6\n        udp dport 5060 accept\n\n        # (no RDP or Redis inbound rules requested for IPv6)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        udp dport 53 accept\n        tcp dport 443 accept\n        ct state established,related accept\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] systemctl enable nftables   # if your distro uses a systemd service\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

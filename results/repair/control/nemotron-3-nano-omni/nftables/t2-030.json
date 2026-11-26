@@ -1,0 +1,53 @@
+{
+ "intent": "t2-030",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1068,
+   "tokens_out": 8000,
+   "latency_s": 157.52,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 275,
+  "exposure": 395.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 272,
+  "exposure": 393.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 275,
+  "exposure": 395.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 272,
+  "exposure": 393.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  IPv4 tables\n# -------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 everything that arrives on the server\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing/related connections allowed\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ping (ICMPv4 echo\u2011request) from anywhere\n        ip protocol icmp icmp type echo-request accept\n\n        # 3\ufe0f\u20e3  HTTPS (TCP 443) \u2013 anywhere\n        tcp dport 443 accept\n\n        # 4\ufe0f\u20e3  NFS (TCP 2049) \u2013 only from backup server 10.20.7.21\n        ip saddr 10.20.7.21 tcp dport 2049 accept\n\n        # 5\ufe0f\u20e3  MySQL (TCP 3306) \u2013 from VPN gateway *or* backup server\n        ip saddr 203.0.113.17 tcp dport 3306 accept\n        ip saddr 10.20.7.21 tcp dport 3306 accept\n    }\n\n    # OUTPUT chain \u2013 server may initiate any connections\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 we do not want to forward any traffic\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n#  IPv6 tables\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Keep existing/related connections\n        ct state established,related accept\n\n        # Allow ICMPv6 echo\u2011request (ping) from anywhere\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # HTTPS (TCP 443) \u2013 anywhere\n        tcp dport 443 accept\n\n        # NFS (TCP 2049) \u2013 only from backup server 10.20.7.21 (IPv4)\n        # If the backup server also has an IPv6 address, add a matching rule here.\n        ip6 saddr 10.20.7.21 tcp dport 2049 accept   # (IPv4\u2011mapped rule \u2013 works because nft treats it as a plain address)\n\n        # MySQL (TCP 3306) \u2013 from VPN gateway *or* backup server\n        ip6 saddr 203.0.113.17 tcp dport 3306 accept\n        ip6 saddr 10.20.7.21 tcp dport 3306 accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /path/to/your/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

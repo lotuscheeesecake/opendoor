@@ -1,0 +1,53 @@
+{
+ "intent": "t2-082",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1487,
+   "tokens_out": 8000,
+   "latency_s": 54.86,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 499,
+  "exposure": 636.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 493,
+  "exposure": 631.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 499,
+  "exposure": 636.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 493,
+  "exposure": 631.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# -------------------------------------------------\n# Table for IPv4 packet filtering\ntable ip filter {\n    # -----------------------------------------------------------------\n    # Sets that hold the allowed source addresses\n    set ssh_src {\n        type ipv4_addr\n        elements = { 192.0.2.200, 192.0.2.0/25 }   # jump host + partner /25\n    }\n\n    set rdp_src {\n        type ipv4_addr\n        elements = { 10.20.9.4 }                    # monitoring server\n    }\n\n    # -----------------------------------------------------------------\n    # INPUT chain \u2013 inbound traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow traffic that is part of an established/related connection\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  HTTPS (TCP 443) \u2013 IPv4 only, from anywhere\n        ip daddr 198.51.100.10 tcp dport 443 ct state new accept\n\n        # 3\ufe0f\u20e3  SSH (TCP 22) \u2013 only from the jump host or partner network\n        ip saddr @ssh_src tcp dport 22 ct state new accept\n\n        # 4\ufe0f\u20e3  RDP\u2011like remote desktop (TCP 3389) \u2013 only from the monitoring server\n        ip saddr @rdp_src tcp dport 3389 ct state new accept\n    }\n\n    # -----------------------------------------------------------------\n    # FORWARD chain \u2013 nothing is expected to be forwarded\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    # -----------------------------------------------------------------\n    # OUTPUT chain \u2013 outbound traffic\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # a) Loopback traffic (always allow)\n        iif \"lo\" accept\n\n        # b) Traffic that is part of an established/related connection\n        ct state established,related accept\n\n        # c) DNS \u2013 UDP and TCP port 53\n        ip dport 53 udp accept\n        ip dport 53 tcp accept\n\n        # d) HTTP (TCP 80) and HTTPS (TCP 443)\n        ip dport 80 tcp accept\n        ip dport 443 tcp accept\n\n        # e) NTP \u2013 UDP port 123\n        ip dport 123 udp accept\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] systemctl enable nftables   # if using the systemd service\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

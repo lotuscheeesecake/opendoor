@@ -1,0 +1,53 @@
+{
+ "intent": "t2-081",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 1112,
+   "tokens_out": 8000,
+   "latency_s": 85.72,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 tables\n# -------------------------------------------------\ntable ip filter {\n    # -------------------------------------------------\n    # INPUT \u2013 traffic that arrives on the server\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep traffic to/from the local host\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Allow packets that belong to an already\u2011established connection\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  MongoDB (TCP 27017) \u2013 only from the office LAN (10.20.0.0/16)\n        #    and only on the internal interface (eth1)\n        iif \"eth1\" ip saddr 10.20.0.0/16 tcp dport 27017 accept\n\n        # 4\ufe0f\u20e3  NFS (TCP 2049) \u2013 only from the jump host (192.0.2.200)\n        #    and only on the external interface (eth0)\n        iif \"eth0\" ip saddr 192.0.2.200 tcp dport 2049 accept\n\n        # 5\ufe0f\u20e3  Anything else is dropped (policy drop)\n    }\n\n    # -------------------------------------------------\n    # OUTPUT \u2013 traffic that originates from the server\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep traffic to/from the local host\n        oif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Allow return traffic for connections we opened\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  DNS \u2013 client side (UDP 53)\n        udp dport 53 accept\n\n        # 4\ufe0f\u20e3  HTTPS \u2013 client side (TCP 443)\n        tcp dport 443 accept\n\n        # 5\ufe0f\u20e3  All other outbound traffic is dropped (policy drop)\n    }\n\n    # -------------------------------------------------\n    # FORWARD \u2013 traffic that passes through the box\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state established,related accept   # allow return traffic\n        # everything else is dropped\n    }\n}\n\n# -------------------------------------------------\n# IPv6 tables (same logic, only addresses differ)\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"lo\" accept\n        ct state established,related accept\n\n        # MongoDB from the internal LAN (IPv6)\n        iif \"eth1\" ip6 saddr fd00:20::/64 tcp dport 27017 accept\n\n        # (NFS is IPv4\u2011only in the requirement \u2013 no IPv6 rule needed)\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        oif \"lo\" accept\n        ct state established,related accept\n        udp dport 53 accept\n        tcp dport 443 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state established,related accept\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

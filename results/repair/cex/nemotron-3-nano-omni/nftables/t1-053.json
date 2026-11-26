@@ -1,0 +1,53 @@
+{
+ "intent": "t1-053",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1296,
+   "tokens_out": 8000,
+   "latency_s": 93.9,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 158,
+  "exposure": 242.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 156,
+  "exposure": 240.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 158,
+  "exposure": 242.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 156,
+  "exposure": 240.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# --------------------------------------------------------------------\n#  Table: IPv4 filter\n# --------------------------------------------------------------------\ntable ip filter {\n    # INPUT chain \u2013 only traffic that arrives on the external interface (eth0)\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback traffic \u2013 always accept\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Traffic that arrives on the Internet\u2011facing interface (eth0)\n        iif \"eth0\" {\n\n            # a)  Keep already\u2011established/related connections (e.g. replies to\n            #     our outbound traffic)\n            ct state established,related accept\n\n            # b)  IMAPS (TCP 993) \u2013 allow from anywhere\n            tcp dport 993 ct state new accept\n\n            # c)  HTTP on non\u2011standard port 8080 \u2013 allow from anywhere\n            tcp dport 8080 ct state new accept\n\n            # Anything else that matches the above rules is already accepted.\n            # The default policy of the chain is *drop*, so all other inbound\n            # packets are blocked.\n        }\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any connection\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # FORWARD chain \u2013 nothing is expected to pass through this host\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# --------------------------------------------------------------------\n#  Table: IPv6 filter (identical logic, but for IPv6 traffic)\n# --------------------------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        iif \"lo\" accept                     # loopback\n        iif \"eth0\" {\n            ct state established,related accept\n            tcp dport 993 ct state new accept\n            tcp dport 8080 ct state new accept\n        }\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# Test the syntax first\nnft -c -f /etc/nftables.conf\n\n# Load it (will replace any existing ruleset)\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n\n# Make it persistent across reboots (Debian/Ubuntu example)\n# [dropped] apt-get install nftables   # if not already installed\n# [dropped] systemctl enable nftables\n# [dropped] systemctl restart nftables\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T1"
+}

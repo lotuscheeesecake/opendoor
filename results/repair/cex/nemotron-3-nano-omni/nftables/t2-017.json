@@ -1,0 +1,53 @@
+{
+ "intent": "t2-017",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1544,
+   "tokens_out": 8000,
+   "latency_s": 77.56,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 411,
+  "exposure": 522.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 412,
+  "exposure": 528.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 411,
+  "exposure": 522.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 412,
+  "exposure": 528.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 filter table\n# -------------------------------------------------\ntable ip filter {\n    # ---------- INPUT ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1. Loopback traffic\n        iif \"lo\" accept\n\n        # 2. Established/related connections (responses to our outbound traffic)\n        ct state established,related accept\n\n        # 3. HTTPS \u2013 allow from anywhere (IPv4 & IPv6)\n        tcp dport 443 ip saddr 0.0.0.0/0   accept\n        tcp dport 443 ip6 saddr ::/0      accept\n\n        # 4. Prometheus node\u2011exporter (TCP 9100) \u2013 only from the office LAN\n        tcp dport 9100 ip saddr 10.20.0.0/16 accept\n\n        # 5. PostgreSQL (TCP 5432) \u2013 only from the public range 203.0.113.0/28\n        tcp dport 5432 ip saddr 203.0.113.0/28 accept\n\n        # (everything else is dropped by the policy)\n    }\n\n    # ---------- FORWARD ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # allow return traffic for connections we initiated\n        ct state established,related accept\n    }\n\n    # ---------- OUTPUT ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1. Loopback traffic\n        oif \"lo\" accept\n\n        # 2. Established/related traffic (responses to our outbound connections)\n        ct state established,related accept\n\n        # 3. DNS \u2013 UDP and TCP port 53 (both IPv4 and IPv6)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # 4. HTTPS \u2013 outbound TCP 443 (both IPv4 and IPv6)\n        tcp dport 443 accept\n\n        # (all other outbound traffic is dropped by the policy)\n    }\n}\n\n# -------------------------------------------------\n# IPv6 filter table\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n        iif \"lo\" accept\n        ct state established,related accept\n        tcp dport 443 ip6 saddr ::/0 accept   # HTTPS from anywhere\n        # No specific rules for 9100 or 5432 \u2013 they are allowed only from the IPv4 ranges above\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        ct state established,related accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n        oif \"lo\" accept\n        ct state established,related accept\n        udp dport 53 accept\n        tcp dport 53 accept\n        tcp dport 443 accept\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

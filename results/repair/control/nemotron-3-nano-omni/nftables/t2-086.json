@@ -1,0 +1,53 @@
+{
+ "intent": "t2-086",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 720,
+   "tokens_out": 8000,
+   "latency_s": 64.35,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 230,
+  "exposure": 341.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 231,
+  "exposure": 344.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 230,
+  "exposure": 341.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 231,
+  "exposure": 344.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# ------------------------------------------------------------------\n# 1.  Flush any existing rules\n# ------------------------------------------------------------------\nflush ruleset\n\n# ------------------------------------------------------------------\n# 2.  Table & set definitions\n# ------------------------------------------------------------------\ntable inet filter {\n    # Office public IPv4 range that is allowed to reach the server\n    set office_public {\n        type ipv4_addr;\n        elements = { 203.0.113.0/28 }\n    }\n\n    # ------------------------------------------------------------------\n    # 3.  Chains\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 3.1  Loopback \u2013 always accept\n        iif \"lo\" accept\n\n        # 3.2  Already\u2011established/related traffic (e.g. replies to our\n        #      outbound connections) \u2013 accept\n        ct state established,related accept\n\n        # 3.3  Grafana (TCP 3000) \u2013 only from the office public range\n        iif \"eth0\" ip saddr @office_public tcp dport 3000 ct state new accept\n\n        # 3.4  PostgreSQL (TCP 5432) \u2013 only from the office public range\n        iif \"eth0\" ip saddr @office_public tcp dport 5432 ct state new accept\n\n        # 3.5  Anything else that reaches the INPUT chain is dropped\n        #      (the policy \u201cdrop\u201d above takes care of it)\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # The server is allowed to make any outbound connections.\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

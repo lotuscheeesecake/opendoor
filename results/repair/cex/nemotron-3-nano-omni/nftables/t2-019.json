@@ -1,0 +1,53 @@
+{
+ "intent": "t2-019",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1156,
+   "tokens_out": 8000,
+   "latency_s": 71.27,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 265.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 163,
+  "exposure": 266.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 160,
+  "exposure": 265.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 163,
+  "exposure": 266.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n# Flush any existing ruleset\nflush ruleset\n\n# -------------------------------------------------\n# Table & chains\ntable inet filter {\n    # INPUT chain \u2013 the only place we filter inbound traffic\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that is part of an established/related session\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  Allow ICMP \u201cping\u201d (echo\u2011request/reply) from *any* source\n        # IPv4\n        ip protocol icmp icmp type echo-request accept\n        ip protocol icmp icmp type echo-reply accept\n        # IPv6\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n        ip6 protocol icmpv6 icmpv6 type echo-reply accept\n\n        # 3\ufe0f\u20e3  Allow MySQL (TCP 3306) **only** from the partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 3306 accept\n\n        # 4\ufe0f\u20e3  Accept traffic on the loopback interface (just in case)\n        iif lo accept\n    }\n\n    # OUTPUT chain \u2013 the server may initiate any outbound connections\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # (policy accept already permits everything; the explicit rule below\n        #  is optional but makes the intent clear)\n        ct state established,related accept\n    }\n\n    # FORWARD chain \u2013 no forwarding is expected, drop everything\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] systemctl enable --now nftables   # if using the systemd nftables service\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

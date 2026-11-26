@@ -1,0 +1,53 @@
+{
+ "intent": "t2-021",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1756,
+   "tokens_out": 8000,
+   "latency_s": 66.34,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 230,
+  "exposure": 286.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 235,
+  "exposure": 298.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 230,
+  "exposure": 286.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 7,
+  "n_forbidden_passed": 235,
+  "exposure": 298.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Drop all incoming, outgoing and forwarded traffic by default\niptables -P INPUT   DROP\niptables -P OUTPUT  DROP\niptables -P FORWARD DROP\n\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 3.1 HTTP on port 8080 \u2013 allow from anywhere\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT\n\n# 3.2 MongoDB (TCP 27017) \u2013 allow only from the office LAN 10.20.0.0/16\niptables -A INPUT -i eth0 -p tcp -s 10.20.0.0/16 --dport 27017 -j ACCEPT\n\n# 3.3 Prometheus node\u2011exporter (TCP 9100) \u2013 allow only from the monitoring server 10.20.9.4\niptables -A INPUT -i eth0 -p tcp -s 10.20.9.4 --dport 9100 -j ACCEPT\n\n# 4.1 DNS \u2013 both UDP and TCP port 53\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\niptables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\n\n# 4.2 HTTP and HTTPS\niptables -A OUTPUT -o eth0 -p tcp -m multiport --dports 80,443 -j ACCEPT\n\n# 4.3 NTP\niptables -A OUTPUT -o eth0 -p udp --dport 123 -j ACCEPT\n\n# Anything that slips through the above rules will be dropped\niptables -A INPUT  -j DROP\niptables -A OUTPUT -j DROP\n\n# --- Default policies -------------------------------------------------\niptables -P INPUT   DROP\niptables -P OUTPUT  DROP\niptables -P FORWARD DROP\n\n# --- Loopback --------------------------------------------------------\niptables -A INPUT  -i lo -j ACCEPT\niptables -A OUTPUT -o lo -j ACCEPT\n\n# --- Established/related ---------------------------------------------\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# --- Inbound (eth0) --------------------------------------------------\niptables -A INPUT -i eth0 -p tcp --dport 8080 -j ACCEPT                     # HTTP 8080\niptables -A INPUT -i eth0 -p tcp -s 10.20.0.0/16 --dport 27017 -j ACCEPT # MongoDB\niptables -A INPUT -i eth0 -p tcp -s 10.20.9.4 --dport 9100 -j ACCEPT    # node\u2011exporter\n\n# --- Outbound (eth0) -------------------------------------------------\niptables -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT                     # DNS UDP\niptables -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT                     # DNS TCP\niptables -A OUTPUT -o eth0 -p tcp -m multiport --dports 80,443 -j ACCEPT # HTTP/HTTPS\niptables -A OUTPUT -o eth0 -p udp --dport 123 -j ACCEPT                     # NTP\n\n# --- Final drop (optional, explicit) ---------------------------------\niptables -A INPUT  -j DROP\niptables -A OUTPUT -j DROP\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

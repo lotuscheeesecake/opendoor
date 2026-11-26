@@ -1,0 +1,53 @@
+{
+ "intent": "t2-054",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 940,
+   "tokens_out": 8000,
+   "latency_s": 60.55,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 431,
+  "exposure": 570.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 428,
+  "exposure": 571.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 431,
+  "exposure": 570.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 428,
+  "exposure": 571.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 tables / chains\n# -------------------------------------------------\ntable ip {\n    # office network (203.0.113.0/28)\n    set office {\n        type ipv4_addr;\n        elements = { 203.0.113.0/28 }\n    }\n\n    chain input {\n        type filter hook input device eth0 priority 0; policy drop;\n        # allow already\u2011established/related traffic\n        ct state established,related accept\n\n        # HTTPS \u2013 from anywhere (IPv4 & IPv6 traffic is handled by the two tables)\n        tcp dport 443 accept\n\n        # Minecraft \u2013 TCP 25565, IPv4 only (handled by the IPv4 table)\n        tcp dport 25565 accept\n\n        # SSH \u2013 only from the jump host and our office range (IPv4)\n        ip saddr 192.0.2.200 tcp dport 22 accept\n        ip saddr @office tcp dport 22 accept\n\n        # SNMP \u2013 UDP 161, only from the office range (IPv4)\n        udp dport 161 ip saddr @office accept\n\n        # everything else is blocked\n        drop\n    }\n\n    chain forward {\n        type filter hook forward device eth0 priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output device eth0 priority 0; policy drop;\n        # allow already\u2011established/related traffic\n        ct state established,related accept\n\n        # DNS (UDP & TCP)\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # HTTPS (outbound)\n        tcp dport 443 accept\n\n        # everything else is blocked\n        drop\n    }\n}\n\n# -------------------------------------------------\n# IPv6 tables / chains\n# -------------------------------------------------\ntable ip6 {\n    chain input {\n        type filter hook input device eth0 priority 0; policy drop;\n        ct state established,related accept\n        # HTTPS \u2013 from anywhere (IPv6)\n        tcp dport 443 ip6 saddr . . ::/0 accept\n        # no other inbound services \u2192 all else is dropped\n        drop\n    }\n\n    chain forward {\n        type filter hook forward device eth0 priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output device eth0 priority 0; policy drop;\n        ct state established,related accept\n        udp dport 53 accept\n        tcp dport 53 accept\n        tcp dport 443 accept\n        drop\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

@@ -1,0 +1,53 @@
+{
+ "intent": "t2-004",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1793,
+   "tokens_out": 8000,
+   "latency_s": 69.14,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 310,
+  "exposure": 431.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 311,
+  "exposure": 432.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 310,
+  "exposure": 431.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 311,
+  "exposure": 432.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n#\n#  Firewall for a dual\u2011stack server\n#  eth0 \u2013 Internet\u2011facing (198.51.100.10/24, 2001:db8:a::10/64)\n#  eth1 \u2013 Internal LAN (10.20.0.10/16, fd00:20::10/64)\n#\n#  Policy\n#  \u2022 inbound (input)  : drop by default\n#  \u2022 outbound (output): accept everything\n#  \u2022 forward          : drop\n#  \u2022 established/related: always allowed\n#  \u2022 loopback (lo)    : always allowed\n#\n#  Allowed inbound services\n#  \u2022 TCP 8080  \u2013 HTTP (any source)\n#  \u2022 TCP 8883  \u2013 MQTT over TLS (any source)\n#  \u2022 TCP 22    \u2013 SSH (only from VPN gateway 203.0.113.17 and monitoring server 10.20.9.4)\n#\n#  The server may initiate any outbound connections.\n\n# -------------------------------------------------\n#  IPv4 tables\n# -------------------------------------------------\ntable ip filter {\n    # -----------------------------------------------------------------\n    #  Address sets (used for the SSH source restriction)\n    # -----------------------------------------------------------------\n    set vpn_gw   { type ipv4_addr; elements = { 203.0.113.17 } }\n    set mon_srv  { type ipv4_addr; elements = { 10.20.9.4 } }\n\n    # -----------------------------------------------------------------\n    #  INPUT chain (incoming traffic on eth0)\n    # -----------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Loopback \u2013 always accept\n        iif \"lo\" accept\n\n        # 2\ufe0f\u20e3  Established/related connections (e.g. replies to our outbound traffic)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  HTTP on non\u2011standard port 8080 \u2013 allow from anywhere\n        tcp dport 8080 ct state new accept\n\n        # 4\ufe0f\u20e3  MQTT over TLS on port 8883 \u2013 allow from anywhere\n        tcp dport 8883 ct state new accept\n\n        # 5\ufe0f\u20e3  SSH \u2013 allow only from the two authorised hosts\n        ip saddr @vpn_gw   tcp dport 22 ct state new accept\n        ip saddr @mon_srv  tcp dport 22 ct state new accept\n    }\n\n    # -----------------------------------------------------------------\n    #  OUTPUT chain (outgoing traffic)\n    # -----------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n        # No restrictions \u2013 server may reach the Internet.\n    }\n\n    # -----------------------------------------------------------------\n    #  FORWARD chain (routing traffic)\n    # -----------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# -------------------------------------------------\n#  IPv6 tables\n# -------------------------------------------------\ntable ip6 filter {\n    # -----------------------------------------------------------------\n    #  INPUT chain (incoming traffic on eth0 \u2013 IPv6)\n    # -----------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Loopback\n        iif \"lo\" accept\n\n        # Established/related\n        ct state established,related accept\n\n        # HTTP 8080 (any source)\n        tcp dport 8080 ct state new accept\n\n        # MQTT over TLS 8883 (any source)\n        tcp dport 8883 ct state new accept\n\n        # SSH \u2013 deliberately NOT permitted from IPv6 addresses.\n        # The default policy (drop) will block any IPv6 SSH attempts.\n    }\n\n    # -----------------------------------------------------------------\n    #  OUTPUT chain (outgoing traffic \u2013 IPv6)\n    # -----------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n\n    # -----------------------------------------------------------------\n    #  FORWARD chain (IPv6 forwarding)\n    # -----------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n\nnft -f <(cat /etc/nftables.conf)\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

@@ -1,0 +1,53 @@
+{
+ "intent": "t2-012",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1255,
+   "tokens_out": 8000,
+   "latency_s": 100.19,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 275,
+  "exposure": 421.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 279,
+  "exposure": 435.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 275,
+  "exposure": 421.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 279,
+  "exposure": 435.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n#  Tables \u2013 one for IPv4, one for IPv6\n# -------------------------------------------------\ntable ip {\n    type filter hook input priority 0; policy drop;\n    chain input {\n        # 1\ufe0f\u20e3  Loopback \u2013 accept everything that is local\n        iif lo accept\n        ip daddr 127.0.0.0/8 accept\n\n        # 2\ufe0f\u20e3  Keep stateful traffic (responses to our outbound connections)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  Elasticsearch \u2013 only from the VPN gateway (IPv4)\n        tcp dport 9200 ip saddr 203.0.113.17 accept\n\n        # 4\ufe0f\u20e3  Redis \u2013 only from the jump host and the partner /25 (IPv4)\n        tcp dport 6379 ip saddr 192.0.2.200 accept\n        tcp dport 6379 ip saddr 192.0.2.0/25 accept\n\n        # 5\ufe0f\u20e3  Anything else that reaches this chain is dropped\n        drop\n    }\n}\n\ntable ip6 {\n    type filter hook input priority 0; policy drop;\n    chain input {\n        # 1\ufe0f\u20e3  Loopback \u2013 accept everything that is local (IPv6)\n        iif lo accept\n        ip6 daddr 2001:db8::/32 accept   # link\u2011local & unique\u2011local addresses\n\n        # 2\ufe0f\u20e3  Keep stateful traffic (responses to our outbound connections)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  No inbound services are explicitly allowed for IPv6,\n        #     therefore all other IPv6 inbound traffic is dropped by the policy.\n    }\n}\n\n# -------------------------------------------------\n#  Output chain \u2013 allow any outbound traffic\n# -------------------------------------------------\nchain output {\n    type filter hook output priority 0; policy accept;\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

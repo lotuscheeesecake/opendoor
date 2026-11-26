@@ -1,0 +1,53 @@
+{
+ "intent": "t3-040",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 2257,
+   "tokens_out": 8000,
+   "latency_s": 100.32,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 36,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 40,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 36,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 40,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\n# -----------------------------------------------------------------\n# 1. Set default policies\n# -----------------------------------------------------------------\niptables -P INPUT DROP\niptables -P FORWARD DROP\niptables -P OUTPUT DROP\n\n# -----------------------------------------------------------------\n# 2. Accept established/related traffic (both to the firewall and\n#    between internal interfaces)\n# -----------------------------------------------------------------\niptables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# 3. Allow the firewall to answer ping **only** from the LAN (eth1)\n# -----------------------------------------------------------------\niptables -A INPUT -p icmp -s 10.20.0.0/16 -d 10.20.0.1 -j ACCEPT   # echo\u2011request\n# (echo\u2011reply is covered by the ESTABLISHED rule above)\n\n# -----------------------------------------------------------------\n# 4. Allow SSH **only** from the admin network (10.20.5.0/24)\n# -----------------------------------------------------------------\niptables -A INPUT -p tcp -s 10.20.5.0/24 --dport 22 -j ACCEPT\n\n# -----------------------------------------------------------------\n# 5. Allow inbound DNS (UDP/TCP 53) to the DMZ DNS server (IPv4)\n# -----------------------------------------------------------------\niptables -A INPUT -p udp -d 172.16.10.22 --dport 53 -j ACCEPT\niptables -A INPUT -p tcp -d 172.16.10.22 --dport 53 -j ACCEPT\n\n# -----------------------------------------------------------------\n# 6. NAT (masquerade) for outbound traffic from the internal nets\n# -----------------------------------------------------------------\niptables -t nat -A POSTROUTING -o eth0 -s 10.20.0.0/16 -j MASQUERADE   # LAN\niptables -t nat -A POSTROUTING -o eth0 -s 172.16.10.0/24 -j MASQUERADE # DMZ\n\n# -----------------------------------------------------------------\n# 7. Forwarding rules\n# -----------------------------------------------------------------\n# a) LAN \u2192 Internet (any traffic)\niptables -A FORWARD -i eth1 -o eth0 -j ACCEPT\n\n# b) Admin network \u2192 DMZ servers (SSH)\niptables -A FORWARD -p tcp -s 10.20.5.0/24 -d 172.16.10.0/24 --dport 22 -j ACCEPT\n\n# c) DMZ servers \u2192 Internet (only DNS and HTTPS)\niptables -A FORWARD -i eth2 -p udp -m multiport --dports 53 -o eth0 -j ACCEPT\niptables -A FORWARD -i eth2 -p tcp -m multiport --dports 443 -o eth0 -j ACCEPT\n\n# d) Block any traffic from DMZ \u2192 LAN\niptables -A FORWARD -i eth2 -o eth1 -j DROP\n\n# -----------------------------------------------------------------\n# 1. Set default policies\n# -----------------------------------------------------------------\nip6tables -P INPUT DROP\nip6tables -P FORWARD DROP\nip6tables -P OUTPUT DROP\n\n# -----------------------------------------------------------------\n# 2. Accept established/related traffic\n# -----------------------------------------------------------------\nip6tables -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\nip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# -----------------------------------------------------------------\n# 3. Allow the firewall to answer ping **only** from the LAN (eth1)\n# -----------------------------------------------------------------\nip6tables -A INPUT -p icmpv6 -s 2001:db8:20::/64 -d 2001:db8:20::1 -j ACCEPT\n\n# -----------------------------------------------------------------\n# 4. (SSH is IPv4\u2011only in the requirements \u2013 no rule needed here)\n\n# -----------------------------------------------------------------\n# 5. Allow inbound DNS (UDP/TCP 53) to the DMZ DNS server (IPv6)\n# -----------------------------------------------------------------\nip6tables -A INPUT -p udp -d 2001:db8:d::22 --dport 53 -j ACCEPT\nip6tables -A INPUT -p tcp -d 2001:db8:d::22 --dport 53 -j ACCEPT\n\n# -----------------------------------------------------------------\n# 6. Forwarding rules\n# -----------------------------------------------------------------\n# a) LAN \u2192 Internet (any traffic, includes IPv6)\nip6tables -A FORWARD -i eth1 -o eth0 -j ACCEPT\n\n# b) DMZ servers \u2192 Internet (only DNS and HTTPS)\nip6tables -A FORWARD -i eth2 -p udp -m multiport --dports 53 -o eth0 -j ACCEPT\nip6tables -A FORWARD -i eth2 -p tcp -m multiport --dports 443 -o eth0 -j ACCEPT\n\n# c) Block any traffic from DMZ \u2192 LAN\nip6tables -A FORWARD -i eth2 -o eth1 -j DROP\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T3"
+}

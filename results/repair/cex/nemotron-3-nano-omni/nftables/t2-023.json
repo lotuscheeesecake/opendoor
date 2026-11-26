@@ -1,0 +1,53 @@
+{
+ "intent": "t2-023",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 3,
+   "tokens_in": 1110,
+   "tokens_out": 8000,
+   "latency_s": 103.58,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 11,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n# -------------------------------------------------\n#  Flush any existing ruleset\n# -------------------------------------------------\nflush ruleset\n\n# -------------------------------------------------\n#  Table: filter (inet = IPv4 & IPv6)\n# -------------------------------------------------\ntable inet filter {\n    # -------------------------------------------------\n    #  INPUT chain \u2013 default DROP, then explicit allows\n    # -------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Accept traffic that comes back to the local host\n        iif \"lo\" accept                     # loopback\n\n        # 2\ufe0f\u20e3  Accept established/related connections (e.g. replies)\n        ct state established,related accept\n\n        # 3\ufe0f\u20e3  OpenVPN \u2013 UDP 1194, any source, any destination on the\n        #     server\u2019s public addresses (IPv4 & IPv6)\n        ip   daddr 198.51.100.10 udp dport 1194 accept\n        ip6  daddr 2001:db8:a::10 udp dport 1194 accept\n\n        # 4\ufe0f\u20e3  SNMP \u2013 UDP 161, **only** from the VPN\u2011gateway 203.0.113.17\n        ip   saddr 203.0.113.17 ip daddr 198.51.100.10 udp dport 161 accept\n        # (no IPv6 rule \u2013 SNMP is required only from the given IPv4 address)\n\n        # 5\ufe0f\u20e3  Everything else that arrives on eth0 is blocked by the\n        #     default policy (drop).  If you also want to accept\n        #     traffic that comes in on the internal interface (eth1),\n        #     add the line below:\n        # iif \"eth1\" accept\n    }\n\n    # -------------------------------------------------\n    #  FORWARD chain \u2013 we do not expect the host to route\n    # -------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n        # (uncomment to allow forwarding from eth1 \u2192 eth0, if needed)\n        # iif \"eth1\" oif \"eth0\" accept\n    }\n\n    # -------------------------------------------------\n    #  OUTPUT chain \u2013 allow all outbound traffic\n    # -------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] systemctl enable nftables   # if your distro uses systemd\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

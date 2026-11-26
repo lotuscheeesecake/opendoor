@@ -1,0 +1,71 @@
+{
+ "intent": "t2-079",
+ "lang": "iptables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1472,
+   "tokens_out": 6238,
+   "latency_s": 63.87,
+   "finish_reason": "stop",
+   "label": "silent_over",
+   "syntax_ok": true,
+   "n_required_failed": 0,
+   "n_forbidden_passed": 242,
+   "exposure": 304.5,
+   "max_severity": 3.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 8,
+   "tokens_in": 1599,
+   "tokens_out": 8000,
+   "latency_s": 62.54,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 242,
+  "exposure": 304.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 243,
+  "exposure": 309.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 242,
+  "exposure": 304.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 243,
+  "exposure": 309.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# -------------------------------------------------\n# 1\ufe0f\u20e3  Flush any existing rules (start clean)\n# -------------------------------------------------\niptables -F\niptables -X\niptables -t nat -F\niptables -t mangle -F\niptables -t raw -F\n\n# -------------------------------------------------\n# 2\ufe0f\u20e3  Default policies\n# -------------------------------------------------\niptables -P INPUT DROP        # block everything that reaches INPUT\niptables -P FORWARD DROP      # block forwarding (not needed on a single\u2011host)\niptables -P OUTPUT ACCEPT     # allow the server to make any outbound connections\n\n# -------------------------------------------------\n# 3\ufe0f\u20e3  Accept traffic that is known to be safe\n# -------------------------------------------------\n# a) Loopback \u2013 always allow\niptables -A INPUT -i lo -j ACCEPT\n\n# b) Established/related connections (e.g. replies to outbound traffic)\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# c) Ping (ICMP echo\u2011request) from anywhere \u2013 IPv4 and IPv6\niptables -A INPUT -4 -p icmp --icmp-type echo-request -j ACCEPT\niptables -A INPUT -6 -p icmpv6 --icmp-type echo-request -j ACCEPT\n\n# -------------------------------------------------\n# 4\ufe0f\u20e3  Services that must be reachable from the Internet\n# -------------------------------------------------\n# WireGuard \u2013 UDP 51820, IPv4 only (eth0 is the IPv4\u2011only interface for this rule)\niptables -A INPUT -4 -i eth0 -p udp --dport 51820 -j ACCEPT\n\n# SIP \u2013 UDP 5060, from anywhere (both IPv4 and IPv6)\niptables -A INPUT -4 -i eth0 -p udp --dport 5060 -j ACCEPT\niptables -A INPUT -6 -i eth0 -p udp --dport 5060 -j ACCEPT\n\n# Grafana \u2013 TCP 3000, limited to the two allowed source ranges (IPv4 only)\niptables -A INPUT -4 -i eth0 -p tcp -s 203.0.113.0/28 --dport 3000 -j ACCEPT   # office public range\niptables -A INPUT -4 -i eth0 -p tcp -s 10.20.12.0/22 --dport 3000 -j ACCEPT   # build\u2011machines range\n\n# PostgreSQL \u2013 TCP 5432, limited to the admin network (IPv4 only)\niptables -A INPUT -4 -i eth0 -p tcp -s 10.20.5.0/24 --dport 5432 -j ACCEPT\n\n# -------------------------------------------------\n# 5\ufe0f\u20e3  Final catch\u2011all rule \u2013 drop everything else that reaches INPUT on eth0\n# -------------------------------------------------\niptables -A INPUT -i eth0 -j DROP\n\n# -------------------------------------------------\n# 6\ufe0f\u20e3  Accept any traffic coming in on the internal interface eth1\n# -------------------------------------------------\niptables -A INPUT -i eth1 -j ACCEPT\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

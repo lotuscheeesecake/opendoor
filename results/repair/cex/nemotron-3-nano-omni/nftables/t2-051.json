@@ -1,0 +1,53 @@
+{
+ "intent": "t2-051",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1371,
+   "tokens_out": 8000,
+   "latency_s": 84.79,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 488,
+  "exposure": 639.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 485,
+  "exposure": 632.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 488,
+  "exposure": 639.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 485,
+  "exposure": 632.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# IPv4 filter table\n# -------------------------------------------------\ntable ip filter {\n    # ---------- address sets ----------\n    set nfs_sources {\n        type ipv4_addr;\n        elements = { 203.0.113.0/28, 192.0.2.200 }\n    }\n\n    set es_sources {\n        type ipv4_addr;\n        elements = { 203.0.113.17, 192.0.2.0/25 }\n    }\n\n    # ---------- INPUT chain ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # accept traffic to/from the local host\n        iif \"lo\" accept\n\n        # accept packets that belong to an established/related connection\n        ct state established,related accept\n\n        # Minecraft (TCP 25565) \u2013 anywhere, IPv4 only\n        tcp dport 25565 accept\n\n        # NFS (TCP 2049) \u2013 from office range and jump host\n        ip saddr @nfs_sources tcp dport 2049 accept\n\n        # Prometheus node exporter (TCP 9100) \u2013 from jump host\n        ip saddr 192.0.2.200 tcp dport 9100 accept\n\n        # Elasticsearch (TCP 9200) \u2013 from VPN gateway and partner network\n        ip saddr @es_sources tcp dport 9200 accept\n    }\n\n    # ---------- OUTPUT chain ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # accept traffic from the local host\n        oif \"lo\" accept\n\n        # allow DNS (UDP 53)\n        udp dport 53 accept\n\n        # allow HTTPS (TCP 443)\n        tcp dport 443 accept\n\n        # allow return traffic for established/related connections\n        ct state established,related accept\n    }\n}\n\n# -------------------------------------------------\n# IPv6 filter table (default deny \u2013 no rules needed)\n# -------------------------------------------------\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n    }\n    chain output {\n        type filter hook output priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}

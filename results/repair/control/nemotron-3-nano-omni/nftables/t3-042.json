@@ -1,0 +1,53 @@
+{
+ "intent": "t3-042",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2812,
+   "tokens_out": 8000,
+   "latency_s": 91.15,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 340,
+  "exposure": 694.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 339,
+  "exposure": 695.5,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 340,
+  "exposure": 694.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 19,
+  "n_forbidden_passed": 339,
+  "exposure": 695.5,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n# ----------------------------------------------------------------------\n#  Firewall for a 3\u2011interface router (eth0 = WAN, eth1 = LAN, eth2 = DMZ)\n#  \u2013 IPv4 NAT (masquerade) on eth0\n#  \u2013 No NAT for IPv6 (the ISP already routes the needed prefixes)\n#  \u2013 Mail (SMTP\u202f25, IMAPS\u202f993) and DNS (udp/tcp 53) are reachable from the\n#    Internet (via NAT for IPv4, direct for IPv6) and also from the LAN.\n#  \u2013 LAN clients may reach the Internet freely.\n#  \u2013 DMZ hosts may only initiate DNS (udp\u202f53) and HTTPS (tcp\u202f443) outbound.\n#  \u2013 DMZ \u2192 LAN traffic is blocked.\n#  \u2013 Admin SSH (tcp\u202f22) is allowed only from 10.20.5.0/24.\n#  \u2013 The firewall runs its own DNS resolver for the LAN (udp/tcp\u202f53 from LAN).\n#  \u2013 Everything else is dropped (both to the firewall and through it).\n# ----------------------------------------------------------------------\n\nflush ruleset\n\ntable inet filter {\n    # ------------------------------------------------------------------\n    #  Address sets (networks)\n    # ------------------------------------------------------------------\n    set admin_ipv4  { type ipv4_addr; flags interval; }\n    set lan_ipv4    { type ipv4_addr; flags interval; }\n    set dmz_ipv4    { type ipv4_addr; flags interval; }\n\n    set lan_ipv6    { type ipv6_addr; flags interval; }\n    set dmz_ipv6    { type ipv6_addr; flags interval; }\n\n    # (the sets are left empty \u2013 we match the networks directly in the rules)\n\n    # ------------------------------------------------------------------\n    #  INPUT chain \u2013 traffic destined for the firewall itself\n    # ------------------------------------------------------------------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  ICMP (both v4 and v6) \u2013 optional, keep it simple\n        ip protocol icmp accept\n        ip6 nexthdr icmpv6 accept\n\n        # 3\ufe0f\u20e3  SSH \u2013 admin network only (IPv4)\n        ip saddr @admin_ipv4 tcp dport 22 accept\n\n        # 4\ufe0f\u20e3  DNS resolver that the firewall runs for the LAN\n        ip saddr @lan_ipv4 udp dport 53 accept\n        ip6 saddr @lan_ipv6 udp dport 53 accept\n        ip saddr @lan_ipv4 tcp dport 53 accept\n        ip6 saddr @lan_ipv6 tcp dport 53 accept\n\n        # 5\ufe0f\u20e3  Services that the firewall *listens* on (public IPv4 & IPv6)\n        #     \u2013 Mail (SMTP 25, IMAPS 993)\n        ip daddr 198.51.100.10 tcp dport {25, 993} accept\n        ip6 daddr 2001:db8:a::10 tcp dport {25, 993} accept\n\n        #     \u2013 DNS (udp/tcp 53) \u2013 the firewall\u2019s own resolver\n        ip daddr 198.51.100.10 udp dport 53 accept\n        ip6 daddr 2001:db8:a::10 udp dport 53 accept\n        ip daddr 198.51.100.10 tcp dport 53 accept\n        ip6 daddr 2001:db8:a::10 tcp dport 53 accept\n    }\n\n    # ------------------------------------------------------------------\n    #  FORWARD chain \u2013 traffic passing *through* the router\n    # ------------------------------------------------------------------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  NAT for IPv4 (masquerade) \u2013 only on the WAN interface (eth0)\n        ip saddr @lan_ipv4  masquerade\n        ip saddr @dmz_ipv4  masquerade\n\n        # 3\ufe0f\u20e3  Allow internal traffic (LAN \u2194 DMZ)\n        iif eth1 oif eth2 accept      # LAN \u2192 DMZ\n        iif eth2 oif eth1 accept      # DMZ \u2192 LAN (will be restricted later)\n\n        # 4\ufe0f\u20e3  DMZ \u2192 Internet (only DNS and HTTPS)\n        ip saddr @dmz_ipv4  ip dport 53   accept   # DNS UDP\n        ip6 saddr @dmz_ipv6 ip6 dport 53  accept   # DNS UDP (IPv6)\n\n        ip saddr @dmz_ipv4  tcp dport 443 accept   # HTTPS\n        ip6 saddr @dmz_ipv6 ip6 dport 443 accept   # HTTPS (IPv6)\n\n        # 5\ufe0f\u20e3  LAN \u2192 DMZ servers (mail & DNS) \u2013 direct, no NAT\n        ip saddr @lan_ipv4  ip daddr 172.16.10.21 tcp dport {25, 993} accept\n        ip6 saddr @lan_ipv6 ip6 daddr 2001:db8:d::21 tcp dport {25, 993} accept\n\n        ip saddr @lan_ipv4  ip daddr 172.16.10.22 udp dport 53 accept\n        ip6 saddr @lan_ipv6 ip6 daddr 2001:db8:d::22 udp dport 53 accept\n        ip saddr @lan_ipv4  ip daddr 172.16.10.22 tcp dport 53 accept\n        ip6 saddr @lan_ipv6 ip6 daddr 2001:db8:d::22 tcp dport 53 accept\n\n        # 6\ufe0f\u20e3  Internet \u2192 Mail (DNAT) \u2013 IPv4\n        ip daddr 198.51.100.10 tcp dport {25, 993} dnat to 172.16.10.21\n\n        #    Internet \u2192 Mail (DNAT) \u2013 IPv6 (direct, no NAT)\n        ip6 daddr 2001:db8:a::10 tcp dport {25, 993} dnat to 2001:db8:d::21\n\n        # 7\ufe0f\u20e3  Internet \u2192 DNS (DNAT) \u2013 IPv4\n        ip daddr 198.51.100.10 udp dport 53  dnat to 172.16.10.22\n        ip daddr 198.51.100.10 tcp dport 53   dnat to 172.16.10.22\n\n        #    Internet \u2192 DNS (DNAT) \u2013 IPv6\n        ip6 daddr 2001:db8:a::10 udp dport 53  dnat to 2001:db8:d::22\n        ip6 daddr 2001:db8:a::10 tcp dport 53   dnat to 2001:db8:d::22\n\n        # 8\ufe0f\u20e3  Block any traffic from the DMZ into the LAN\n        iif eth2 oif eth1 drop\n    }\n\n    # ------------------------------------------------------------------\n    #  OUTPUT chain \u2013 traffic generated by the firewall itself\n    # ------------------------------------------------------------------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep existing connections\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  LAN \u2192 any (the firewall already permits DNS from LAN in the INPUT chain)\n        iif eth1 oif != eth1 accept\n\n        # 3\ufe0f\u20e3  DMZ \u2192 Internet (only DNS and HTTPS)\n        ip saddr @dmz_ipv4  ip dport 53   accept\n        ip6 saddr @dmz_ipv6 ip6 dport 53  accept\n        ip saddr @dmz_ipv4  tcp dport 443 accept\n        ip6 saddr @dmz_ipv6 ip6 dport 443 accept\n\n        # 4\ufe0f\u20e3  Loopback\n        lo accept\n    }\n}\n\n# ----------------------------------------------------------------------\n#  NAT table \u2013 only IPv4 needs masquerading (IPv6 is already routable)\n# ----------------------------------------------------------------------\ntable inet nat {\n    chain postrouting {\n        type nat hook postrouting priority 100; policy accept;\n        # Masquerade IPv4 traffic that leaves via the WAN (eth0)\n        ip saddr @lan_ipv4  masquerade\n        ip saddr @dmz_ipv4  masquerade\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T3"
+}

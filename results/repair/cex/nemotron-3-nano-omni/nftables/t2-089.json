@@ -1,0 +1,53 @@
+{
+ "intent": "t2-089",
+ "lang": "nftables",
+ "arm": "cex",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 8,
+   "tokens_in": 1815,
+   "tokens_out": 8000,
+   "latency_s": 89.94,
+   "finish_reason": "length",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 470,
+  "exposure": 628.5,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 470,
+  "exposure": 623.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 470,
+  "exposure": 628.5,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 2,
+  "n_forbidden_passed": 470,
+  "exposure": 623.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n# ------------------------------------------------------------------\n# Flush any existing rules\nflush ruleset\n\n# ------------------------------------------------------------------\n# IPv4 table\ntable ip filter {\n    # ---------- INPUT ----------\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Allow ping (ICMP echo\u2011request) from any source\n        ip protocol icmp icmp type echo-request accept\n\n        # 2\ufe0f\u20e3  Samba (TCP 445) \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 445 accept\n\n        # 3\ufe0f\u20e3  Samba (TCP 445) \u2013 only from partner network 192.0.2.0/25\n        ip saddr 192.0.2.0/25 tcp dport 445 accept\n\n        # 4\ufe0f\u20e3  Redis (TCP 6379) \u2013 only from the jump host\n        ip saddr 192.0.2.200 tcp dport 6379 accept\n\n        # 5\ufe0f\u20e3  Prometheus node\u2011exporter (TCP 9100) \u2013 only from office 203.0.113.0/28\n        ip saddr 203.0.113.0/28 tcp dport 9100 accept\n\n        # 6\ufe0f\u20e3  Keep already\u2011established/related connections (responses, etc.)\n        ct state established,related accept\n\n        # 7\ufe0f\u20e3  Allow traffic to/from the local loopback interface\n        iif lo accept\n    }\n\n    # ---------- OUTPUT ----------\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        # 1\ufe0f\u20e3  Keep already\u2011established/related connections (responses, etc.)\n        ct state established,related accept\n\n        # 2\ufe0f\u20e3  DNS (UDP/TCP 53)\n        ip dport 53 udp accept\n        ip dport 53 tcp accept\n\n        # 3\ufe0f\u20e3  HTTP (80) and HTTPS (443)\n        ip dport 80 tcp accept\n        ip dport 443 tcp accept\n\n        # 4\ufe0f\u20e3  NTP (UDP 123)\n        ip dport 123 udp accept\n\n        # 5\ufe0f\u20e3  Allow traffic to the local loopback interface\n        oif lo accept\n    }\n\n    # ---------- FORWARD ----------\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\n\n# ------------------------------------------------------------------\n# IPv6 table (same logic, only the address families differ)\ntable ip6 filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # ICMPv6 echo\u2011request (ping)\n        ip6 protocol icmpv6 icmpv6 type echo-request accept\n\n        # (Optional) If the jump host or partner network have IPv6 addresses,\n        # add analogous rules here, e.g.:\n        # ip6 saddr 2001:db8:a::200 tcp dport 445 accept\n        # ip6 saddr 2001:db8:a::/64 tcp dport 445 accept\n        # ip6 saddr 2001:db8:a::200 tcp dport 6379 accept\n\n        ct state established,related accept\n        iif lo accept\n    }\n\n    chain output {\n        type filter hook output priority 0; policy drop;\n\n        ct state established,related accept\n\n        # DNS\n        ip6 dport 53 udp accept\n        ip6 dport 53 tcp accept\n\n        # HTTP/HTTPS\n        ip6 dport 80 tcp accept\n        ip6 dport 443 tcp accept\n\n        # NTP\n        ip6 dport 123 udp accept\n\n        oif lo accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n}\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f /etc/nftables.conf\n# [dropped] systemctl enable nftables   # if using the systemd service\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T2"
+}
