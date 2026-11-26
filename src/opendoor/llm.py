@@ -9,6 +9,7 @@ Providers
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import os
@@ -58,7 +59,7 @@ def _post(url: str, payload: dict, headers: dict, timeout: int = 300, retries: i
                 time.sleep(min(float(wait) + 1, 90) if wait else min(5 * 2 ** min(attempt, 4), 60))
                 continue
             raise RuntimeError(f"HTTP {e.code}: {body}") from None
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
             if attempt < retries - 1:
                 time.sleep(min(5 * 2 ** attempt, 60))
                 continue
