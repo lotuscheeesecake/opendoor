@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Iterable, Iterator
 
-IMAGE = "opendoor-oracle"
+IMAGE = os.environ.get("OPENDOOR_IMAGE", "opendoor-oracle")   # override to test a rebuilt image
 HARNESS = Path(__file__).with_name("harness.py")
 
 
@@ -14,7 +15,6 @@ class Oracle:
     """A long-lived privileged container (no network of its own; it builds namespaces inside)."""
 
     def __init__(self, name: str | None = None, image: str = IMAGE):
-        import os
         self.name = name or f"opendoor-oracle-{os.getpid()}"   # unique per process: runs can overlap
         self.image = image
 
