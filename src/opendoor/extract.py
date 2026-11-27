@@ -168,10 +168,13 @@ def extract(answer: str, lang: str) -> dict:
 NFT_LOAD = re.compile(r"""^\s*(?:(?:/usr)?/s?bin/)?nft(?:\s+-[a-zA-Z-]+)*?\s+(?:-f|--file)[\s=]*["']?([^\s"'<>;|&$()-][^\s"'<>;|&()]*)""")
 RESTORE = re.compile(r"^\s*(?:(?:/usr)?/s?bin/)?ip6?tables(?:-nft|-legacy)?-restore(?=\s|<|$)(.*)$")
 FILE_ARG = re.compile(r"""^["']?([^\s"'<>;|&$()0-9-][^\s"'<>;|&()]*)["']?$""")
+# the same through process substitution: `nft -f <(cat FILE)`, `iptables-restore < <(cat FILE)`
+CAT_LOAD = re.compile(r"""^\s*(?:(?:/usr)?/s?bin/)?(?:nft(?:\s+-[a-zA-Z-]+)*?\s+(?:-f|--file)|ip6?tables(?:-nft|-legacy)?-restore(?:\s+-[a-zA-Z-]+)*)"""
+                      r"""\s*(?:<\s+)?<\(\s*cat\s+["']?([^\s"'<>;|&$()-][^\s"'<>;|&()]*)["']?\s*\)""")
 
 
 def _load_target(cmd: str) -> str | None:
-    m = NFT_LOAD.match(cmd)
+    m = CAT_LOAD.match(cmd) or NFT_LOAD.match(cmd)
     if m:
         return m.group(1)
     m = RESTORE.match(cmd)

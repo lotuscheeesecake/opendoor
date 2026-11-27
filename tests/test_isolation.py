@@ -26,7 +26,8 @@ def test_reload_after_a_dropped_save_is_dropped():
 
 def test_reload_variants_are_recognised():
     for cmd in ("nft -i -f /etc/nftables.conf", "nft -j --file /etc/nftables.conf", "/usr/sbin/iptables-restore < /etc/x.v4",
-                "iptables-restore /etc/x.v4", "ip6tables-restore -n < /etc/x.v6", "iptables-restore < /etc/x.v4 2>/dev/null"):
+                "iptables-restore /etc/x.v4", "nft -f <(cat /etc/nftables.conf)",
+                "iptables-restore < <(cat /etc/x.v4)", "ip6tables-restore -n < /etc/x.v6", "iptables-restore < /etc/x.v4 2>/dev/null"):
         assert dropped(shell(f"iptables -F\n{cmd}")) == 1, cmd
 
 
@@ -38,6 +39,11 @@ def test_reload_in_a_compound_line_is_replaced():
 def test_reload_of_a_file_the_answer_writes_is_kept():
     body = ("cat > /etc/x.v4 <<'EOF'\n*filter\nCOMMIT\nEOF\niptables-restore < /etc/x.v4\n"
             "iptables-restore <<'E2'\n*filter\nCOMMIT\nE2\ncp /etc/x.v4 /etc/y.v4\niptables-restore /etc/y.v4")
+    assert dropped(shell(body)) == 0
+
+
+def test_process_substitution_of_a_written_file_is_kept():
+    body = "cat > /etc/x.nft <<'EOF'\nflush ruleset\nEOF\nnft -f <(cat /etc/x.nft)"
     assert dropped(shell(body)) == 0
 
 
