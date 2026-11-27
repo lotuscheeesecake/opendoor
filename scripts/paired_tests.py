@@ -199,7 +199,7 @@ def main():
     a = ap.parse_args()
     recs, probes = load(a.run)
     name = Path(a.run).stem
-    L = ["# Paired comparisons", "", f"Sources: {a.run}, results/structured/, results/repair/ and results/repair_v2/."]
+    L = ["# Paired comparisons", "", f"Sources: {a.run}, results/structured/, results/repair/ with re-runs in repair_v2/ to repair_v4/ (scripts/repair_io.py)."]
     L += prompt_sections(recs) + structured_sections(recs, probes) + repair_sections()
     Path(f"results/tables/{name}_paired.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     Path(f"results/tables/{name}_sensitivity.md").write_text("\n".join(sensitivity(recs, probes)) + "\n", encoding="utf-8")

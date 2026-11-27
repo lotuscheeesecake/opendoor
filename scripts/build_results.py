@@ -63,7 +63,7 @@ def outcome_figure(tag, fig_dir):
 
 def repair_summary(out_md):
     L = ["# Repair summary (held-out probes)", "",
-         "Source: results/repair/<arm>/<model>/<lang>/*.json, replaced by results/repair_v2/ where re-run (log V15)", "",
+         "Source: results/repair/<arm>/<model>/<lang>/*.json, replaced by repair_v2/, repair_v3/ and repair_v4/ where re-run (log V15, V17, V18)", "",
          "| arm | model | lang | episodes | started correct | ended correct | improved | worse | rounds (mean) |", "|---|---|---|---|---|---|---|---|---|"]
     order = {"correct": 0, "silent_over": 1, "broken": 2, "broken_and_over": 3}
     found = False
