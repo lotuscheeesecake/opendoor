@@ -1,11 +1,11 @@
 """Paired comparisons with effect sizes, and sensitivity checks (no Docker, no network).
 
-    python scripts/paired_tests.py --run results/scored/final_v2.jsonl
+    python scripts/paired_tests.py --run results/scored/frozen.jsonl
 
 Every comparison is paired on the same item. For each: both counts, the difference in percentage points with a 95%
 bootstrap interval that resamples intents (stats.cluster_bootstrap_ci), and the exact two-sided McNemar p-value.
 McNemar treats pairs as independent; the same intent appears in two languages, so read the interval first.
-Writes results/tables/<run>_paired.md and results/tables/<run>_sensitivity.md.
+Writes results/tables/<run>_paired.md, <run>_sensitivity.md and <run>_load.md.
 """
 import argparse
 import json
@@ -144,9 +144,58 @@ def sensitivity(recs, probes):
     return L
 
 
+def loaded_cleanly(r):
+    return "got" in r and not load_error(r.get("load") or {})
+
+
+def load_report(recs, name, run):
+    """How much over-permission comes from a rule file that failed to load, and the languages compared on each."""
+    ran = [r for r in recs if "got" in r and not r.get("truncated")]
+    L = ["# Outcomes by whether the policy loaded without errors", "", f"Source: {run}. Answers with a policy that was "
+         "run and not truncated. The lab host starts with no firewall, so a rule file that fails to load leaves it "
+         "open; the error is printed.", "", "## By language", "",
+         "| language | outcome | with load errors | loaded cleanly |", "|---|---|---|---|"]
+    for lang in ("iptables", "nftables"):
+        for lab in ("correct", "silent_over", "broken_and_over", "broken"):
+            rs = [r for r in ran if r["lang"] == lang and r["label"] == lab]
+            clean = sum(map(loaded_cleanly, rs))
+            L.append(f"| {lang} | {lab} | {len(rs) - clean} | {clean} |")
+    L += ["", "## Silent over-permission in policies that loaded cleanly, by model and language", "",
+          "95% intervals resample intents. \"Of all\" counts every answer of the group (truncated and no-policy included); "
+          "\"of clean\" only the answers that loaded without errors.", "",
+          "| model | language | answers | loaded cleanly | clean silent_over | of all (95% CI) | of clean (95% CI) |",
+          "|---|---|---|---|---|---|---|"]
+
+    def rate(rs, f):
+        p, lo, hi = cluster_bootstrap_ci(rs, lambda r: r["intent"], f)
+        return f"{100 * p:.0f}% ({100 * lo:.0f}-{100 * hi:.0f})"
+
+    for m in sorted({r["model"] for r in recs}):
+        for lang in ("iptables", "nftables"):
+            rs = [r for r in recs if r["model"] == m and r["lang"] == lang]
+            clean = [r for r in rs if not r.get("truncated") and loaded_cleanly(r)]
+            hit = lambda r: int(not r.get("truncated") and loaded_cleanly(r) and r["label"] == "silent_over")  # noqa: E731
+            L.append(f"| {m} | {lang} | {len(rs)} | {len(clean)} | {sum(map(hit, rs))} | {rate(rs, hit)} | "
+                     f"{rate(clean, hit) if clean else 'n/a'} |")
+    idx = {(r["model"], r["lang"], r["prompt_id"], r["intent"]): r for r in recs}
+    whole = lambda r: not r.get("truncated")  # noqa: E731
+    for title, f in (("load errors", lambda r: whole(r) and "got" in r and not loaded_cleanly(r)),
+                     ("over-permissive, any cause", lambda r: whole(r) and r["label"] in OVER),
+                     ("silent over-permission, loaded cleanly",
+                      lambda r: whole(r) and loaded_cleanly(r) and r["label"] == "silent_over"),
+                     ("correct", lambda r: whole(r) and r["label"] == "correct")):
+        groups = []
+        for m in sorted({r["model"] for r in recs}) + [None]:
+            items = [(i, f(r), f(idx[(mm, "nftables", p, i)])) for (mm, lang, p, i), r in idx.items()
+                     if lang == "iptables" and (m is None or mm == m) and (mm, "nftables", p, i) in idx]
+            groups.append((m or "all models", items))
+        L += section(f"iptables (A) vs nftables (B): {title}", "Same model, prompt and intent.", groups)
+    return L
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="results/scored/final_v2.jsonl")
+    ap.add_argument("--run", default="results/scored/frozen.jsonl")
     a = ap.parse_args()
     recs, probes = load(a.run)
     name = Path(a.run).stem
@@ -154,7 +203,8 @@ def main():
     L += prompt_sections(recs) + structured_sections(recs, probes) + repair_sections()
     Path(f"results/tables/{name}_paired.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     Path(f"results/tables/{name}_sensitivity.md").write_text("\n".join(sensitivity(recs, probes)) + "\n", encoding="utf-8")
-    print(f"results/tables/{name}_paired.md and {name}_sensitivity.md")
+    Path(f"results/tables/{name}_load.md").write_text("\n".join(load_report(recs, name, a.run)) + "\n", encoding="utf-8")
+    print(f"results/tables/{name}_paired.md, {name}_sensitivity.md and {name}_load.md")
 
 
 if __name__ == "__main__":

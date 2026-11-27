@@ -1,6 +1,6 @@
 """Free text (P0) against structured intent on the same core intents (no Docker, no network).
 
-    python scripts/compare_core.py --run results/scored/final.jsonl
+    python scripts/compare_core.py --run results/scored/frozen.jsonl
 
 Free text: P0 answers for the 90 core intents, both languages (180 answers per model), under the three definitions of
 "works" from tables.py. Structured: results/structured/<model>.jsonl, one JSON answer per intent compiled to both
@@ -18,7 +18,7 @@ OVER = ("silent_over", "broken_and_over")
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="results/scored/final.jsonl")
+    ap.add_argument("--run", default="results/scored/frozen.jsonl")
     a = ap.parse_args()
     core = set(json.load(open("configs/core_subset.json"))["ids"])
     recs, probes = load(a.run)

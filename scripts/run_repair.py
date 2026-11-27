@@ -49,6 +49,7 @@ def main():
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--only", nargs="*", help="run only these intent ids")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--shard", default="0/1", help="k/n: run every n-th episode starting at k, so n workers do not overlap")
     ap.add_argument("--config", default="configs/models.yaml")
     ap.add_argument("--out", default="results/repair")
     a = ap.parse_args()
@@ -61,6 +62,8 @@ def main():
         todo = [r for r in todo if r["intent"] in a.only]
     if a.limit:
         todo = todo[: a.limit]
+    k, n = map(int, a.shard.split("/"))
+    todo = todo[k::n]
     print(f"{len(todo)} episodes for {a.model} arm={a.arm}", flush=True)
     t0 = time.time()
     with Oracle() as oracle:

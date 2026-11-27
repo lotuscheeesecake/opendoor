@@ -1,6 +1,6 @@
 """One command rebuilds every table and figure from stored scores (no Docker, no network, no model calls).
 
-    python scripts/build_results.py --run results/scored/final_v2.jsonl --tag final_v2
+    python scripts/build_results.py --run results/scored/frozen.jsonl
 
 Steps: outcome tables (tables.py), failure labels and taxonomy tables (label_failures.py), clustered bootstrap and
 McNemar tables (stats.py), repair summary (results/repair/), structured-intent summary (results/structured/),
@@ -98,17 +98,17 @@ def structured_summary(out_md):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="results/scored/final_v2.jsonl")
-    ap.add_argument("--tag", default="final_v2")
+    ap.add_argument("--run", default="results/scored/frozen.jsonl")
     a = ap.parse_args()
+    tag = Path(a.run).stem          # every output file is named after the run file
     fig_dir = Path("results/figures")
     fig_dir.mkdir(parents=True, exist_ok=True)
     run("scripts/tables.py", "--run", a.run)
-    run("scripts/label_failures.py", "--run", a.run, "--tag", a.tag)
+    run("scripts/label_failures.py", "--run", a.run, "--tag", tag)
     run("scripts/stats.py", "--run", a.run)
     run("scripts/compare_core.py", "--run", a.run)
     run("scripts/paired_tests.py", "--run", a.run)
-    outcome_figure(a.tag, fig_dir)
+    outcome_figure(tag, fig_dir)
     repair_summary(Path("results/tables/repair_summary.md"))
     structured_summary(Path("results/tables/structured_summary.md"))
     print("done: results/tables, results/taxonomy, results/figures")

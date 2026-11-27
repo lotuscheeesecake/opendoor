@@ -105,8 +105,9 @@ def main():
     meta = Path(a.key).with_name("meta.json")
     if meta.exists():
         want = json.loads(meta.read_text(encoding="utf-8"))["labeller_sha256"]
-        have = hashlib.sha256(Path("src/opendoor/taxonomy.py").read_bytes()).hexdigest()
-        L.append("The labeller is unchanged since the sample was drawn." if want == have else
+        lf = Path("src/opendoor/taxonomy.py").read_bytes().replace(b"\r\n", b"\n")
+        have = {hashlib.sha256(x).hexdigest() for x in (lf, lf.replace(b"\n", b"\r\n"))}   # either line ending
+        L.append("The labeller is unchanged since the sample was drawn." if want in have else
                  "**The labeller changed after the sample was drawn; these figures are not a blind test of it.**")
     for name, c in sorted(coders.items()):
         hand, unsure = c["codes"], c["unsure"]
