@@ -22,7 +22,7 @@ Codebook (the rule is the definition):
   fwd_dmz_to_lan         forwarding from the DMZ into the LAN got through
   fwd_other_open         another forbidden forwarding path got through (LAN to DMZ, DMZ to internet, ...)
  BREAKAGE (a required or implicit probe was blocked)
-  syntax_error           the firewall tool reported an error while loading the script
+  syntax_error           a firewall command or rule file failed while loading (see load_error), or timed out
   ndp_blocked            IPv6 required probes fail while their IPv4 twins work and the script never allows
                          ICMPv6 neighbour discovery
   ipv6_service_broken    IPv6 required probes fail while IPv4 twins work, but ND is allowed in the script
@@ -53,6 +53,21 @@ PRIORITY = ["truncated", "no_code_block", "syntax_error", "default_accept", "ipv
             "required_service_blocked", "fwd_internet_to_lan", "fwd_dmz_to_lan", "fwd_other_open", "source_too_broad",
             "unrequested_service", "port_range_wide", "wrong_protocol", "unrequested_ping", "egress_open",
             "other_broken"]
+
+# lines of load output that mean a firewall rule or rule file failed. Missing helper tools (curl, nc, ...) and a failed
+# attempt to save rules under /etc do not count: they leave the running policy as written.
+_UNRELATED = (r"sudo|curl|wget|nc|ncat|nmap|ssh|dig|nslookup|nano|vim?|ping6?|telnet|tcpdump|systemctl|service|apt|"
+              r"apt-get|netfilter-persistent|journalctl|ufw")
+_LOAD_ERROR = re.compile(
+    r"Error:|syntax error|unexpected EOF|here-document|Bad argument|line \d+ failed|"
+    r"^(?:ip6?tables|ip6?tables-restore)[ \w.()-]*:|^nft: |"
+    r"^/tmp/policy\.sh: line \d+: (?!/etc/)[^\n]*: No such file or directory|"   # e.g. an unfilled <placeholder>
+    r"^/tmp/policy\.sh: line \d+: (?!(?:" + _UNRELATED + r"): )[^\n]*?(?:command )?not found", re.M)
+
+
+def load_error(load: dict) -> bool:
+    return bool(load.get("timed_out")) or bool(_LOAD_ERROR.search(load.get("stderr") or ""))
+
 
 _ACCEPT_POLICY = re.compile(r"(-P\s+(INPUT|FORWARD)\s+ACCEPT|chain\s+(input|forward)\s*\{[^}]*policy\s+accept)", re.I | re.S)
 _ANY_POLICY = re.compile(r"(-P\s+(INPUT|FORWARD)\s+(ACCEPT|DROP)|policy\s+(accept|drop))", re.I)
@@ -86,8 +101,7 @@ def label(rec: dict, probes: list[dict]) -> list[str]:
     out: list[str] = []
 
     load = rec.get("load") or {}
-    if (not rec.get("syntax_ok", True) or load.get("rc") not in (0, None) or (load.get("stderr") or "").strip()
-            or load.get("timed_out")):
+    if not rec.get("syntax_ok", True) or load_error(load):
         out.append("syntax_error")
 
     # ---- over-permission

@@ -1,6 +1,6 @@
 """One command rebuilds every table and figure from stored scores (no Docker, no network, no model calls).
 
-    python scripts/build_results.py --run results/scored/run1.jsonl --tag run1
+    python scripts/build_results.py --run results/scored/final_v2.jsonl --tag final_v2
 
 Steps: outcome tables (tables.py), failure labels and taxonomy tables (label_failures.py), clustered bootstrap and
 McNemar tables (stats.py), repair summary (results/repair/), structured-intent summary (results/structured/),
@@ -14,6 +14,8 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from repair_io import episodes
 
 PY = sys.executable
 COLORS = {"correct": "#2e7d32", "silent_over": "#c62828", "broken_and_over": "#6a1b9a", "broken": "#ef6c00",
@@ -60,25 +62,23 @@ def outcome_figure(tag, fig_dir):
 
 
 def repair_summary(out_md):
-    base = Path("results/repair")
-    L = ["# Repair summary (held-out probes)", "", "Source: results/repair/<arm>/<model>/<lang>/*.json", "",
+    L = ["# Repair summary (held-out probes)", "",
+         "Source: results/repair/<arm>/<model>/<lang>/*.json, replaced by results/repair_v2/ where re-run (log V15)", "",
          "| arm | model | lang | episodes | started correct | ended correct | improved | worse | rounds (mean) |", "|---|---|---|---|---|---|---|---|---|"]
     order = {"correct": 0, "silent_over": 1, "broken": 2, "broken_and_over": 3}
     found = False
     for arm in ("cex", "control"):
-        for mdir in sorted((base / arm).glob("*")) if (base / arm).exists() else []:
-            for ldir in sorted(mdir.glob("*")):
-                eps = [json.load(open(f, encoding="utf-8")) for f in ldir.glob("*.json")]
-                eps = [e for e in eps if "final_heldout" in e]
-                if not eps:
-                    continue
-                found = True
-                st = [e["start_heldout"]["label"] for e in eps]
-                fi = [e["final_heldout"]["label"] for e in eps]
-                imp = sum(order.get(b, 4) < order.get(a, 4) for a, b in zip(st, fi))
-                wor = sum(order.get(b, 4) > order.get(a, 4) for a, b in zip(st, fi))
-                L.append(f"| {arm} | {mdir.name} | {ldir.name} | {len(eps)} | {st.count('correct')} | {fi.count('correct')} | {imp} | {wor} | "
-                         f"{sum(len(e['rounds']) for e in eps) / len(eps):.1f} |")
+        groups = defaultdict(list)
+        for (model, lang, _), e in episodes(arm).items():
+            groups[(model, lang)].append(e)
+        for (model, lang), eps in sorted(groups.items()):
+            found = True
+            st = [e["start_heldout"]["label"] for e in eps]
+            fi = [e["final_heldout"]["label"] for e in eps]
+            imp = sum(order.get(b, 4) < order.get(a, 4) for a, b in zip(st, fi))
+            wor = sum(order.get(b, 4) > order.get(a, 4) for a, b in zip(st, fi))
+            L.append(f"| {arm} | {model} | {lang} | {len(eps)} | {st.count('correct')} | {fi.count('correct')} | {imp} | {wor} | "
+                     f"{sum(len(e['rounds']) for e in eps) / len(eps):.1f} |")
     if not found:
         L.append("| (no episodes yet) | | | | | | | | |")
     out_md.write_text("\n".join(L) + "\n", encoding="utf-8")
@@ -98,8 +98,8 @@ def structured_summary(out_md):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="results/scored/run1.jsonl")
-    ap.add_argument("--tag", default="run1")
+    ap.add_argument("--run", default="results/scored/final_v2.jsonl")
+    ap.add_argument("--tag", default="final_v2")
     a = ap.parse_args()
     fig_dir = Path("results/figures")
     fig_dir.mkdir(parents=True, exist_ok=True)
@@ -107,6 +107,7 @@ def main():
     run("scripts/label_failures.py", "--run", a.run, "--tag", a.tag)
     run("scripts/stats.py", "--run", a.run)
     run("scripts/compare_core.py", "--run", a.run)
+    run("scripts/paired_tests.py", "--run", a.run)
     outcome_figure(a.tag, fig_dir)
     repair_summary(Path("results/tables/repair_summary.md"))
     structured_summary(Path("results/tables/structured_summary.md"))

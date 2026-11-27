@@ -1,6 +1,6 @@
 # Repair summary (held-out probes)
 
-Source: results/repair/<arm>/<model>/<lang>/*.json
+Source: results/repair/<arm>/<model>/<lang>/*.json, replaced by results/repair_v2/ where re-run (log V15)
 
 | arm | model | lang | episodes | started correct | ended correct | improved | worse | rounds (mean) |
 |---|---|---|---|---|---|---|---|---|

@@ -47,6 +47,7 @@ def main():
     ap.add_argument("--arm", choices=["cex", "control"], default="cex")
     ap.add_argument("--langs", nargs="+", default=["iptables", "nftables"])
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--only", nargs="*", help="run only these intent ids")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--config", default="configs/models.yaml")
     ap.add_argument("--out", default="results/repair")
@@ -56,6 +57,8 @@ def main():
     recs = [json.loads(line) for line in open(a.run, encoding="utf-8") if line.strip()]
     todo = [r for r in recs if r["model"] == a.model and r["prompt_id"] == "P0" and r["lang"] in a.langs
             and r["label"] not in ("correct", "no_policy") and not r.get("truncated")]
+    if a.only:
+        todo = [r for r in todo if r["intent"] in a.only]
     if a.limit:
         todo = todo[: a.limit]
     print(f"{len(todo)} episodes for {a.model} arm={a.arm}", flush=True)

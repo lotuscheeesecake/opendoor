@@ -112,7 +112,8 @@ def repair_episode(it, lang: str, first_text: str, ask_model: Callable[[str], di
         rec = {"round": r, "n_counterexamples": len(cex or []), "tokens_in": reply.get("usage", {}).get("in"),
                "tokens_out": reply.get("usage", {}).get("out"),
                "latency_s": reply.get("latency_s", round(time.time() - t0, 2)),
-               "finish_reason": reply.get("finish_reason")}
+               "finish_reason": reply.get("finish_reason"),
+               "reply": reply.get("text")}          # kept so an episode can be re-scored later
         nx = extract(reply.get("text") or "", lang)
         if reply.get("finish_reason") == "length" or nx["status"] != "ok":
             rec["label"] = "truncated" if reply.get("finish_reason") == "length" else "no_policy"

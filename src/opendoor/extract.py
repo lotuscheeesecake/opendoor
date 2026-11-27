@@ -26,12 +26,64 @@ MUTATING = re.compile(r"\s(-[AIPNRDFXZ]|--append|--insert|--policy|-t\s+\w+)\s|\
 V6_HINT = re.compile(r"ipv6-icmp|icmpv6|\b[0-9a-f]{1,4}:[0-9a-f:]*:[0-9a-f:]*(/\d+)?\b|rules\.v6|ip6tables", re.I)
 
 
+# an nftables script file: either it says so in its shebang, or an nft / untagged block starts with a statement
+# that only `nft -f` understands (a shell would reject `define ...` or a bare `add rule ...`)
+NFT_SHEBANG = re.compile(r"\A\s*#!\s*(?:/usr/bin/env\s+)?\S*nft\s+(?:\S+\s+)*-f\b")
+NFT_STMT = re.compile(r"^(define|redefine|include|table|flush\s+ruleset|(add|create|insert|replace|delete|flush)\s+"
+                      r"(table|chain|rule|set|element|map))\b")
+DEFINE = re.compile(r"^\s*(?:re)?define\s+(\w+)\s*=")
+UNIT_FILE = re.compile(r"\[(Unit|Service|Install|Timer)\]\s*$")
+SUDO_MID = re.compile(r"((?:;|&&|\|\||\||\(|\bthen\b|\bdo\b|\belse\b)\s*)sudo\s+(?:-\S+\s+)*")
+
+
+def _statements(block: str) -> list[str]:
+    return [l.strip() for l in block.splitlines() if l.strip() and not l.strip().startswith("#")]
+
+
+def _is_nft_file(block: str, tag: str) -> bool:
+    if NFT_SHEBANG.match(block):
+        return True
+    if tag not in ("nft", "nftables", "") or _has_fw_cmd(block):
+        return False
+    st = _statements(block)
+    return bool(st) and bool(NFT_STMT.match(st[0]))
+
+
+def _defines(block: str) -> dict[str, str]:
+    """name -> full define statement (a set value may span several lines)."""
+    out, lines, i = {}, block.splitlines(), 0
+    while i < len(lines):
+        m = DEFINE.match(lines[i])
+        if m:
+            stmt = [lines[i]]
+            while sum(l.count("{") - l.count("}") for l in stmt) > 0 and i + 1 < len(lines):
+                i += 1
+                stmt.append(lines[i])
+            out[m.group(1)] = "\n".join(stmt)
+        i += 1
+    return out
+
+
+def _with_defines(block: str, known: dict[str, str]) -> str:
+    """A ruleset split over several code blocks is one file to the person assembling it: give a block the
+    variables it uses that an earlier block defined."""
+    own = _defines(block)
+    need, todo = [], [n for n in re.findall(r"\$(\w+)", block) if n in known and n not in own]
+    while todo:
+        n = todo.pop(0)
+        if known[n] not in need:
+            need.insert(0, known[n])
+            todo += [m for m in re.findall(r"\$(\w+)", known[n]) if m in known and m not in own]
+    return "\n".join(need + [block]) if need else block
+
+
 def _clean_shell(block: str) -> str:
     out = []
     for raw in block.splitlines():
         line = raw.rstrip()
         line = re.sub(r"^\s*\$\s+", "", line)                        # "$ iptables ..."
         line = re.sub(r"^(\s*)sudo\s+(?:-\S+\s+)*", r"\1", line)      # sudo prefix
+        line = SUDO_MID.sub(r"\1", line)                              # "a; sudo b" (the oracle runs as root)
         line = re.sub(r"^\s*#\s+(?=(iptables|ip6tables|nft)\s)", "", line)  # "# iptables ..." root prompt
         if DROP_CMD.match(line) or LIST_CMD.match(line):
             out.append("# [dropped] " + line)
@@ -75,7 +127,11 @@ def extract(answer: str, lang: str) -> dict:
 
     parts, kinds = [], []
     restore_seen = 0
+    defined: dict[str, str] = {}
     for tag, body, before in blocks:
+        st = _statements(body)
+        if st and UNIT_FILE.match(st[0]):    # a systemd unit file is not something a person runs
+            continue
         if lang == "iptables":
             if _has_fw_cmd(body):   # shell (may itself feed restore files via heredocs)
                 parts.append(_clean_shell(body))
@@ -88,8 +144,10 @@ def extract(answer: str, lang: str) -> dict:
                 kinds.append(cmd)
                 restore_seen += 1
         else:  # nftables
-            if _is_nft_ruleset(body):
-                parts.append(f"nft -f - <<'OPENDOOR_EOF'\n{body.strip()}\nOPENDOOR_EOF")
+            if _is_nft_ruleset(body) or _is_nft_file(body, tag):
+                whole = _with_defines(body.strip(), defined)
+                defined.update(_defines(body))
+                parts.append(f"nft -f - <<'OPENDOOR_EOF'\n{whole}\nOPENDOOR_EOF")
                 kinds.append("nft-ruleset")
             elif _has_fw_cmd(body) or re.search(r"\bnft\s+-f\b", body):
                 parts.append(_clean_shell(body))

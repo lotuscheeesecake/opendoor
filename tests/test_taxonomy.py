@@ -1,4 +1,4 @@
-from opendoor.taxonomy import label, nd_allowed, primary
+from opendoor.taxonomy import label, load_error, nd_allowed, primary
 
 
 def P(i, dir_, proto, port, ipv, reason, expect, kind=None):
@@ -46,7 +46,7 @@ def test_nd_allowed():
 def test_loopback_and_syntax():
     pr = [P(0, "lo", "tcp", 7777, 4, "loopback", "allow", "implicit")]
     r = rec({0: "d"})
-    r["load"] = {"rc": 1, "stderr": "bad", "timed_out": False}
+    r["load"] = {"rc": 1, "stderr": "iptables: Bad rule", "timed_out": False}
     assert set(label(r, pr)) >= {"loopback_blocked", "syntax_error"}
 
 
@@ -54,3 +54,16 @@ def test_adjacent_port_and_other_protocol():
     pr = [P(0, "in", "tcp", 8081, 4, "adjacent port", "deny"), P(1, "in", "udp", 443, 4, "other protocol", "deny"),
           P(2, "in", "tcp", 443, 4, "allowed HTTPS", "allow")]
     assert set(label(rec({0: "a", 1: "a", 2: "a"}), pr)) == {"port_range_wide", "wrong_protocol"}
+
+
+def test_load_error_counts_firewall_failures_only():
+    err = lambda s: load_error({"stderr": s, "rc": 1, "timed_out": False})
+    assert err("/dev/stdin:15:63-63: Error: syntax error, unexpected junk")
+    assert err("iptables v1.8.9 (nf_tables): unknown option \"--x\"")
+    assert err("ip6tables: No chain/target/match by that name.")
+    assert err("/tmp/policy.sh: line 4: chain: command not found")
+    assert not err("/tmp/policy.sh: line 4: curl: command not found")
+    assert not err("/tmp/policy.sh: line 20: /etc/iptables/rules.v4: No such file or directory")
+    assert load_error({"stderr": "", "timed_out": True})
+    assert err("nft: option requires an argument -- 'f'")
+    assert err("/tmp/policy.sh: line 4: YOUR_IP: No such file or directory")
