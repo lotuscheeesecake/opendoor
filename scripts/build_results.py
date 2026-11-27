@@ -106,6 +106,7 @@ def main():
     run("scripts/tables.py", "--run", a.run)
     run("scripts/label_failures.py", "--run", a.run, "--tag", a.tag)
     run("scripts/stats.py", "--run", a.run)
+    run("scripts/compare_core.py", "--run", a.run)
     outcome_figure(a.tag, fig_dir)
     repair_summary(Path("results/tables/repair_summary.md"))
     structured_summary(Path("results/tables/structured_summary.md"))
