@@ -19,7 +19,7 @@ probe fields used here:
 
 For every job the topology is rebuilt from scratch and the script gets its own copy-on-write view of
 the file system, so nothing (rules, sysctls, conntrack, addresses, files) leaks from one policy to
-the next. The policy script runs with bash inside netns srv.
+the next. The policy script runs with bash inside netns srv, with an empty standard input.
 A probe is "allow" only if its payload comes back: TCP connect + echo, UDP datagram + echo,
 ICMP echo reply.
 """
@@ -245,6 +245,7 @@ def run_job(job: dict) -> dict:
     try:
         r = subprocess.run(["ip", "netns", "exec", "srv", "unshare", "--mount", "bash", "-c", ISOLATED],
                            capture_output=True, text=True, timeout=30, cwd="/",
+                           stdin=subprocess.DEVNULL,   # our stdin carries the next jobs; a script must not read it
                            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/tmp"})
         if r.returncode == 97 and "OPENDOOR_ISOLATION_FAILED" in r.stderr:
             raise RuntimeError(f"could not isolate the file system: {r.stderr[-300:]}")

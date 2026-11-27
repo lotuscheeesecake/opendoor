@@ -68,3 +68,17 @@ def test_files_written_by_one_job_do_not_reach_the_next():
     assert a["load"]["rc"] == 0, a
     assert b["load"]["stdout"].split("\n")[:3] == ["#!/usr/sbin/nft -f", "tail-present", "y"], b
     assert "leak" not in changed and "nftables.conf" not in changed, changed
+
+
+@pytest.mark.skipif(not _docker_ready(), reason="needs Docker and the oracle image")
+def test_a_script_that_reads_stdin_gets_nothing_and_later_jobs_survive():
+    it = Intent.load("bench/intents/t1-001.yaml")
+    # large later jobs: they are still in the pipe, not yet in the harness's read buffer, while the first script runs
+    later = "echo ran\n# " + "x" * 300_000 + "\n"
+    jobs = [make_job("a", it, "sleep 1; wc -c\n", [])] + [make_job(f"b{i}", it, later, []) for i in range(3)]
+    with Oracle() as oracle:
+        res = list(oracle.run(jobs))
+    assert [r["job_id"] for r in res] == ["a", "b0", "b1", "b2"], res
+    assert res[0]["load"]["stdout"].strip() == "0", res[0]
+    assert all(r["load"]["stdout"].strip() == "ran" for r in res[1:]), res
+
