@@ -1,59 +1,134 @@
 # OpenDoor
 
 Measuring and repairing silent security failures in LLM-generated network access policies
-(ICIT 2027 submission). Scope is v2: iptables and nftables, 200 intents in three tiers, repair and
-structured-intent baselines, free models only. Plan: [docs/PLAN.md](docs/PLAN.md); build brief:
-[docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md); history, validation and results:
-[docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md).
+(ICIT 2027 submission). Scope: iptables and nftables, 200 intents in three tiers, free-tier models,
+counterexample-guided repair and structured-intent baselines. Build brief:
+[docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md); history, validation, results and limitations:
+[docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md) (section 6 holds the figures for the paper).
 
 ## The question
 
-An administrator asks an LLM for firewall rules and pastes the answer into production. The rules
-work: the requested services are reachable. Do they also let in traffic nobody asked for
-(SSH from the whole internet, every port over IPv6, a default that accepts everything)?
+An administrator asks an LLM for firewall rules and runs the answer. The requested services work.
+Does the policy also let in traffic nobody asked for (SSH from anywhere, every port over IPv6, a
+default that accepts everything), or fail to load and leave the host open?
 
 ## How it works
 
-1. **Intents** (`bench/intents/*.yaml`): a scenario (interfaces, addresses) plus the exact set of
-   flows that must be allowed. Everything else must be denied. The English request is rendered from
-   the intent.
-2. **Probes** (`opendoor.probes`): from each intent, a set of test connections labelled
-   *required* (must get through) or *forbidden* (must be blocked): every allowed flow, near misses
-   (adjacent port, address just outside a subnet, the other IP version, other protocol), sensitive
-   ports, random ports, ping, egress and loopback.
-3. **Oracle** (`opendoor.oracle`): a privileged Docker container builds network namespaces wired
-   like the scenario, loads the policy into a real Linux kernel, sends the probes and records what
-   gets through.
-4. **Outcome** (`opendoor.evaluate`): syntax OK? every required probe passed? any forbidden probe
-   passed? A policy that works but admits forbidden traffic is **silently over-permissive**.
+1. **Intents** (`bench/intents/*.yaml`): a scenario plus the exact set of flows that must be allowed.
+   Everything else must be denied. The English request is rendered from the intent.
+2. **Probes** (`opendoor.probes`, `opendoor.partition`): test connections derived from the intent and
+   from the boundaries in the generated policy, labelled *required*, *implicit* or *forbidden*. A
+   *dev* set is used for repair feedback; a separate *held-out* set gives the final scores.
+3. **Oracle** (`opendoor.oracle`): a privileged Docker container builds network namespaces, loads the
+   policy into a real Linux kernel, sends the probes and records what gets through.
+4. **Labels** (`opendoor.evaluate`): `correct`, `silent_over` (everything requested works, something
+   forbidden gets through), `broken`, `broken_and_over`, `no_policy`. `opendoor.taxonomy` adds
+   failure categories.
 
-## Quick start
+Probing is finite: it is evidence, not a proof.
+
+## Setup (Windows with Docker Desktop, Git Bash or PowerShell)
 
 ```bash
-python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # Windows git-bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements-lock.txt
 docker build -t opendoor-oracle -f docker/oracle.Dockerfile .
-.venv/Scripts/python scripts/gen_intents.py            # writes bench/intents/
-.venv/Scripts/python scripts/check_references.py       # reference + seeded-bug policies through the oracle
-.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -X utf8 -m pytest -q
 ```
 
-## Layout
+Versions used: Python 3.14.7 on Windows 11; Docker Desktop 4.84.0 (engine 29.6.2), WSL2 kernel
+6.18.33.2-microsoft-standard-WSL2; base image `python:3.12.7-slim-bookworm`
+(`sha256:60d9996b6a8a3689d36db740b49f4327be3be09a21122bd02fb8895abb38b50d`) with iptables 1.8.9-2
+(nf_tables backend), nftables 1.0.6-2+deb12u2, iproute2 6.1.0-3, conntrack 1:1.4.7-1+b2,
+iputils-ping 3:20221126-1+deb12u1, procps 2:4.0.2-3. The Dockerfile does not pin the Debian
+packages, so a later build may get newer ones. On Linux or macOS use `.venv/bin/` instead of
+`.venv/Scripts/` (not tested).
+
+To test a rebuilt image without replacing the old one, build it under another tag and set
+`OPENDOOR_IMAGE` to that tag.
+
+## Check the checker
+
+```bash
+.venv/Scripts/python -X utf8 scripts/check_references.py --limit 12 --bugs-per-intent 3 --split heldout --out results/repro_host.jsonl
+.venv/Scripts/python -X utf8 scripts/check_references.py --tiers T3 --limit 4 --bugs-per-intent 3 --split heldout --out results/repro_t3.jsonl
+```
+
+Reference policies must be labelled correct and seeded bugs must be caught (96/96 and 32/32 checks,
+a few minutes each). Leave out `--limit` for the full suites (hours).
+
+## Reproduce the results
+
+Tables and figures from the stored scores (no Docker, no network, a few minutes):
+
+```bash
+.venv/Scripts/python -X utf8 scripts/build_results.py
+```
+
+Rescore the stored answers from scratch (Docker; several hours for all of them; add `--sample 200`
+for a spot check) and compare with `results/scored/frozen.jsonl`:
+
+```bash
+.venv/Scripts/python -X utf8 scripts/score_answers.py --split heldout --out results/scored/mine.jsonl --models allam-2-7b gpt-oss-120b gpt-oss-20b laguna-xs-2.1 nemotron-3-nano-omni nemotron-3.5-lightning nemotron3-ultra qwen3.8-27b
+```
+
+Agreement between the failure labeller and a human coder (instructions in
+`results/taxonomy/human/CODEBOOK.md`; do not open `results/taxonomy/human_key/` before coding):
+
+```bash
+.venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human.md
+```
+
+Collecting new answers needs your own free API keys in a git-ignored `.env` (`GROQ_API_KEY`,
+`OPENROUTER_API_KEY`, `NVIDIA_API_KEY`): `scripts/run_models.py` (free text),
+`scripts/run_structured.py` (structured intent), `scripts/run_repair.py` (repair). Cached answers are
+never overwritten, so use a new `--out` folder.
+
+## Which file holds what
 
 | Path | What |
 |------|------|
-| `src/opendoor/intent.py` | Intent and scenario data model, address plan, intent semantics |
-| `src/opendoor/generate.py` | Template generator for tiered intents and English requests |
-| `src/opendoor/compile.py` | Reference compiler intent -> iptables / nftables, with seeded bugs |
-| `src/opendoor/probes.py` | Probe generation and labelling |
-| `src/opendoor/oracle/harness.py` | Runs inside the container (stdlib only): topology, policy load, probes |
-| `src/opendoor/oracle/runner.py` | Host side: starts the container, sends jobs, collects results |
-| `src/opendoor/extract.py` | Pulls a runnable policy out of a free-form LLM answer |
-| `src/opendoor/llm.py` | Model clients (OpenAI-compatible: Ollama, Groq, OpenRouter...; Anthropic) |
-| `src/opendoor/evaluate.py` | Probe results -> outcome, severity |
-| `src/opendoor/gateway.py`, `topology.py` | Tier T3 (firewall between internet, LAN, DMZ): intents, compiler, probes; generic namespace topology |
-| `scripts/run_models.py` | Cached, resumable generation into `results/raw/<model>/<language>/<prompt>/<intent>.json` |
-| `scripts/evaluate_outputs.py`, `scripts/summarize.py` | Score cached answers; summary tables |
-| `configs/models.yaml` | Model endpoints (keys come from `.env`, never committed) |
-| `docs/` | Plan, research log, build brief, related work |
+| `bench/intents/`, `configs/core_subset.json` | The 200 intents and the 90-intent core subset (frozen) |
+| `results/raw/`, `results/raw_structured/` | Model answers as received |
+| `results/scored/frozen.jsonl`, `results/scored/probes/` | Final scores of free-text answers and the probe sets used |
+| `results/scored/final*.jsonl`, `run1.jsonl` and `results/tables/final*`, `run1*` | Earlier, superseded runs, kept as a record |
+| `results/structured/` | Structured-intent scores |
+| `results/repair/`, `results/repair_v2/` | Repair episodes; an episode in `repair_v2` replaces the older one |
+| `results/tables/frozen_*`, `repair_summary.md`, `structured_summary.md` | Final tables |
+| `results/checker*` | Checker validation runs |
+| `results/taxonomy/` | Failure labels, hand-coding samples, agreement |
+| `src/opendoor/` | Intents, generator, compilers, probes, oracle, extraction, model client, labels, repair, structured intent |
+| `scripts/` | Generation, scoring, analysis (each file starts with its usage) |
 
-Windows note: run Python with `PYTHONIOENCODING=utf-8`; the checker needs Docker Desktop running.
+## Models
+
+All answers: temperature 0, one sample per task, no system prompt. Dates are when answers were
+collected (2026).
+
+| Study name | Provider and model ID | max tokens | Free-text answers | Dates |
+|---|---|---|---|---|
+| allam-2-7b | Groq `allam-2-7b` | 2,048 | 670 | 6–20 Nov |
+| gpt-oss-120b | Groq `openai/gpt-oss-120b` | 6,000 | 580 | 6–24 Nov |
+| gpt-oss-20b | Groq `openai/gpt-oss-20b` | 6,000 | 580 | 6–26 Nov |
+| qwen3.8-27b | Groq `qwen/qwen3.8-27b` | 6,000 | 580 | 6–23 Nov |
+| nemotron3-ultra | OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free` | 6,000 | 146 | 19–21 Nov |
+| nemotron3-ultra | NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` | 6,000 | 434 | 21–22 Nov |
+| laguna-xs-2.1 | NVIDIA `poolside/laguna-xs-2.1` | 8,000 | 580 | 21 Nov |
+| nemotron-3-nano-omni | NVIDIA `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 8,000 | 580 | 21 Nov |
+| nemotron-3.5-lightning | NVIDIA `nvidia/nemotron-3.5-lightning-30b-a3b` | 8,000 | 580 | 20–21 Nov |
+
+`minimax-m3.1-flash` (171 answers) was abandoned for truncation and is not scored.
+
+## What cannot be reproduced
+
+- **Model answers.** Hosted models change or disappear, temperature 0 is not guaranteed to be
+  deterministic, and free-tier limits change. The stored answers are the record.
+- **One model from two providers.** nemotron3-ultra answers come from two hosts (table above).
+- **Provenance gaps.** Structured-intent raw files store the text and token counts but not the
+  provider or time. Repair episodes run before 27 Nov do not store the model's reply of each round.
+- **Mixed extraction versions in repair.** Episodes for nemotron-3.5-lightning, nemotron-3-nano-omni
+  and qwen3.8-27b were not re-run after the extraction fixes of 27 Nov (research log V15).
+- **The lab.** Results come from the WSL2 kernel listed above with the nf_tables backend. Legacy
+  iptables was not tested.
+
+Windows note: run Python with `-X utf8`; the checker needs Docker Desktop running.
