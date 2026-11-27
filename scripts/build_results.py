@@ -1,6 +1,6 @@
 """One command rebuilds every table and figure from stored scores (no Docker, no network, no model calls).
 
-    python scripts/build_results.py --run results/scored/frozen.jsonl
+    python scripts/build_results.py --run results/scored/isolated.jsonl
 
 Steps: outcome tables (tables.py), failure labels and taxonomy tables (label_failures.py), clustered bootstrap and
 McNemar tables (stats.py), repair summary (results/repair/), structured-intent summary (results/structured/),
@@ -98,7 +98,7 @@ def structured_summary(out_md):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="results/scored/frozen.jsonl")
+    ap.add_argument("--run", default="results/scored/isolated.jsonl")
     a = ap.parse_args()
     tag = Path(a.run).stem          # every output file is named after the run file
     fig_dir = Path("results/figures")

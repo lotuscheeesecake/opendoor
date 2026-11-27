@@ -1,6 +1,6 @@
 """Paired comparisons with effect sizes, and sensitivity checks (no Docker, no network).
 
-    python scripts/paired_tests.py --run results/scored/frozen.jsonl
+    python scripts/paired_tests.py --run results/scored/isolated.jsonl
 
 Every comparison is paired on the same item. For each: both counts, the difference in percentage points with a 95%
 bootstrap interval that resamples intents (stats.cluster_bootstrap_ci), and the exact two-sided McNemar p-value.
@@ -195,7 +195,7 @@ def load_report(recs, name, run):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", default="results/scored/frozen.jsonl")
+    ap.add_argument("--run", default="results/scored/isolated.jsonl")
     a = ap.parse_args()
     recs, probes = load(a.run)
     name = Path(a.run).stem
