@@ -20,7 +20,8 @@ default that accepts everything), or fail to load and leave the host open?
    from the boundaries in the generated policy, labelled *required*, *implicit* or *forbidden*. A
    *dev* set is used for repair feedback; a separate *held-out* set gives the final scores.
 3. **Oracle** (`opendoor.oracle`): a privileged Docker container builds network namespaces, loads the
-   policy into a real Linux kernel, sends the probes and records what gets through.
+   policy into a real Linux kernel, sends the probes and records what gets through. Every policy gets
+   fresh network namespaces, its own throw-away copy of the file system and an empty standard input.
 4. **Labels** (`opendoor.evaluate`): `correct`, `silent_over` (everything requested works, something
    forbidden gets through), `broken`, `broken_and_over`, `no_policy`. `opendoor.taxonomy` adds
    failure categories.
@@ -66,10 +67,21 @@ Tables and figures from the stored scores (no Docker, no network, a few minutes)
 ```
 
 Rescore the stored answers from scratch (Docker; several hours for all of them; add `--sample 200`
-for a spot check) and compare with `results/scored/frozen.jsonl`:
+for a spot check) and compare with `results/scored/isolated.jsonl`:
 
 ```bash
 .venv/Scripts/python -X utf8 scripts/score_answers.py --split heldout --out results/scored/mine.jsonl --models allam-2-7b gpt-oss-120b gpt-oss-20b laguna-xs-2.1 nemotron-3-nano-omni nemotron-3.5-lightning nemotron3-ultra qwen3.8-27b
+```
+
+The final scores have the same 4,730 labels as the earlier `frozen.jsonl`; between runs, probe counts varied
+for a few policies that use rate limits or only partly allow IPv6 neighbour discovery (research log V18).
+
+Check that every stored repair episode still holds under the current extractor and harness (Docker; about
+two hours in four parallel shards, `--shard 0/4` to `3/4`), then write the report:
+
+```bash
+.venv/Scripts/python -X utf8 scripts/verify_repair.py --work results/repro_repair
+.venv/Scripts/python -X utf8 scripts/verify_repair.py --work results/repro_repair --report results/repro_repair.json
 ```
 
 Agreement between the failure labeller and a human coder (instructions in
@@ -90,11 +102,13 @@ never overwritten, so use a new `--out` folder.
 |------|------|
 | `bench/intents/`, `configs/core_subset.json` | The 200 intents and the 90-intent core subset (frozen) |
 | `results/raw/`, `results/raw_structured/` | Model answers as received |
-| `results/scored/frozen.jsonl`, `results/scored/probes/` | Final scores of free-text answers and the probe sets used |
-| `results/scored/final*.jsonl`, `run1.jsonl` and `results/tables/final*`, `run1*` | Earlier, superseded runs, kept as a record |
+| `results/scored/isolated.jsonl`, `results/scored/probes/` | Final scores of free-text answers and the probe sets used |
+| `results/scored/frozen.jsonl` | What the human coding sheet was made from (same labels; some load errors differ) |
+| `results/scored/final*.jsonl`, `run1.jsonl` and `results/tables/final*`, `run1*`, `frozen*` | Earlier, superseded runs, kept as a record |
 | `results/structured/` | Structured-intent scores |
-| `results/repair/`, `results/repair_v2/` | Repair episodes; an episode in `repair_v2` replaces the older one |
-| `results/tables/frozen_*`, `repair_summary.md`, `structured_summary.md` | Final tables |
+| `results/repair/`, `repair_v2/`, `repair_v3/`, `repair_v4/` | Repair episodes; an episode in a later folder replaces the older one (`scripts/repair_io.py`) |
+| `results/repair_check.json`, `repair_check_final.json` | Re-scoring of every repair step before and after the `repair_v4` re-runs |
+| `results/tables/isolated_*`, `repair_summary.md`, `structured_summary.md` | Final tables |
 | `results/checker*` | Checker validation runs |
 | `results/taxonomy/` | Failure labels, hand-coding samples, agreement |
 | `src/opendoor/` | Intents, generator, compilers, probes, oracle, extraction, model client, labels, repair, structured intent |
@@ -125,9 +139,11 @@ collected (2026).
   deterministic, and free-tier limits change. The stored answers are the record.
 - **One model from two providers.** nemotron3-ultra answers come from two hosts (table above).
 - **Provenance gaps.** Structured-intent raw files store the text and token counts but not the
-  provider or time. Repair episodes run before 27 Nov do not store the model's reply of each round.
-- **Mixed extraction versions in repair.** Episodes for nemotron-3.5-lightning, nemotron-3-nano-omni
-  and qwen3.8-27b were not re-run after the extraction fixes of 27 Nov (research log V15).
+  provider or time. Repair episodes run before the extraction fix of 27 Nov (commit 531b25a) do not
+  store the model's reply of each round.
+- **Old repair rounds.** For episodes that did not store replies, the start and the final policy were
+  re-scored and hold, but the middle rounds cannot be re-scored (research log V18).
+- **Exact probe counts.** A few policies give slightly different counts from run to run (see above).
 - **The lab.** Results come from the WSL2 kernel listed above with the nf_tables backend. Legacy
   iptables was not tested.
 
