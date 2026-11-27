@@ -13,6 +13,21 @@
 | nemotron3-ultra | 341/580 (59%) | 341/480 (71%) |
 | qwen3.8-27b | 294/580 (51%) | 294/580 (51%) |
 
+## Over-permission by whether the policy loaded without errors
+
+A rule file that fails to load leaves the lab host unfiltered, so it counts as over-permissive. The error is printed, so such a case is not silent to a person who reads the output.
+
+| model | answers | over, loaded cleanly | over, with load errors | share of over-permissive answers with load errors |
+|---|---|---|---|---|
+| allam-2-7b | 670 | 156 (23%) | 195 (29%) | 56% |
+| gpt-oss-120b | 580 | 45 (8%) | 147 (25%) | 77% |
+| gpt-oss-20b | 580 | 29 (5%) | 87 (15%) | 75% |
+| laguna-xs-2.1 | 580 | 185 (32%) | 182 (31%) | 50% |
+| nemotron-3-nano-omni | 580 | 43 (7%) | 118 (20%) | 73% |
+| nemotron-3.5-lightning | 580 | 24 (4%) | 87 (15%) | 78% |
+| nemotron3-ultra | 580 | 140 (24%) | 201 (35%) | 59% |
+| qwen3.8-27b | 580 | 122 (21%) | 172 (30%) | 59% |
+
 ## Severity weighting
 
 Mean exposure per loaded, non-truncated answer, and the model's rank (1 = most exposed) under three weightings.
