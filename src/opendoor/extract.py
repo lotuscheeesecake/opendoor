@@ -20,6 +20,9 @@ FW_CMD = re.compile(r"^\s*(?:sudo\s+(?:-\S+\s+)*)?(?:/s?bin/|/usr/s?bin/)?"
                     r"(iptables|ip6tables|iptables-restore|ip6tables-restore|iptables-nft|ip6tables-nft|nft)\b")
 DROP_CMD = re.compile(r"^\s*(?:sudo\s+)?(apt|apt-get|yum|dnf|pacman|systemctl|service|netfilter-persistent|"
                       r"iptables-save|ip6tables-save|modprobe|ufw|firewall-cmd|reboot|watch|less|more)\b")
+CHECK_CMD = re.compile(r"^\s*(?:sudo\s+)?(?:nft\s+(?:-\S+\s+)*?(?:-[a-bd-z]*c[a-z]*|--check)(?=\s|$)|"
+                       r"ip6?tables-restore\s+(?:\S+\s+)*?(?:--test|-t)(?=\s|$)|nft\s+monitor\b|"
+                       r"(?:ping6?|tcpdump|tail|journalctl|curl|wget|nc|ncat|nmap|telnet|ssh|dig|nslookup|nano|vim?)(?=\s|$))")
 LIST_CMD = re.compile(r"^\s*(?:sudo\s+)?(iptables|ip6tables)\s+(-[LSnvx]+\b|--list)|^\s*(?:sudo\s+)?nft\s+list\b")
 INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 MUTATING = re.compile(r"\s(-[AIPNRDFXZ]|--append|--insert|--policy|-t\s+\w+)\s|\bnft\s+(add|insert|create|flush|delete|-f)\b")
@@ -85,7 +88,7 @@ def _clean_shell(block: str) -> str:
         line = re.sub(r"^(\s*)sudo\s+(?:-\S+\s+)*", r"\1", line)      # sudo prefix
         line = SUDO_MID.sub(r"\1", line)                              # "a; sudo b" (the oracle runs as root)
         line = re.sub(r"^\s*#\s+(?=(iptables|ip6tables|nft)\s)", "", line)  # "# iptables ..." root prompt
-        if DROP_CMD.match(line) or LIST_CMD.match(line):
+        if DROP_CMD.match(line) or LIST_CMD.match(line) or CHECK_CMD.match(line):
             out.append("# [dropped] " + line)
             continue
         out.append(line)
@@ -98,7 +101,8 @@ def _is_restore(block: str) -> bool:
 
 def _is_nft_ruleset(block: str) -> bool:
     return bool(re.search(r"^\s*table\s+(inet|ip|ip6|bridge|arp|netdev)\b", block, re.M)) and "chain" in block \
-        and not FW_CMD.search(block) and not re.search(r"^\s*nft\s+-f\b", block, re.M)
+        and not FW_CMD.search(block) and not re.search(r"^\s*nft\s+-f\b", block, re.M) \
+        and not re.search(r"<<-?\s*[\w'\"]", block)      # a shell block that writes the file through a heredoc
 
 
 def _has_fw_cmd(block: str) -> bool:
@@ -115,7 +119,8 @@ def extract(answer: str, lang: str) -> dict:
     blocks, pos = [], 0
     for m in list(FENCE.finditer(answer)) + [None]:
         text = answer[pos:m.start()] if m else answer[pos:]
-        inline = [c.strip() for c in INLINE.findall(text) if FW_CMD.match(c) and MUTATING.search(c + " ")]
+        inline = [c.strip() for c in INLINE.findall(text) if FW_CMD.match(c) and MUTATING.search(c + " ")
+                  and not re.search(r"(\s-f|<)$", c.strip()) and not CHECK_CMD.match(c)]   # "load it with `nft -f`"
         if inline:
             blocks.append(("inline", "\n".join(inline), text[-160:]))
         if m:
@@ -159,7 +164,7 @@ def extract(answer: str, lang: str) -> dict:
     return {"script": "#!/bin/bash\n" + script + "\n", "status": "ok", "blocks": kinds}
 
 
-LOAD = re.compile(r"^\s*(nft\s+-f|iptables-restore\s*<|ip6tables-restore\s*<)\s*(/\S+)")
+LOAD = re.compile(r"^\s*(nft\s+-f|iptables-restore\s*<|ip6tables-restore\s*<)\s*([^\s;|&<>$-][^\s;|&<>]*)")
 
 
 def _drop_unwritten_loads(script: str) -> str:

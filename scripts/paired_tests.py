@@ -9,7 +9,11 @@ Writes results/tables/<run>_paired.md and results/tables/<run>_sensitivity.md.
 """
 import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from opendoor.taxonomy import load_error  # noqa: E402
 
 from repair_io import OVER, episodes
 from stats import cluster_bootstrap_ci, mcnemar_exact
@@ -106,6 +110,17 @@ def sensitivity(recs, probes):
         kept = [r for r in rs if not r.get("truncated")]
         o = sum(r["label"] in OVER for r in kept)
         L.append(f"| {m} | {o}/{len(rs)} ({100 * o / len(rs):.0f}%) | {o}/{len(kept)} ({100 * o / len(kept):.0f}%) |")
+    L += ["", "## Over-permission by whether the policy loaded without errors", "",
+          "A rule file that fails to load leaves the lab host unfiltered, so it counts as over-permissive. The error is "
+          "printed, so such a case is not silent to a person who reads the output.", "",
+          "| model | answers | over, loaded cleanly | over, with load errors | share of over-permissive answers with load errors |",
+          "|---|---|---|---|---|"]
+    for m in models:
+        rs = [r for r in recs if r["model"] == m]
+        ov = [r for r in rs if r["label"] in OVER and not r.get("truncated")]
+        bad = sum(load_error(r.get("load") or {}) for r in ov)
+        L.append(f"| {m} | {len(rs)} | {len(ov) - bad} ({100 * (len(ov) - bad) / len(rs):.0f}%) | "
+                 f"{bad} ({100 * bad / len(rs):.0f}%) | {100 * bad / max(1, len(ov)):.0f}% |")
     schemes = {"default weights": lambda ps: sum(p["severity"] for p in ps),
                "every passed probe = 1": len,
                "any probe with weight >= 2.5": lambda ps: float(any(p["severity"] >= 2.5 for p in ps))}

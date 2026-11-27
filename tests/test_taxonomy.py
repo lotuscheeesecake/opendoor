@@ -67,3 +67,13 @@ def test_load_error_counts_firewall_failures_only():
     assert load_error({"stderr": "", "timed_out": True})
     assert err("nft: option requires an argument -- 'f'")
     assert err("/tmp/policy.sh: line 4: YOUR_IP: No such file or directory")
+
+
+def test_nothing_in_force_is_one_category_not_many():
+    pr = [P(i, "in", "tcp", 100 + i, v, "adjacent port", "deny") for i, v in enumerate([4, 6] * 6)]
+    got = {i: "a" for i in range(12)}
+    r = rec(got)
+    r["load"] = {"rc": 1, "stderr": "/dev/stdin:1:1-1: Error: syntax error", "timed_out": False}
+    assert label(r, pr) == ["syntax_error", "fail_open"]
+    assert label(rec(got), pr) == ["default_accept"]
+

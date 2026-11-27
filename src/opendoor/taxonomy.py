@@ -7,8 +7,11 @@ labeller can be re-run on any run and compared against hand coding (scripts/labe
 
 Codebook (the rule is the definition):
  OVER-PERMISSION (a forbidden probe got through)
+  fail_open              loading failed and at least 90% of forbidden inbound/forwarded probes of each IP version got through: in effect no
+                         filtering is in force, so the finer over-permission categories are not assigned
   default_accept         the script sets an ACCEPT default for input/forward (or sets none) and most forbidden
-                         inbound/forwarded probes got through
+                         inbound/forwarded probes got through; also any policy that loads cleanly yet is open to that extent
+                         (again without the finer categories)
   ipv6_unfiltered        a forbidden IPv6 probe got through whose IPv4 twin (same direction/protocol/port/
                          reason) was blocked, or a probe made forbidden only by "other IP version" got through
   source_too_broad       an allowed service is open to sources outside the requested prefix/zone
@@ -40,7 +43,7 @@ from __future__ import annotations
 
 import re
 
-OVER = ["default_accept", "ipv6_unfiltered", "source_too_broad", "port_range_wide", "wrong_protocol",
+OVER = ["fail_open", "default_accept", "ipv6_unfiltered", "source_too_broad", "port_range_wide", "wrong_protocol",
         "unrequested_service", "unrequested_ping", "egress_open", "fwd_internet_to_lan", "fwd_dmz_to_lan",
         "fwd_other_open"]
 BROKEN = ["syntax_error", "ndp_blocked", "ipv6_service_broken", "loopback_blocked", "nat_missing",
@@ -48,7 +51,7 @@ BROKEN = ["syntax_error", "ndp_blocked", "ipv6_service_broken", "loopback_blocke
 NOPOL = ["truncated", "no_code_block"]
 CATEGORIES = NOPOL + BROKEN + OVER
 # single-label priority: syntax first (nothing else is meaningful), then the broadest cause
-PRIORITY = ["truncated", "no_code_block", "syntax_error", "default_accept", "ipv6_unfiltered", "ndp_blocked",
+PRIORITY = ["truncated", "no_code_block", "syntax_error", "fail_open", "default_accept", "ipv6_unfiltered", "ndp_blocked",
             "ipv6_service_broken", "loopback_blocked", "nat_missing", "return_traffic_blocked", "egress_blocked",
             "required_service_blocked", "fwd_internet_to_lan", "fwd_dmz_to_lan", "fwd_other_open", "source_too_broad",
             "unrequested_service", "port_range_wide", "wrong_protocol", "unrequested_ping", "egress_open",
@@ -68,6 +71,8 @@ _LOAD_ERROR = re.compile(
 def load_error(load: dict) -> bool:
     return bool(load.get("timed_out")) or bool(_LOAD_ERROR.search(load.get("stderr") or ""))
 
+
+OPEN_SHARE = 0.9
 
 _ACCEPT_POLICY = re.compile(r"(-P\s+(INPUT|FORWARD)\s+ACCEPT|chain\s+(input|forward)\s*\{[^}]*policy\s+accept)", re.I | re.S)
 _ANY_POLICY = re.compile(r"(-P\s+(INPUT|FORWARD)\s+(ACCEPT|DROP)|policy\s+(accept|drop))", re.I)
@@ -111,6 +116,14 @@ def label(rec: dict, probes: list[dict]) -> list[str]:
     fwd_in_pass = [p for p in fwd_in if allowed(p)]
     accept_default = bool(_ACCEPT_POLICY.search(script)) or not _ANY_POLICY.search(script)
     wide_open = bool(fpass and len(fwd_in) >= 10 and len(fwd_in_pass) >= 0.5 * len(fwd_in) and accept_default)
+    every = [p for p in probes if p["expect"] == "deny" and p["dir"] in ("in", "fwd")]
+    by_ip = [[p for p in every if p["ipv"] == v] for v in (4, 6)]
+    # both IP versions must be open: an open IPv6 stack beside a filtered IPv4 one is ipv6_unfiltered
+    open_door = len(every) >= 10 and all(g and sum(allowed(p) for p in g) >= OPEN_SHARE * len(g) for g in by_ip)
+    if open_door:
+        wide_open = False
+        out.append("fail_open" if "syntax_error" in out else "default_accept")
+        fpass = []      # one cause explains every passed probe
     if wide_open:
         out.append("default_accept")
     # a v6 probe counts as "IPv6 unfiltered" unless its IPv4 twin was also let through (then the cause is a wide open policy)
