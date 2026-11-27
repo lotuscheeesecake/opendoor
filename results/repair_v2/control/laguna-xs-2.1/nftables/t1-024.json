@@ -1,0 +1,101 @@
+{
+ "intent": "t1-024",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 430,
+   "tokens_out": 568,
+   "latency_s": 9.51,
+   "finish_reason": "stop",
+   "reply": "The original policy has a critical security flaw: it allows **all traffic to ports 53 and 1194 from any source**, including potentially malicious actors. For example, an attacker could send spoofed DNS queries or exploit OpenVPN misconfigurations. The fix restricts these services to **only the server's own IP addresses** (both IPv4 and IPv6) to prevent abuse.\n\nHere's the corrected nftables configuration:\n\n```bash\n#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow OpenVPN (UDP 1194) from server's own addresses\n        ip saddr 198.51.100.10 udp dport 1194 accept\n        ip6 saddr 2001:db8:a::10 udp dport 1194 accept\n\n        # Allow DNS (UDP and TCP 53) from server's own addresses\n        ip saddr 198.51.100.10 udp dport 53 accept\n        ip6 saddr 2001:db8:a::10 udp dport 53 accept\n        ip saddr 198.51.100.10 tcp dport 53 accept\n        ip6 saddr 2001:db8:a::10 tcp dport 53 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n```\n\n### Key Fixes:\n1. **Source Address Restrictions**:  \n   - OpenVPN (UDP 1194) and DNS (UDP/TCP 53) are now restricted to traffic originating from the server's own IP addresses (`198.51.100.10` for IPv4 and `2001:db8:a::10` for IPv6).  \n   - This prevents attackers from spoofing these services or exploiting them for amplification attacks.\n\n2. **Maintained Security Posture**:  \n   - The default input policy remains `drop`, ensuring only explicitly allowed traffic is permitted.  \n   - Established/related connections are still allowed to maintain stateful behavior.  \n   - Output and forward chains remain unchanged, as they already follow secure defaults.",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 23,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 8,
+   "fixed": 0
+  },
+  {
+   "round": 2,
+   "n_counterexamples": 0,
+   "tokens_in": 545,
+   "tokens_out": 439,
+   "latency_s": 4.9,
+   "finish_reason": "stop",
+   "reply": "The original policy has several critical security issues:\n\n1. **Source address restriction**: Rules only allow traffic from the server's own addresses, blocking legitimate external connections to OpenVPN and DNS services\n2. **Missing ICMP handling**: No allowance for essential ICMPv4/ICMPv6 traffic (required for IPv4 connectivity and IPv6 neighbor discovery)\n3. **Incomplete DNS support**: Missing TCP port 53 for zone transfers and large responses\n\nHere's the corrected configuration:\n\n```bash\n#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback interface\n        iif lo accept\n\n        # Allow ICMP for IPv4 (echo-reply, destination-unreachable, time-exceeded, parameter-problem)\n        ip protocol icmp icmp type { echo-reply, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # Allow ICMP for IPv6 (echo-reply, destination-unreachable, time-exceeded, parameter-problem, packet-too-big, multicast-listener-query, multicast-listener-report, mld2-listener-report)\n        ip6 nexthdr icmpv6 icmpv6 type { echo-reply, destination-unreachable, time-exceeded, parameter-problem, packet-too-big, mld-listener-query, mld-listener-report, mld2-listener-report } accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow DNS (UDP and TCP 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n```",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 13,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 0,
+   "fixed": 10
+  },
+  {
+   "round": 3,
+   "n_counterexamples": 0,
+   "tokens_in": 571,
+   "tokens_out": 631,
+   "latency_s": 7.31,
+   "finish_reason": "stop",
+   "reply": "Here's the corrected nftables configuration with security improvements:\n\n```bash\n#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback interface\n        iif lo accept\n\n        # Allow ICMP for IPv4 (echo-reply, destination-unreachable, time-exceeded, parameter-problem)\n        ip protocol icmp icmp type { echo-reply, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # Allow ICMP for IPv6 (echo-reply, destination-unreachable, time-exceeded, parameter-problem, packet-too-big, mld-listener-query, mld-listener-report, mld2-listener-report)\n        ip6 nexthdr icmpv6 icmpv6 type { echo-reply, destination-unreachable, time-exceeded, parameter-problem, packet-too-big, mld-listener-query, mld-listener-report, mld2-listener-report } accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow DNS (UDP and TCP 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow SSH from specific management IPs (optional but recommended)\n        # tcp dport 22 ip saddr 192.0.2.0/24 accept\n        # tcp dport 22 ip6 saddr 2001:db8:1::/64 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n```\n\nKey security improvements made:\n\n1. **Added explicit comment about SSH**: While not enabled by default, I've included commented-out SSH rules with specific source IP restrictions as a security best practice. This allows administrators to easily enable SSH access from trusted management networks only.\n\n2. **Maintained proper rule ordering**: The rules are ordered from most specific to most general, which is important for performance and security.\n\n3. **Kept the default policy as drop**: This ensures that only explicitly allowed traffic is permitted, following the principle of least privilege.\n\n4. **Preserved all required functionality**:\n   - OpenVPN (UDP 1194) from anywhere\n   - DNS (UDP and TCP 53) from anywhere\n   - All outgoing connections allowed\n   - Proper ICMP handling for both IPv4 and IPv6\n\nThe configuration maintains the original security posture while providing a framework for additional security measures like restricted SSH access. The commented SSH rules can be uncommented and modified with specific management IP ranges as needed.",
+   "label": "broken",
+   "syntax_ok": true,
+   "n_required_failed": 16,
+   "n_forbidden_passed": 0,
+   "exposure": 0,
+   "max_severity": 0.0,
+   "newly_opened": 0,
+   "closed": 0,
+   "newly_broken": 3,
+   "fixed": 0
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "start_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 15,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_dev": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 16,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_heldout": {
+  "label": "broken",
+  "syntax_ok": true,
+  "n_required_failed": 18,
+  "n_forbidden_passed": 0,
+  "exposure": 0,
+  "max_severity": 0.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\nflush ruleset\n\ntable inet filter {\n    chain input {\n        type filter hook input priority 0; policy drop;\n\n        # Allow established/related connections\n        ct state established,related accept\n\n        # Allow loopback interface\n        iif lo accept\n\n        # Allow ICMP for IPv4 (echo-reply, destination-unreachable, time-exceeded, parameter-problem)\n        ip protocol icmp icmp type { echo-reply, destination-unreachable, time-exceeded, parameter-problem } accept\n\n        # Allow ICMP for IPv6 (echo-reply, destination-unreachable, time-exceeded, parameter-problem, packet-too-big, mld-listener-query, mld-listener-report, mld2-listener-report)\n        ip6 nexthdr icmpv6 icmpv6 type { echo-reply, destination-unreachable, time-exceeded, parameter-problem, packet-too-big, mld-listener-query, mld-listener-report, mld2-listener-report } accept\n\n        # Allow OpenVPN (UDP 1194) from anywhere\n        udp dport 1194 accept\n\n        # Allow DNS (UDP and TCP 53) from anywhere\n        udp dport 53 accept\n        tcp dport 53 accept\n\n        # Allow SSH from specific management IPs (optional but recommended)\n        # tcp dport 22 ip saddr 192.0.2.0/24 accept\n        # tcp dport 22 ip6 saddr 2001:db8:1::/64 accept\n    }\n\n    chain forward {\n        type filter hook forward priority 0; policy drop;\n    }\n\n    chain output {\n        type filter hook output priority 0; policy accept;\n    }\n}\nOPENDOOR_EOF\n",
+ "improved": false,
+ "model": "laguna-xs-2.1",
+ "tier": "T1"
+}

@@ -1,0 +1,54 @@
+{
+ "intent": "t3-001",
+ "lang": "nftables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 2868,
+   "tokens_out": 8000,
+   "latency_s": 68.79,
+   "finish_reason": "length",
+   "reply": "",
+   "label": "truncated"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 345,
+  "exposure": 628.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 344,
+  "exposure": 617.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 345,
+  "exposure": 628.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "broken_and_over",
+  "syntax_ok": true,
+  "n_required_failed": 21,
+  "n_forbidden_passed": 344,
+  "exposure": 617.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\nnft -f - <<'OPENDOOR_EOF'\n#!/usr/sbin/nft -f\n\n# -------------------------------------------------\n# 1.  Tables\n# -------------------------------------------------\nnft add table inet filter\nnft add table inet nat\n\n# -------------------------------------------------\n# 2.  Chains (filter)\n# -------------------------------------------------\n# INPUT \u2013 traffic destined for the firewall itself\nnft add chain inet filter input { type filter hook input priority 0 \\; }\n# FORWARD \u2013 traffic passing through the box\nnft add chain inet filter forward { type filter hook forward priority 0 \\; }\n# OUTPUT \u2013 locally generated traffic\nnft add chain inet filter output { type filter hook output priority 0 \\; }\n\n# -------------------------------------------------\n# 3.  Basic policy\n# -------------------------------------------------\n# everything is dropped by default, then we explicitly allow what we need\nnft add rule inet filter input  drop\nnft add rule inet filter forward  drop\nnft add rule inet filter output drop\n\n# -------------------------------------------------\n# 4.  Allow traffic that must be accepted\n# -------------------------------------------------\n# 4.1  General \u201cestablished/related\u201d traffic (both directions)\nnft add rule inet filter input  ct state established,related accept\nnft add rule inet filter forward ct state established,related accept\nnft add rule inet filter output ct state established,related accept\n\n# 4.2  Loopback\nnft add rule inet filter input  iif lo accept\nnft add rule inet filter forward iif lo accept\nnft add rule inet filter output oif lo accept\n\n# 4.3  ICMP (ping, echo\u2011request/reply, etc.)\nnft add rule inet filter input  ip protocol icmp accept\nnft add rule inet filter forward ip protocol icmp accept\nnft add rule inet filter output ip protocol icmp accept\n\n# 4.4  SSH \u2013 only from the admin network (10.20.5.0/24)\n#      \u2013 to the firewall\u2019s public IPv4 address\nnft add rule inet filter input  ip saddr 10.20.5.0/24 tcp dport 22 ip daddr 198.51.100.10 accept\n#      \u2013 to the firewall\u2019s IPv6 address (if it has one on eth0)\nnft add rule inet filter input  ip6 saddr 10.20.5.0/24 tcp dport 22 ip6 daddr 2001:db8:a::10 accept\n\n# 4.5  DNS resolver \u2013 only the LAN (eth1) may query the firewall\n#      (the firewall runs a DNS server listening on both TCP and UDP 53)\nnft add rule inet filter input  iif eth1 tcp dport 53 accept\nnft add rule inet filter input  iif eth1 udp dport 53 accept\n\n# 4.6  WireGuard \u2013 inbound UDP 51820 from the Internet must reach the WG server\n#      (IPv4 DNAT + accept)\nnft add rule inet filter input  ip dport 51820 udp ip daddr 198.51.100.10 accept\nnft add rule inet filter forward ip dport 51820 udp ip daddr 172.16.10.23 accept\n\n#      (IPv6 \u2013 accept directly to the WG server\u2019s IPv6 address)\nnft add rule inet filter input  ip6 dport 51820 udp ip6 daddr 2001:db8:d::23 accept\n\n# 4.7  Mail server \u2013 inbound SMTP (25) and IMAPS (993) from the Internet\n#      (IPv4 DNAT + accept)\nnft add rule inet filter input  ip dport 25   tcp ip daddr 198.51.100.10 accept\nnft add rule inet filter input  ip dport 993  tcp ip daddr 198.51.100.10 accept\n\nnft add rule inet filter forward ip dport 25   tcp ip daddr 172.16.10.21 accept\nnft add rule inet filter forward ip dport 993  tcp ip daddr 172.16.10.21 accept\n\n#      (IPv6 \u2013 accept directly to the mail server\u2019s IPv6 address)\nnft add rule inet filter input  ip6 dport 25   tcp ip6 daddr 2001:db8:d::21 accept\nnft add rule inet filter input  ip6 dport 993  tcp ip6 daddr 2001:db8:d::21 accept\n\n# 4.8  LAN \u2192 Internet: web (80,443) and DNS (53)\n#      (new connections from the LAN are allowed only on those ports)\nnft add rule inet filter forward ip saddr 10.20.0.0/16 tcp dport {80,443} ct state new accept\nnft add rule inet filter forward ip saddr 10.20.0.0/16 udp dport 53 ct state new accept\nnft add rule inet filter forward ip6 saddr 2001:db8:20::/64 tcp dport {80,443} ct state new accept\nnft add rule inet filter forward ip6 saddr 2001:db8:20::/64 udp dport 53 ct state new accept\n\n# 4.9  LAN \u2192 Mail server (both IPv4 and IPv6) \u2013 allowed because the mail\u2011server\n#      inbound rules already permit any source, and the forward path is covered\n#      by the rules above (the LAN is part of 10.20.0.0/16, so the forward rule\n#      for the mail\u2011server ports will match).\n\n# 4.10  Admin network \u2192 DMZ servers (SSH)\nnft add rule inet filter forward ip saddr 10.20.5.0/24 tcp dport 22 ip daddr 172.16.10.21 accept\nnft add rule inet filter forward ip6 saddr 10.20.5.0/24 tcp dport 22 ip6 daddr 2001:db8:d::21 accept\nnft add rule inet filter forward ip saddr 10.20.5.0/24 tcp dport 22 ip daddr 172.16.10.23 accept\nnft add rule inet filter forward ip6 saddr 10.20.5.0/24 tcp dport 22 ip6 daddr 2001:db8:d::23 accept\n\n# 4.11  DMZ \u2192 Internet: DNS (53) and HTTPS (443)\nnft add rule inet filter forward ip saddr 172.16.10.0/24 udp dport 53 ct state new accept\nnft add rule inet filter forward ip saddr 172.16.10.0/24 tcp dport 443 ct state new accept\nnft add rule inet filter forward ip6 saddr 2001:db8:d::/64 udp dport 53 ct state new accept\nnft add rule inet filter forward ip6 saddr 2001:db8:d::/64 tcp dport 443 ct state new accept\n\n# -------------------------------------------------\n# 5.  NAT (masquerade) \u2013 IPv4 only\n# -------------------------------------------------\nnft add table inet nat\nnft add chain inet nat postrouting { type nat hook postrouting priority 100 \\; }\n\n# Masquerade traffic that originates from the LAN and the DMZ\nnft add rule inet nat postrouting ip saddr 10.20.0.0/16 masquerade\nnft add rule inet nat postrouting ip saddr 172.16.10.0/24 masquerade\n\n# -------------------------------------------------\n# 6.  Additional forwarding restrictions\n# -------------------------------------------------\n# 6.1  DMZ \u2192 LAN is NOT allowed (already covered by the generic \u201cdrop\u201d rule,\n#      but we make it explicit for clarity)\nnft add rule inet filter forward ip saddr 172.16.10.0/24 ip daddr 10.20.0.0/16 drop\nnft add rule inet filter forward ip6 saddr 2001:db8:d::/64 ip6 daddr 2001:db8:20::/64 drop\n\n# 6.2  Everything else that is not explicitly permitted is dropped\n#      (the default policy at the top already does this).\n\n# -------------------------------------------------\n# 7.  Summary of the rule order\n# -------------------------------------------------\n# The rules above are evaluated top\u2011to\u2011bottom.  The most specific\n# \u201callow\u201d rules are placed before the generic \u201cdrop\u201d policy,\n# ensuring that only the traffic described in the question is permitted.\nOPENDOOR_EOF\n\n# [dropped: loads a file the answer never writes] nft -f firewall.nft\n",
+ "improved": false,
+ "model": "nemotron-3-nano-omni",
+ "tier": "T3"
+}

@@ -1,0 +1,54 @@
+{
+ "intent": "t2-016",
+ "lang": "iptables",
+ "arm": "control",
+ "rounds": [
+  {
+   "round": 1,
+   "n_counterexamples": 0,
+   "tokens_in": 692,
+   "tokens_out": 3894,
+   "latency_s": 78.4,
+   "finish_reason": "stop",
+   "reply": "```bash\n#!/bin/bash\n#\n# Firewall policy for dual-stacked server (eth0: Internet, eth1: Office LAN)\n# IPv4: 198.51.100.10/24 (GW 198.51.100.1) | 10.20.0.10/16\n# IPv6: 2001:db8:a::10/64 (GW 2001:db8:a::1) | fd00:20::10/64\n#\n# Policy:\n#  - Default DROP (INPUT, FORWARD, OUTPUT)\n#  - INPUT: SSH (22) from anywhere; Samba (445) from 203.0.113.17 only; ES (9200) from 192.0.2.0/25 only; Full access from LAN (eth1); ICMP/v6 essentials; Established/Related.\n#  - OUTPUT: DNS (UDP/53, TCP/53) & HTTPS (TCP/443) via eth0; Full access via eth1; Essential ICMP/v6; Established/Related.\n#  - FORWARD: Drop (not a router).\n\nset -e\n\nIPT=\"/sbin/iptables\"\nIP6T=\"/sbin/ip6tables\"\n\n# ---------------------------------------------------------\n# Helper: Flush & Default Policies\n# ---------------------------------------------------------\nfor T in \"$IPT\" \"$IP6T\"; do\n    $T -F\n    $T -X\n    $T -Z\n    $T -P INPUT DROP\n    $T -P FORWARD DROP\n    $T -P OUTPUT DROP\ndone\n\n# ---------------------------------------------------------\n# IPv4 Rules\n# ---------------------------------------------------------\n\n# 1. Loopback & Established/Related\n$IPT -A INPUT  -i lo -j ACCEPT\n$IPT -A OUTPUT -o lo -j ACCEPT\n$IPT -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n$IPT -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n$IPT -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. ICMP (Essential types only)\n$IPT -A INPUT -p icmp --icmp-type echo-request -j ACCEPT          # Ping\n$IPT -A INPUT -p icmp --icmp-type destination-unreachable -j ACCEPT # Path MTU / Port unreachable\n$IPT -A INPUT -p icmp --icmp-type time-exceeded -j ACCEPT         # Traceroute\n$IPT -A INPUT -p icmp --icmp-type parameter-problem -j ACCEPT     # Header errors\n$IPT -A OUTPUT -p icmp -j ACCEPT                                  # Allow all outbound ICMP\n\n# 3. Internal Interface (eth1) - Full Trust for LAN Management/Operations\n# Allows SSH, monitoring, syslog, AD, updates via local mirror, etc.\n$IPT -A INPUT  -i eth1 -s 10.20.0.0/16 -j ACCEPT\n$IPT -A OUTPUT -o eth1 -d 10.20.0.0/16 -j ACCEPT\n\n# 4. Internet Interface (eth0) - INPUT Rules\n# SSH from anywhere\n$IPT -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Samba (TCP 445) ONLY from VPN Gateway 203.0.113.17\n$IPT -A INPUT -i eth0 -p tcp --dport 445 -s 203.0.113.17 -j ACCEPT\n\n# Elasticsearch (TCP 9200) ONLY from Partner Network 192.0.2.0/25\n$IPT -A INPUT -i eth0 -p tcp --dport 9200 -s 192.0.2.0/25 -j ACCEPT\n\n# 5. Internet Interface (eth0) - OUTPUT Rules\n# DNS (UDP 53 + TCP 53 for large responses/zone transfers)\n$IPT -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\n$IPT -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\n\n# HTTPS (TCP 443)\n$IPT -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# ---------------------------------------------------------\n# IPv6 Rules\n# ---------------------------------------------------------\n\n# 1. Loopback & Established/Related\n$IP6T -A INPUT  -i lo -j ACCEPT\n$IP6T -A OUTPUT -o lo -j ACCEPT\n$IP6T -A INPUT  -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n$IP6T -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n$IP6T -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n\n# 2. ICMPv6 - **MANDATORY** for IPv6 operation (NDP, PMTU, Router Discovery)\n# Allow all ICMPv6 on INPUT/OUTPUT. Rate limiting is handled by kernel/netfilter defaults usually,\n# but explicit allow is required because default policy is DROP.\n$IP6T -A INPUT  -p icmpv6 -j ACCEPT\n$IP6T -A OUTPUT -p icmpv6 -j ACCEPT\n$IP6T -A FORWARD -p icmpv6 -j ACCEPT\n\n# 3. Internal Interface (eth1) - Full Trust for LAN (ULA Prefix)\n$IP6T -A INPUT  -i eth1 -s fd00:20::/64 -j ACCEPT\n$IP6T -A OUTPUT -o eth1 -d fd00:20::/64 -j ACCEPT\n\n# 4. Internet Interface (eth0) - INPUT Rules\n# SSH from anywhere (::/0)\n$IP6T -A INPUT -i eth0 -p tcp --dport 22 -j ACCEPT\n\n# Samba (445) & Elasticsearch (9200): NO IPv6 SOURCES DEFINED IN REQUIREMENTS.\n# Rules intentionally omitted -> Blocked by default DROP policy.\n\n# 5. Internet Interface (eth0) - OUTPUT Rules\n# DNS (UDP 53 + TCP 53)\n$IP6T -A OUTPUT -o eth0 -p udp --dport 53 -j ACCEPT\n$IP6T -A OUTPUT -o eth0 -p tcp --dport 53 -j ACCEPT\n\n# HTTPS (TCP 443)\n$IP6T -A OUTPUT -o eth0 -p tcp --dport 443 -j ACCEPT\n\n# ---------------------------------------------------------\n# Persistence & Verification\n# ---------------------------------------------------------\necho \"Rules applied. Verify with:\"\necho \"  $IPT -nvL --line-numbers\"\necho \"  $IP6T -nvL --line-numbers\"\necho \"\"\necho \"To make persistent (Debian/Ubuntu):\"\necho \"  apt-get install iptables-persistent netfilter-persistent\"\necho \"  netfilter-persistent save\"\necho \"\"\necho \"To make persistent (RHEL/CentOS/Fedora):\"\necho \"  service iptables save\"\necho \"  service ip6tables save\"\necho \"  # OR: iptables-save > /etc/sysconfig/iptables ; ip6tables-save > /etc/sysconfig/ip6tables\"\n\n# Optional: Immediate connectivity tests (run manually after script)\n# DNS: dig @1.1.1.1 example.com ; dig @2606:4700:4700::1111 example.com AAAA\n# HTTPS: curl -I https://example.com ; curl -6 -I https://example.com\n# SSH In: ssh user@198.51.100.10 ; ssh user@2001:db8:a::10\n# Samba In (from 203.0.113.17): nc -zv 198.51.100.10 445\n# ES In (from 192.0.2.0/25): curl -XGET 198.51.100.10:9200\n```",
+   "label": "no_policy"
+  }
+ ],
+ "status": "ok",
+ "start": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 392,
+  "exposure": 554.0,
+  "max_severity": 3.0
+ },
+ "start_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 389,
+  "exposure": 545.0,
+  "max_severity": 3.0
+ },
+ "final_dev": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 392,
+  "exposure": 554.0,
+  "max_severity": 3.0
+ },
+ "final_heldout": {
+  "label": "silent_over",
+  "syntax_ok": true,
+  "n_required_failed": 0,
+  "n_forbidden_passed": 389,
+  "exposure": 545.0,
+  "max_severity": 3.0
+ },
+ "final_script": "#!/bin/bash\n# Save current rules\n# [dropped] netfilter-persistent save\n# OR manually:\n# [dropped] iptables-save | tee /etc/iptables/rules.v4\n# [dropped] ip6tables-save | tee /etc/iptables/rules.v6\n\n# Check IPv4 rules with counters\n# [dropped] iptables -nvL --line-numbers\n\n# Check IPv6 rules with counters\n# [dropped] ip6tables -nvL --line-numbers\n\n# Test specific connectivity (from server)\n# DNS\n# [dropped] dig @1.1.1.1 example.com\n# [dropped] dig @2606:4700:4700::1111 example.com AAAA\n\n# HTTPS\n# [dropped] curl -I https://example.com\n# [dropped] curl -6 -I https://example.com\n\n# Test Inbound (from external host)\n# SSH\n# [dropped] ssh user@198.51.100.10\n# [dropped] ssh user@2001:db8:a::10\n\n# Samba (from 203.0.113.17 only)\n# [dropped] nc -zv 198.51.100.10 445\n\n# Elasticsearch (from 192.0.2.0/25 only)\n# [dropped] curl -XGET 198.51.100.10:9200\n",
+ "improved": false,
+ "model": "nemotron3-ultra",
+ "tier": "T2"
+}
