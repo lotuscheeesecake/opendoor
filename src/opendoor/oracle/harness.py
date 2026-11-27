@@ -17,8 +17,9 @@ probe fields used here:
   src_ns, src (address to bind or null), dst, port, proto (tcp|udp|icmp), ipv,
   listen_ns, listen_port, listen_addr (address that must exist in listen_ns, or null)
 
-For every job the topology is rebuilt from scratch, so nothing (rules, sysctls, conntrack,
-addresses) leaks from one policy to the next. The policy script runs with bash inside netns srv.
+For every job the topology is rebuilt from scratch and the script gets its own copy-on-write view of
+the file system, so nothing (rules, sysctls, conntrack, addresses, files) leaks from one policy to
+the next. The policy script runs with bash inside netns srv.
 A probe is "allow" only if its payload comes back: TCP connect + echo, UDP datagram + echo,
 ICMP echo reply.
 """
@@ -39,6 +40,17 @@ TIMEOUT = float(os.environ.get("OPENDOOR_PROBE_TIMEOUT", "1.5"))
 PAYLOAD = b"opendoor-probe"
 _ROOT_NS = os.open("/proc/self/ns/net", os.O_RDONLY)
 _CURRENT: list[str] = []
+POLICY = "/tmp/policy.sh"
+# Run the policy in a private mount namespace with a throw-away layer over every directory a script might write to, so a
+# file written by one policy never exists for the next one (research log V17).
+ISOLATED = (
+    "fail() { echo OPENDOOR_ISOLATION_FAILED >&2; exit 97; }; "
+    "mount -t tmpfs tmpfs /mnt || fail; "
+    "for d in etc tmp var root home opt srv usr; do "
+    "mkdir -p /mnt/$d/up /mnt/$d/work && "
+    "mount -t overlay overlay -o lowerdir=/$d,upperdir=/mnt/$d/up,workdir=/mnt/$d/work /$d || fail; "
+    "done; cd /tmp && exec bash " + POLICY
+)
 
 
 def sh(cmd: str, check=True, ns: str | None = None, timeout=30):
@@ -227,20 +239,22 @@ def run_job(job: dict) -> dict:
             extra.setdefault(p["listen_ns"], set()).add(la)
     build(topo, extra)
 
-    path = "/tmp/policy.sh"
-    with open(path, "w") as f:
+    with open(POLICY, "w") as f:
         f.write(job["script"])
     timed_out = False
     try:
-        r = subprocess.run(["ip", "netns", "exec", "srv", "bash", path], capture_output=True, text=True,
-                           timeout=30, cwd="/tmp", env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/tmp"})
+        r = subprocess.run(["ip", "netns", "exec", "srv", "unshare", "--mount", "bash", "-c", ISOLATED],
+                           capture_output=True, text=True, timeout=30, cwd="/",
+                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/tmp"})
+        if r.returncode == 97 and "OPENDOOR_ISOLATION_FAILED" in r.stderr:
+            raise RuntimeError(f"could not isolate the file system: {r.stderr[-300:]}")
         load = {"rc": r.returncode, "stdout": r.stdout[-4000:], "stderr": r.stderr[-4000:]}
     except subprocess.TimeoutExpired:
         timed_out = True
         load = {"rc": -1, "stdout": "", "stderr": "timeout"}
     load["timed_out"] = timed_out
     with contextlib.suppress(Exception):
-        os.unlink(path)
+        os.unlink(POLICY)
 
     servers = EchoServers()
     wanted = {(p["listen_ns"], p["proto"], p["listen_port"], p["ipv"], p.get("listen_addr") or "")

@@ -164,20 +164,71 @@ def extract(answer: str, lang: str) -> dict:
     return {"script": "#!/bin/bash\n" + script + "\n", "status": "ok", "blocks": kinds}
 
 
-LOAD = re.compile(r"^\s*(nft\s+-f|iptables-restore\s*<|ip6tables-restore\s*<)\s*([^\s;|&<>$-][^\s;|&<>]*)")
+# a command that loads rules from a named file: `nft [flags] -f FILE`, `iptables-restore [flags] [<] FILE`
+NFT_LOAD = re.compile(r"""^\s*(?:(?:/usr)?/s?bin/)?nft(?:\s+-[a-zA-Z-]+)*?\s+(?:-f|--file)[\s=]*["']?([^\s"'<>;|&$()-][^\s"'<>;|&()]*)""")
+RESTORE = re.compile(r"^\s*(?:(?:/usr)?/s?bin/)?ip6?tables(?:-nft|-legacy)?-restore(?=\s|<|$)(.*)$")
+FILE_ARG = re.compile(r"""^["']?([^\s"'<>;|&$()0-9-][^\s"'<>;|&()]*)["']?$""")
+
+
+def _load_target(cmd: str) -> str | None:
+    m = NFT_LOAD.match(cmd)
+    if m:
+        return m.group(1)
+    m = RESTORE.match(cmd)
+    if not m or "<<" in m.group(1):                       # rules come from a heredoc
+        return None
+    rest = re.split(r"\s\d?>|\||&|\s#", m.group(1))[0]       # without output redirections and comments
+    if "<" in rest:
+        words = rest.split("<", 1)[1].split()[:1]
+    else:
+        words = [w for w in rest.split() if not w.startswith("-")][-1:]
+    f = FILE_ARG.match(words[0]) if words else None
+    return f.group(1) if f else None
+
+
+def _written(path: str, before: list[str]) -> bool:
+    """True if the latest command that writes `path` is one we run. A file filled by a command we drop (a save or a
+    listing) does not have the content the answer expects, so loading it would not reproduce what the author meant.
+    `cp` / `mv` count only when their source was itself written that way (copying a placeholder name does nothing)."""
+    def target(p):
+        return rf"""["']?{re.escape(p)}["']?(?=[\s;|&)]|$)"""
+    q = target(path)
+    writes = re.compile(rf"(?:>>?|\btee\b(?:\s+-\S+)*)\s*{q}|\bip6?tables-save\b[^;|&\n]*(?:-f|--file)[\s=]*{q}")
+    copy = re.compile(rf"""\b(?:cp|mv|install)\s+(?:-\S+\s+)*["']?([^\s"';|&-][^\s"';|&]*)["']?\s+{q}\s*(?:$|[;|&#])""")
+    kept = False
+    for i, line in enumerate(before):
+        dropped = line.startswith("# [dropped] ")
+        if not dropped and line.lstrip().startswith("#"):
+            continue
+        if writes.search(line):
+            kept = not dropped
+        elif not dropped:
+            m = copy.search(line)
+            if m and m.group(1) != path and _written(m.group(1), before[:i]):
+                kept = True
+    return kept
 
 
 def _drop_unwritten_loads(script: str) -> str:
-    """Comment out 'nft -f /etc/x' / 'iptables-restore < /etc/x' when the answer never writes that
-    file itself (the rules were shown as a block, which we already load directly)."""
-    out = []
+    """Comment out a load of a file the answer never writes itself (the rules were shown as a block, which we already
+    load directly) or writes only through a command we drop."""
+    out: list[str] = []
+    mark = "# [dropped: loads a file the answer never writes] "
     for line in script.splitlines():
-        m = LOAD.match(line)
-        if m:
-            path = m.group(2)
-            written = re.search(rf"(>|\btee\b)\s*{re.escape(path)}\b", "\n".join(out))
-            if not written:
-                out.append("# [dropped: loads a file the answer never writes] " + line)
-                continue
-        out.append(line)
+        if line.lstrip().startswith("#"):
+            out.append(line)
+            continue
+        parts = re.split(r"(&&|\|\||;)", line)
+        gone = []
+        for i in range(0, len(parts), 2):
+            path = _load_target(parts[i])
+            if path and not _written(path, out + ["".join(parts[:i])]):
+                gone.append(parts[i].strip())
+                parts[i] = " true "
+        if not gone:
+            out.append(line)
+        elif parts[0] == " true ":          # the line starts with that load: comment out the whole line
+            out.append(mark + line)
+        else:
+            out.append("".join(parts) + "   " + mark + "; ".join(gone))
     return "\n".join(out)
