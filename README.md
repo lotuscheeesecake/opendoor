@@ -63,7 +63,9 @@ a few minutes each). Leave out `--limit` for the full suites (hours).
 Tables and figures from the stored scores (no Docker, no network, a few minutes):
 
 ```bash
-.venv/Scripts/python -X utf8 scripts/build_results.py
+.venv/Scripts/python -X utf8 scripts/build_results.py                                    # isolated_*: failure categories, severity
+.venv/Scripts/python -X utf8 scripts/apply_pairing.py                                    # adds the openings of results/pairing_check.json
+.venv/Scripts/python -X utf8 scripts/build_results.py --run results/scored/pairs.jsonl   # pairs_*: the outcome figures to quote
 ```
 
 Rescore the stored answers from scratch (Docker; several hours for all of them; add `--sample 200`
@@ -84,11 +86,24 @@ two hours in four parallel shards, `--shard 0/4` to `3/4`), then write the repor
 .venv/Scripts/python -X utf8 scripts/verify_repair.py --work results/repro_repair --report results/repro_repair.json
 ```
 
-Agreement between the failure labeller and a human coder (instructions in
-`results/taxonomy/human/CODEBOOK.md`; do not open `results/taxonomy/human_key/` before coding):
+Agreement between the failure labeller and a human coder. The first coder's codes are in
+`results/taxonomy/human_codes/` (research log V20). A further coder follows
+`results/taxonomy/human/CODEBOOK.md` without opening `results/taxonomy/human_key/` or `human_codes/`, then saves the
+downloaded file in `human_codes/` under a name without personal details.
 
 ```bash
-.venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human.md
+.venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human_codes --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human.md
+```
+
+Two checks on what the labeller and the probes miss (Docker): `scripts/taxonomy_check.py` (two labeller faults the
+human coding exposed) and `scripts/pairing_check.py` (source and port combinations the sampled probes did not try;
+about 3,100 policies, about half an hour in four parallel shards `--shard 0/4` to `3/4`). Add `--control` with its own
+`--work` folder to run the reference policies instead; nothing should get through.
+
+```bash
+.venv/Scripts/python -X utf8 scripts/taxonomy_check.py --report results/taxonomy/labeller_check.json
+.venv/Scripts/python -X utf8 scripts/pairing_check.py --work results/repro_pairing
+.venv/Scripts/python -X utf8 scripts/pairing_check.py --work results/repro_pairing --report results/repro_pairing.json
 ```
 
 Collecting new answers needs your own free API keys in a git-ignored `.env` (`GROQ_API_KEY`,
@@ -102,13 +117,16 @@ never overwritten, so use a new `--out` folder.
 |------|------|
 | `bench/intents/`, `configs/core_subset.json` | The 200 intents and the 90-intent core subset (frozen) |
 | `results/raw/`, `results/raw_structured/` | Model answers as received |
-| `results/scored/isolated.jsonl`, `results/scored/probes/` | Final scores of free-text answers and the probe sets used |
+| `results/scored/pairs.jsonl`, `results/structured_pairs/`, `results/repair_pairs.json` | Final outcomes: held-out probes plus the source-and-port check (research log D26, V21) |
+| `results/scored/isolated.jsonl`, `results/scored/probes/` | Scores with the held-out probes alone (failure categories, severity) and all probe sets |
+| `results/pairing_check*.json` | Openings found by the source-and-port check, its control on the reference policies, and the repeat run |
 | `results/scored/frozen.jsonl` | What the human coding sheet was made from (same labels; some load errors differ) |
 | `results/scored/final*.jsonl`, `run1.jsonl` and `results/tables/final*`, `run1*`, `frozen*` | Earlier, superseded runs, kept as a record |
 | `results/structured/` | Structured-intent scores |
 | `results/repair/`, `repair_v2/`, `repair_v3/`, `repair_v4/` | Repair episodes; an episode in a later folder replaces the older one (`scripts/repair_io.py`) |
 | `results/repair_check.json`, `repair_check_final.json` | Re-scoring of every repair step before and after the `repair_v4` re-runs |
-| `results/tables/isolated_*`, `repair_summary.md`, `structured_summary.md` | Final tables |
+| `results/tables/pairs_*` | Final outcome tables |
+| `results/tables/isolated_*`, `repair_summary.md`, `structured_summary.md` | Tables from the held-out probes alone; final for failure categories and severity |
 | `results/checker*` | Checker validation runs |
 | `results/taxonomy/` | Failure labels, hand-coding samples, agreement |
 | `src/opendoor/` | Intents, generator, compilers, probes, oracle, extraction, model client, labels, repair, structured intent |
