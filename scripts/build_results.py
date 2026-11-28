@@ -1,6 +1,7 @@
 """One command rebuilds every table and figure from stored scores (no Docker, no network, no model calls).
 
-    python scripts/build_results.py --run results/scored/isolated.jsonl
+    python scripts/build_results.py --run results/scored/isolated.jsonl    # sampled probes; includes failure categories
+    python scripts/build_results.py --run results/scored/pairs.jsonl       # outcomes with the source-and-port check added
 
 Steps: outcome tables (tables.py), failure labels and taxonomy tables (label_failures.py), clustered bootstrap and
 McNemar tables (stats.py), repair summary (results/repair/), structured-intent summary (results/structured/),
@@ -15,7 +16,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from repair_io import episodes
+from repair_io import sources
 
 PY = sys.executable
 COLORS = {"correct": "#2e7d32", "silent_over": "#c62828", "broken_and_over": "#6a1b9a", "broken": "#ef6c00",
@@ -61,9 +62,9 @@ def outcome_figure(tag, fig_dir):
     stacked_bars_svg(rows, cats, fig_dir / f"{tag}_outcomes.svg", "Outcome of each answer (strict), by model, language, prompt")
 
 
-def repair_summary(out_md):
+def repair_summary(out_md, episodes, note):
     L = ["# Repair summary (held-out probes)", "",
-         "Source: results/repair/<arm>/<model>/<lang>/*.json, replaced by repair_v2/, repair_v3/ and repair_v4/ where re-run (log V15, V17, V18)", "",
+         "Source: results/repair/<arm>/<model>/<lang>/*.json, replaced by repair_v2/, repair_v3/ and repair_v4/ where re-run (log V15, V17, V18)" + note, "",
          "| arm | model | lang | episodes | started correct | ended correct | improved | worse | rounds (mean) |", "|---|---|---|---|---|---|---|---|---|"]
     order = {"correct": 0, "silent_over": 1, "broken": 2, "broken_and_over": 3}
     found = False
@@ -84,10 +85,10 @@ def repair_summary(out_md):
     out_md.write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
-def structured_summary(out_md):
-    L = ["# Structured-intent summary (held-out probes)", "", "Source: results/structured/<model>.jsonl", "",
+def structured_summary(out_md, sdir):
+    L = ["# Structured-intent summary (held-out probes)", "", f"Source: {sdir.as_posix()}/<model>.jsonl", "",
          "| model | n | correct | silent_over | broken | broken_and_over | invalid json / schema / none | exact intent |", "|---|---|---|---|---|---|---|---|"]
-    for f in sorted(Path("results/structured").glob("*.jsonl")):
+    for f in sorted(sdir.glob("*.jsonl")):
         R = [json.loads(line) for line in open(f, encoding="utf-8") if line.strip()]
         c = Counter(r["label"] for r in R)
         bad = c["invalid_json"] + c["schema_error"] + c["no_json"] + c["truncated"]
@@ -104,13 +105,17 @@ def main():
     fig_dir = Path("results/figures")
     fig_dir.mkdir(parents=True, exist_ok=True)
     run("scripts/tables.py", "--run", a.run)
-    run("scripts/label_failures.py", "--run", a.run, "--tag", tag)
+    corrected = tag == "pairs"
+    if not corrected:       # failure categories are quoted from the sampled-probe run (research log V21)
+        run("scripts/label_failures.py", "--run", a.run, "--tag", tag)
     run("scripts/stats.py", "--run", a.run)
     run("scripts/compare_core.py", "--run", a.run)
     run("scripts/paired_tests.py", "--run", a.run)
     outcome_figure(tag, fig_dir)
-    repair_summary(Path("results/tables/repair_summary.md"))
-    structured_summary(Path("results/tables/structured_summary.md"))
+    sdir, episodes = sources(a.run)
+    prefix, note = ("pairs_", "; labels changed by results/repair_pairs.json") if corrected else ("", "")
+    repair_summary(Path(f"results/tables/{prefix}repair_summary.md"), episodes, note)
+    structured_summary(Path(f"results/tables/{prefix}structured_summary.md"), sdir)
     print("done: results/tables, results/taxonomy, results/figures")
 
 

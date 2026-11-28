@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from opendoor.taxonomy import load_error  # noqa: E402
 
-from repair_io import OVER, episodes
+from repair_io import OVER, sources
 from stats import cluster_bootstrap_ci, mcnemar_exact
 from tables import classify, load, pkey
 
@@ -38,7 +38,7 @@ def section(title, note, groups):
     return L + [row(g, items) for g, items in groups if items]
 
 
-def repair_sections():
+def repair_sections(episodes):
     arms = {a: episodes(a) for a in ("control", "cex")}
     both = sorted(set(arms["control"]) & set(arms["cex"]))
     models = sorted({k[0] for k in both})
@@ -62,14 +62,14 @@ def repair_sections():
     return L
 
 
-def structured_sections(recs, probes):
+def structured_sections(recs, probes, sdir):
     core = set(json.load(open("configs/core_subset.json"))["ids"])
     free = {(r["model"], r["lang"], r["intent"]): r for r in recs if r["prompt_id"] == "P0" and r["intent"] in core}
     out = []
     for title, view, kind in (("correct (strict)", "strict", "correct"), ("correct (IPv4 only)", "ipv4", "correct"),
                               ("over-permissive", "strict", "over")):
         groups = []
-        for f in sorted(Path("results/structured").glob("*.jsonl")):
+        for f in sorted(sdir.glob("*.jsonl")):
             items = []
             for s in map(json.loads, open(f, encoding="utf-8")):
                 for lang in ("iptables", "nftables"):
@@ -199,8 +199,10 @@ def main():
     a = ap.parse_args()
     recs, probes = load(a.run)
     name = Path(a.run).stem
-    L = ["# Paired comparisons", "", f"Sources: {a.run}, results/structured/, results/repair/ with re-runs in repair_v2/ to repair_v4/ (scripts/repair_io.py)."]
-    L += prompt_sections(recs) + structured_sections(recs, probes) + repair_sections()
+    sdir, episodes = sources(a.run)
+    extra = ", labels changed by results/repair_pairs.json" if name == "pairs" else ""
+    L = ["# Paired comparisons", "", f"Sources: {a.run}, {sdir.as_posix()}/, results/repair/ with re-runs in repair_v2/ to repair_v4/ (scripts/repair_io.py){extra}."]
+    L += prompt_sections(recs) + structured_sections(recs, probes, sdir) + repair_sections(episodes)
     Path(f"results/tables/{name}_paired.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     Path(f"results/tables/{name}_sensitivity.md").write_text("\n".join(sensitivity(recs, probes)) + "\n", encoding="utf-8")
     Path(f"results/tables/{name}_load.md").write_text("\n".join(load_report(recs, name, a.run)) + "\n", encoding="utf-8")

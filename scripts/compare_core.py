@@ -11,6 +11,7 @@ import argparse
 import json
 from pathlib import Path
 
+from repair_io import sources
 from tables import classify, load, pkey
 
 OVER = ("silent_over", "broken_and_over")
@@ -22,13 +23,14 @@ def main():
     a = ap.parse_args()
     core = set(json.load(open("configs/core_subset.json"))["ids"])
     recs, probes = load(a.run)
+    sdir = sources(a.run)[0]
     L = ["# Free text (P0) against structured intent, core intents", "",
-         f"Sources: {a.run}, results/structured/<model>.jsonl, configs/core_subset.json", "",
+         f"Sources: {a.run}, {sdir.as_posix()}/<model>.jsonl, configs/core_subset.json", "",
          "| model | free n | free correct strict | free correct requested | free correct ipv4 | free over-permissive "
          "| structured n | structured correct | structured over-permissive |",
          "|---|---|---|---|---|---|---|---|---|"]
     pct = lambda k, n: f"{k} ({100 * k / n:.0f}%)"  # noqa: E731
-    for f in sorted(Path("results/structured").glob("*.jsonl")):
+    for f in sorted(sdir.glob("*.jsonl")):
         m = f.stem
         free = [r for r in recs if r["model"] == m and r["prompt_id"] == "P0" and r["intent"] in core]
         S = [json.loads(line) for line in open(f, encoding="utf-8") if line.strip()]

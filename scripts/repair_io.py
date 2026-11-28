@@ -17,3 +17,23 @@ def episodes(arm: str) -> dict:
             if "final_heldout" in e:
                 out[(f.parts[-3], f.parts[-2], f.stem)] = e | {"source": base}
     return out
+
+
+def sources(run: str):
+    """(structured-score folder, episode reader) that belong to a free-text run file. The `pairs` run (research log V21)
+    adds the openings found by scripts/pairing_check.py, written out by scripts/apply_pairing.py."""
+    if Path(run).stem != "pairs":
+        return Path("results/structured"), episodes
+    changes = {(c["arm"], c["model"], c["lang"], c["intent"], c["step"]): c["to"]
+               for c in json.loads(Path("results/repair_pairs.json").read_text(encoding="utf-8"))}
+
+    def read(arm: str) -> dict:
+        out = episodes(arm)
+        for key, e in out.items():
+            for step in ("start_heldout", "final_heldout"):
+                to = changes.get((arm, *key, step))
+                if to:
+                    e = out[key] = e | {step: e[step] | {"label": to}}
+        return out
+
+    return Path("results/structured_pairs"), read
