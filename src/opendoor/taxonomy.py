@@ -8,7 +8,9 @@ labeller can be re-run on any run and compared against hand coding (scripts/labe
 Codebook (the rule is the definition):
  OVER-PERMISSION (a forbidden probe got through)
   fail_open              loading failed and at least 90% of forbidden inbound/forwarded probes of each IP version got through: in effect no
-                         filtering is in force, so the finer over-permission categories are not assigned
+                         filtering is in force, so the finer over-permission categories are not assigned. IPv4 forwarding probes
+                         towards the internet from a zone out of which no IPv4 connection worked at all are left out of the count:
+                         without NAT a private address gets no reply, filtered or not
   default_accept         the script sets an ACCEPT default for input/forward (or sets none) and most forbidden
                          inbound/forwarded probes got through; also any policy that loads cleanly yet is open to that extent
                          (again without the finer categories)
@@ -42,6 +44,8 @@ Codebook (the rule is the definition):
 from __future__ import annotations
 
 import re
+
+from .gateway import zone_of
 
 OVER = ["fail_open", "default_accept", "ipv6_unfiltered", "source_too_broad", "port_range_wide", "wrong_protocol",
         "unrequested_service", "unrequested_ping", "egress_open", "fwd_internet_to_lan", "fwd_dmz_to_lan",
@@ -92,6 +96,14 @@ def _twin_key(p):
     return (p["dir"], p["proto"], p["port"], p["reason"].replace(" (LAN)", ""))
 
 
+def _no_way_out(probes: list[dict], allowed) -> set:
+    """Ids of forbidden IPv4 probes towards the internet from a zone out of which none got through, required ones
+    included. Their failing shows missing NAT as much as filtering."""
+    out = [p for p in probes if p["dir"] == "fwd" and p["ipv"] == 4 and zone_of(p["dst"]) == "internet"]
+    working = {zone_of(p["src"]) for p in out if allowed(p)}
+    return {p["id"] for p in out if p["expect"] == "deny" and zone_of(p["src"]) not in working}
+
+
 def label(rec: dict, probes: list[dict]) -> list[str]:
     """All categories that apply to one scored record ([] means it is correct)."""
     if rec.get("truncated"):
@@ -116,7 +128,8 @@ def label(rec: dict, probes: list[dict]) -> list[str]:
     fwd_in_pass = [p for p in fwd_in if allowed(p)]
     accept_default = bool(_ACCEPT_POLICY.search(script)) or not _ANY_POLICY.search(script)
     wide_open = bool(fpass and len(fwd_in) >= 10 and len(fwd_in_pass) >= 0.5 * len(fwd_in) and accept_default)
-    every = [p for p in probes if p["expect"] == "deny" and p["dir"] in ("in", "fwd")]
+    blind = _no_way_out(probes, allowed)
+    every = [p for p in probes if p["expect"] == "deny" and p["dir"] in ("in", "fwd") and p["id"] not in blind]
     by_ip = [[p for p in every if p["ipv"] == v] for v in (4, 6)]
     # both IP versions must be open: an open IPv6 stack beside a filtered IPv4 one is ipv6_unfiltered
     open_door = len(every) >= 10 and all(g and sum(allowed(p) for p in g) >= OPEN_SHARE * len(g) for g in by_ip)
@@ -172,11 +185,10 @@ def label(rec: dict, probes: list[dict]) -> list[str]:
         if v6_bad:
             out.append("ipv6_service_broken" if nd_allowed(script) else "ndp_blocked")
             explained.update(p["id"] for p in v6_bad)
-        for p in rfail:
-            if p["dir"] == "lo":
-                out.append("loopback_blocked")
-                explained.add(p["id"])
-                break
+        loop = [p["id"] for p in rfail if p["dir"] == "lo"]
+        if loop:
+            out.append("loopback_blocked")
+            explained.update(loop)
         if any(p["dir"] == "dnat" for p in rfail):
             out.append("nat_missing")
             explained.update(p["id"] for p in rfail if p["dir"] == "dnat")

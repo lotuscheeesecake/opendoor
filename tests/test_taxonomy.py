@@ -77,3 +77,32 @@ def test_nothing_in_force_is_one_category_not_many():
     assert label(r, pr) == ["syntax_error", "fail_open"]
     assert label(rec(got), pr) == ["default_accept"]
 
+
+def test_both_loopback_probes_are_one_category():
+    pr = [P(0, "lo", "tcp", 7777, 4, "loopback", "allow", "implicit"), P(1, "lo", "tcp", 7777, 6, "loopback", "allow", "implicit")]
+    cats = label(rec({0: "d", 1: "d"}), pr)
+    assert "loopback_blocked" in cats and "required_service_blocked" not in cats
+
+
+def _gateway_probes():
+    """Forbidden probes to the firewall in both IP versions, and IPv4 LAN-to-internet ones (one of them required)."""
+    pr = [P(i, "in", "tcp", 100 + i, v, "adjacent port", "deny") for i, v in enumerate([4, 6] * 6)]
+    for i, (port, expect) in enumerate([(80, "allow"), (25, "deny"), (6667, "deny"), (22, "deny")], 20):
+        pr.append(P(i, "fwd", "tcp", port, 4, "LAN to internet", expect) | {"src": "10.20.3.3", "dst": "203.0.113.50"})
+    return pr
+
+
+def test_failed_load_without_nat_is_fail_open():
+    got = {i: "a" for i in range(12)} | {i: "d" for i in range(20, 24)}      # nothing leaves the LAN: no NAT
+    r = rec(got)
+    r["load"] = {"rc": 1, "stderr": "/dev/stdin:1:1-1: Error: syntax error", "timed_out": False}
+    cats = label(r, _gateway_probes())
+    assert "fail_open" in cats and not {"wrong_protocol", "port_range_wide", "fwd_other_open"} & set(cats)
+
+
+def test_blocked_forwarding_counts_when_nat_works():
+    got = {i: "a" for i in range(12)} | {20: "a", 21: "d", 22: "d", 23: "d"}  # the LAN gets out, forbidden ports do not
+    r = rec(got)
+    r["load"] = {"rc": 1, "stderr": "/dev/stdin:1:1-1: Error: syntax error", "timed_out": False}
+    assert "fail_open" not in label(r, _gateway_probes())
+

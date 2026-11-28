@@ -1,5 +1,8 @@
 """Measure two faults of the failure labeller that the human coding exposed. The labeller is not changed here.
 
+The stored report was made with the labeller as it was before the fix (check out commit 5d90c2e to reproduce it); with
+the fixed labeller of research log V22 both counts should be zero or close to it.
+
   python scripts/taxonomy_check.py --report results/taxonomy/labeller_check.json     (needs Docker)
 
 1. loopback: the labeller attributes only the first failed loopback probe to `loopback_blocked`; the second one

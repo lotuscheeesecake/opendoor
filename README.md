@@ -92,16 +92,18 @@ Agreement between the failure labeller and a human coder. The first coder's code
 downloaded file in `human_codes/` under a name without personal details.
 
 ```bash
-.venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human_codes --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human.md
+.venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human_codes --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human_after_fix.md
+.venv/Scripts/python -X utf8 scripts/taxonomy_diff.py      # what the labeller fix changed (research log V22)
 ```
 
-Two checks on what the labeller and the probes miss (Docker): `scripts/taxonomy_check.py` (two labeller faults the
-human coding exposed) and `scripts/pairing_check.py` (source and port combinations the sampled probes did not try;
-about 3,100 policies, about half an hour in four parallel shards `--shard 0/4` to `3/4`). Add `--control` with its own
-`--work` folder to run the reference policies instead; nothing should get through.
+`agreement_human.md` is the blind score of the labeller before that fix; do not overwrite it.
+
+`scripts/pairing_check.py` (Docker) tries the source and port combinations the sampled probes did not (about 3,100
+policies, about half an hour in four parallel shards `--shard 0/4` to `3/4`). Add `--control` with its own `--work`
+folder to run the reference policies instead; nothing should get through. `scripts/taxonomy_check.py` measured the two
+labeller faults before the fix; its stored report is reproduced from commit 5d90c2e.
 
 ```bash
-.venv/Scripts/python -X utf8 scripts/taxonomy_check.py --report results/taxonomy/labeller_check.json
 .venv/Scripts/python -X utf8 scripts/pairing_check.py --work results/repro_pairing
 .venv/Scripts/python -X utf8 scripts/pairing_check.py --work results/repro_pairing --report results/repro_pairing.json
 ```
@@ -126,9 +128,9 @@ never overwritten, so use a new `--out` folder.
 | `results/repair/`, `repair_v2/`, `repair_v3/`, `repair_v4/` | Repair episodes; an episode in a later folder replaces the older one (`scripts/repair_io.py`) |
 | `results/repair_check.json`, `repair_check_final.json` | Re-scoring of every repair step before and after the `repair_v4` re-runs |
 | `results/tables/pairs_*` | Final outcome tables |
-| `results/tables/isolated_*`, `repair_summary.md`, `structured_summary.md` | Tables from the held-out probes alone; final for failure categories and severity |
+| `results/tables/isolated_*`, `repair_summary.md`, `structured_summary.md` | Tables from the held-out probes alone; final for severity, and (`isolated_v2_taxonomy_*`) for failure categories |
 | `results/checker*` | Checker validation runs |
-| `results/taxonomy/` | Failure labels, hand-coding samples, agreement |
+| `results/taxonomy/` | Failure labels (`isolated_v2_labels.jsonl` is current), hand-coding samples, agreement |
 | `src/opendoor/` | Intents, generator, compilers, probes, oracle, extraction, model client, labels, repair, structured intent |
 | `scripts/` | Generation, scoring, analysis (each file starts with its usage) |
 

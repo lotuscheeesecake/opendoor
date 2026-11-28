@@ -107,7 +107,8 @@ def main():
     run("scripts/tables.py", "--run", a.run)
     corrected = tag == "pairs"
     if not corrected:       # failure categories are quoted from the sampled-probe run (research log V21)
-        run("scripts/label_failures.py", "--run", a.run, "--tag", tag)
+        # _v2: the labeller as fixed on 2026-11-28 (log V22); <run>_taxonomy_* without it are from the earlier one
+        run("scripts/label_failures.py", "--run", a.run, "--tag", f"{tag}_v2")
     run("scripts/stats.py", "--run", a.run)
     run("scripts/compare_core.py", "--run", a.run)
     run("scripts/paired_tests.py", "--run", a.run)
