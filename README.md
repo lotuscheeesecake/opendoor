@@ -87,9 +87,7 @@ two hours in four parallel shards, `--shard 0/4` to `3/4`), then write the repor
 ```
 
 Agreement between the failure labeller and a human coder. The first coder's codes are in
-`results/taxonomy/human_codes/` (research log V20). A further coder follows
-`results/taxonomy/human/CODEBOOK.md` without opening `results/taxonomy/human_key/` or `human_codes/`, then saves the
-downloaded file in `human_codes/` under a name without personal details.
+`results/taxonomy/human_codes/` (research log V20). The commands for that first sample:
 
 ```bash
 .venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human_codes --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human_after_fix.md
@@ -97,6 +95,13 @@ downloaded file in `human_codes/` under a name without personal details.
 ```
 
 `agreement_human.md` is the blind score of the labeller before that fix; do not overwrite it.
+
+A second coder (research log D28): send `results/taxonomy/human2/send_to_coder.zip` (rebuilt from the two HTML files
+there if missing) and nothing else from this repository, then score the file that comes back:
+
+```bash
+.venv/Scripts/python -X utf8 scripts/score_second_coder.py path/to/codes_human2.json
+```
 
 `scripts/pairing_check.py` (Docker) tries the source and port combinations the sampled probes did not (about 3,100
 policies, about half an hour in four parallel shards `--shard 0/4` to `3/4`). Add `--control` with its own `--work`
