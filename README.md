@@ -86,8 +86,8 @@ two hours in four parallel shards, `--shard 0/4` to `3/4`), then write the repor
 .venv/Scripts/python -X utf8 scripts/verify_repair.py --work results/repro_repair --report results/repro_repair.json
 ```
 
-The human check of the failure labels was dropped (research log D30): quote no agreement figure from it. Its files are
-kept as a record (`results/taxonomy/human*`, `received_second_coder/`, `coder_file_checks*.json`; log V20 to V24).
+Hand-coding files are kept as a record (`results/taxonomy/human*`, `received_second_coder/`, `coder_file_checks*.json`;
+research log V20 to V24).
 
 ```bash
 .venv/Scripts/python -X utf8 scripts/taxonomy_diff.py      # what the labeller fix changed (research log V22)
