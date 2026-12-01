@@ -103,6 +103,13 @@ there if missing) and nothing else from this repository, then score the file tha
 .venv/Scripts/python -X utf8 scripts/score_second_coder.py path/to/codes_human2.json
 ```
 
+Check a returned file before scoring it (tick order, likeness to the first coder's file; research log V24, which is
+open):
+
+```bash
+.venv/Scripts/python -X utf8 scripts/check_coder_files.py path/to/codes_human2.json
+```
+
 `scripts/pairing_check.py` (Docker) tries the source and port combinations the sampled probes did not (about 3,100
 policies, about half an hour in four parallel shards `--shard 0/4` to `3/4`). Add `--control` with its own `--work`
 folder to run the reference policies instead; nothing should get through. `scripts/taxonomy_check.py` measured the two
