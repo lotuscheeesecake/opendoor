@@ -86,28 +86,11 @@ two hours in four parallel shards, `--shard 0/4` to `3/4`), then write the repor
 .venv/Scripts/python -X utf8 scripts/verify_repair.py --work results/repro_repair --report results/repro_repair.json
 ```
 
-Agreement between the failure labeller and a human coder. The first coder's codes are in
-`results/taxonomy/human_codes/` (research log V20). The commands for that first sample:
+The human check of the failure labels was dropped (research log D30): quote no agreement figure from it. Its files are
+kept as a record (`results/taxonomy/human*`, `received_second_coder/`, `coder_file_checks*.json`; log V20 to V24).
 
 ```bash
-.venv/Scripts/python -X utf8 scripts/taxonomy_agreement.py --by-coder --run results/scored/frozen.jsonl --manual results/taxonomy/human_codes --key results/taxonomy/human_key/key.json --out results/taxonomy/agreement_human_after_fix.md
 .venv/Scripts/python -X utf8 scripts/taxonomy_diff.py      # what the labeller fix changed (research log V22)
-```
-
-`agreement_human.md` is the blind score of the labeller before that fix; do not overwrite it.
-
-A second coder (research log D28): send `results/taxonomy/human2/send_to_coder.zip` (rebuilt from the two HTML files
-there if missing) and nothing else from this repository, then score the file that comes back:
-
-```bash
-.venv/Scripts/python -X utf8 scripts/score_second_coder.py path/to/codes_human2.json
-```
-
-Check a returned file before scoring it (tick order, likeness to the first coder's file; research log V24, which is
-open):
-
-```bash
-.venv/Scripts/python -X utf8 scripts/check_coder_files.py path/to/codes_human2.json --out results/taxonomy/coder_file_checks_NEW.json
 ```
 
 `scripts/pairing_check.py` (Docker) tries the source and port combinations the sampled probes did not (about 3,100
