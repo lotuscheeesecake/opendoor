@@ -108,6 +108,13 @@ Collecting new answers needs your own free API keys in a git-ignored `.env` (`GR
 `scripts/run_structured.py` (structured intent), `scripts/run_repair.py` (repair). Cached answers are
 never overwritten, so use a new `--out` folder.
 
+## The paper
+
+`paper/main.tex` is the IEEE two-column conference paper (limit: six pages including references). `paper/SOURCES.md` names the result file
+behind every number. Its tables and figures are rebuilt from the result files, without Docker or network:
+`scripts/paper_repair_endstates.py`, `scripts/make_paper_tables.py` and `scripts/make_paper_figures.py` (the last needs matplotlib, which the
+project's `.venv` does not include). Compile with a TeX distribution that has `IEEEtran`, for example Overleaf.
+
 ## Which file holds what
 
 | Path | What |
