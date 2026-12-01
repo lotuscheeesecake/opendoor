@@ -73,6 +73,8 @@ def main():
         raw = path.read_bytes().replace(b"\r\n", b"\n")
         out[name] = {"sha256_lf": hashlib.sha256(raw).hexdigest(),
                      "answers": sum(not k.startswith("_") for k in data), "answers_with_notes": len(notes),
+                     # the sheet's Download button saves such an answer as an empty list
+                     "answers_holding_none_of_these": sum("none_of_these" in v for k, v in data.items() if not k.startswith("_")),
                      **tick_order(data, order)}
     out["between_files"] = likeness(first, second, key)
     dest = Path(a.out)
