@@ -107,7 +107,7 @@ Check a returned file before scoring it (tick order, likeness to the first coder
 open):
 
 ```bash
-.venv/Scripts/python -X utf8 scripts/check_coder_files.py path/to/codes_human2.json
+.venv/Scripts/python -X utf8 scripts/check_coder_files.py path/to/codes_human2.json --out results/taxonomy/coder_file_checks_NEW.json
 ```
 
 `scripts/pairing_check.py` (Docker) tries the source and port combinations the sampled probes did not (about 3,100

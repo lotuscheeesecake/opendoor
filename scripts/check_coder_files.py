@@ -62,6 +62,7 @@ def likeness(first: dict, second: dict, key: dict) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("second")
+    ap.add_argument("--out", default=str(TAX / "coder_file_checks.json"), help="report file; a new file received gets its own")
     a = ap.parse_args()
     first_path = TAX / "human_codes" / "codes_coder1.json"
     first, second, key = read(first_path), read(a.second), read(TAX / "human2_key" / "key.json")
@@ -74,7 +75,7 @@ def main():
                      "answers": sum(not k.startswith("_") for k in data), "answers_with_notes": len(notes),
                      **tick_order(data, order)}
     out["between_files"] = likeness(first, second, key)
-    dest = TAX / "coder_file_checks.json"
+    dest = Path(a.out)
     dest.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(out, indent=1))
     print("written", dest)
