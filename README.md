@@ -96,7 +96,7 @@ research log V20 to V24).
 `scripts/pairing_check.py` (Docker) tries the source and port combinations the sampled probes did not (about 3,100
 policies, about half an hour in four parallel shards `--shard 0/4` to `3/4`). Add `--control` with its own `--work`
 folder to run the reference policies instead; nothing should get through. `scripts/taxonomy_check.py` measured the two
-labeller faults before the fix; its stored report is reproduced from commit 5d90c2e.
+labeller faults before the fix; its stored report is reproduced from commit 2cd9953.
 
 ```bash
 .venv/Scripts/python -X utf8 scripts/pairing_check.py --work results/repro_pairing
@@ -161,7 +161,7 @@ collected (2026).
   deterministic, and free-tier limits change. The stored answers are the record.
 - **One model from two providers.** nemotron3-ultra answers come from two hosts (table above).
 - **Provenance gaps.** Structured-intent raw files store the text and token counts but not the
-  provider or time. Repair episodes run before the extraction fix of 27 Nov (commit 531b25a) do not
+  provider or time. Repair episodes run before the extraction fix of 27 Nov (commit bffa307) do not
   store the model's reply of each round.
 - **Old repair rounds.** For episodes that did not store replies, the start and the final policy were
   re-scored and hold, but the middle rounds cannot be re-scored (research log V18).

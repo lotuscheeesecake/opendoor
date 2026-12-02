@@ -4,7 +4,7 @@ episode recorded. This checks that episodes run before a harness fix (research l
 An episode holds if each scored step (start on both probe splits, every round that returned a policy, the final policy
 on the held-out split) gives the recorded outcome again. Behaviour fields must match; `syntax_ok` (whether the script
 loaded without any error) is reported separately because it does not enter the feedback the model saw.
-Episodes run before commit 531b25a did not keep the model's replies; for those the intermediate rounds cannot be
+Episodes run before commit bffa307 did not keep the model's replies; for those the intermediate rounds cannot be
 re-scored, so only the start and the stored final policy (with the current reload filter applied) are checked.
 
   python scripts/verify_repair.py --work DIR --shard 0/4     score (resumable; one file per shard in DIR)
