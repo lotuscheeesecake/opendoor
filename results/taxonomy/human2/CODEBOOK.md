@@ -1,4 +1,3 @@
-# Codebook for human coding of failed firewall policies
 
 ## What you are doing
 Each item shows what a user asked for, the firewall policy a language model wrote (as our tool ran it) and the errors
@@ -10,11 +9,11 @@ about them. You need to be able to read iptables and nftables rules; looking up 
 
 ## How to code
 1. Unzip the files, then double-click `coding_sheet.html` to open it in a web browser (Chrome, Edge or Firefox). It
-   works without internet. Leave the coder name as `human2`; do not type your real name or put it in a note.
+   works without internet. Leave the coder name as `coder2`; do not type your real name or put it in a note.
 2. For each item read the request, then the errors, then the policy. Tick **all** categories that apply.
 3. Ticks are saved in that browser as you go. Press **Download my codes** whenever you stop, and again at the end. If
    you change computer or browser, use **Load saved file** to continue from your last download.
-4. When all 96 are done, send back the newest downloaded file (`codes_human2.json`; the browser may add a number such
+4. When all 96 are done, send back the newest downloaded file (`codes_coder2.json`; the browser may add a number such
    as `(1)`).
 
 Every item in the sheet is known to be wrong in at least one way by an automatic checker, but you may still tick
