@@ -3,7 +3,7 @@
 Port axis: the TCP destination-port line is cut at every port named in the intent or in the policy; each cut
 point and each open gap between cut points is one cell. Address axis (per IP version): cut at every prefix edge.
 Coverage = share of cells that at least one inbound TCP probe lands in. Gateway scenarios are summarised by probe
-counts only (their probes are capped lower; see docs/RESEARCH_LOG.md). Finite probing is never a proof:
+counts only (their probes are capped lower). Finite probing is never a proof:
 see the list of blind spots in src/opendoor/partition.py.
 Output: results/checker/coverage.md
 """

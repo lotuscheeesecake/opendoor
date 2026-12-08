@@ -2,9 +2,7 @@
 
 Measuring and repairing silent security failures in LLM-generated network access policies
 (ICIT 2027 submission). Scope: iptables and nftables, 200 intents in three tiers, free-tier models,
-counterexample-guided repair and structured-intent baselines. Build brief:
-[docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md); history, validation, results and limitations:
-[docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md) (section 6 holds the figures for the paper).
+counterexample-guided repair and structured-intent baselines.
 
 ## The question
 
@@ -110,8 +108,7 @@ never overwritten, so use a new `--out` folder.
 
 ## The paper
 
-`paper/main.tex` is the IEEE two-column conference paper (limit: six pages including references). `paper/SOURCES.md` names the result file
-behind every number. Its tables and figures are rebuilt from the result files, without Docker or network:
+`paper/main.tex` is the IEEE two-column conference paper (limit: six pages including references). Its tables and figures are rebuilt from the result files, without Docker or network:
 `scripts/paper_repair_endstates.py`, `scripts/make_paper_tables.py` and `scripts/make_paper_figures.py` (the last needs matplotlib, which the
 project's `.venv` does not include). Compile with a TeX distribution that has `IEEEtran`, for example Overleaf.
 
