@@ -1,4 +1,4 @@
-"""Statistics for the paper tables (stdlib only, no Docker).
+"""Statistics for the result tables (stdlib only, no Docker).
 
 * cluster_bootstrap_ci: percentile bootstrap CI of a rate, resampling INTENTS (all answers for an intent move together,
   because the same intent is answered by every model, language and prompt, so answers are not independent).

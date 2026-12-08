@@ -6,7 +6,7 @@
 Steps: outcome tables (tables.py), failure labels and taxonomy tables (label_failures.py), clustered bootstrap and
 McNemar tables (stats.py), repair summary (results/repair/), structured-intent summary (results/structured/),
 and SVG figures in results/figures/ (written by hand, no plotting library needed).
-Every number in the paper must come from a file this script writes.
+Every reported number must come from a file this script writes.
 """
 import argparse
 import csv
